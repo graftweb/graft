@@ -8,6 +8,7 @@ export const DB_NAME = "graft-fs";
 const DB_VERSION = 1;
 const META_STORES = ["domains", "nodes", "inline", "objects", "journal", "counters"] as const;
 export const CHUNK_SIZE = 256 * 1024;
+const FLUSH_BYTES = 1024 * 1024;
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -203,7 +204,9 @@ export class IdbContent implements ContentBackend {
         next.set(chunk, pending.length);
         pending = next;
         size += chunk.length;
-        if (pending.length >= CHUNK_SIZE) await flushFull(false);
+        // 1 MiB a transaction: each 256 KiB chunk in a transaction of its own bounds writes; much larger
+        // transactions made later reads slower in Chromium (docs/design/03 §3.11).
+        if (pending.length >= FLUSH_BYTES) await flushFull(false);
       },
       close: async () => {
         await flushFull(true);

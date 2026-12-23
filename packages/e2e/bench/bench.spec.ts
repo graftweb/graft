@@ -196,8 +196,12 @@ test.afterAll(async () => {
   if (!browserName) return;
   const dir = new URL("./results/", import.meta.url);
   await mkdir(dir, { recursive: true });
-  await writeFile(new URL(browserName + ".json", dir), JSON.stringify(out, null, 2) + "\n");
-  await writeFile(new URL(browserName + ".md", dir), toMarkdown(out));
+  // A run of some tests (-g) updates their results and keeps the others'.
+  const file = new URL(browserName + ".json", dir);
+  const before = await readFile(file, "utf8").then((s) => JSON.parse(s) as Record<string, unknown>, () => ({}));
+  const merged = { ...before, ...out };
+  await writeFile(file, JSON.stringify(merged, null, 2) + "\n");
+  await writeFile(new URL(browserName + ".md", dir), toMarkdown(merged));
   console.log("BENCH " + JSON.stringify(out));
 });
 

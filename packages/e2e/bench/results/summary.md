@@ -42,13 +42,13 @@ Versions: chromium 131.0.6778.33, firefox 132.0, webkit 18.2
 | measure | chromium | firefox | webkit |
 | --- | --- | --- | --- |
 | page: backend | idb | idb | idb |
-| page: 1 KiB files, writes/s (32 in flight) · sequential ms each | 828 · 1.7 | 553 · 2.2 | 766 · 2 |
-| page: read N small files (ms) · list (ms) · N | 2899.2 · 222.2 · 10000 | 1922 · 260 · 3000 | 569 · 44 · 3000 |
-| page: 100 MiB stream write / read MB/s · blob() ms | 45 / 78 · 256.9 | 80 / 163 · 420 | 178 / 552 · 524 |
+| page: 1 KiB files, writes/s (32 in flight) · sequential ms each | 1248 · 1.8 | 1063 · 1.9 | 1119 · 2 |
+| page: read N small files (ms) · list (ms) · N | 2433.3 · 145.5 · 10000 | 1641 · 94 · 3000 | 472 · 43 · 3000 |
+| page: 100 MiB stream write / read MB/s · blob() ms | 31 / 440 · 253 | 68 / 196 · 384 | 178 / 504 · 530 |
 | worker: backend | web-object | web-object | idb |
-| worker: 1 KiB files, writes/s (32 in flight) · sequential ms each | 750 · 1.8 | 588 · 1.9 | 634 · 2.3 |
-| worker: read N small files (ms) · list (ms) · N | 2975.2 · 207.1 · 10000 | 1280 · 93 · 3000 | 673 · 38 · 3000 |
-| worker: 100 MiB stream write / read MB/s · blob() ms | 102 / 140 · 161.3 | 121 / 227 · 2 | 186 / 400 · 523 |
+| worker: 1 KiB files, writes/s (32 in flight) · sequential ms each | 1223 · 1.7 | 1129 · 1.8 | 952 · 2.3 |
+| worker: read N small files (ms) · list (ms) · N | 2531.1 · 157.6 · 10000 | 1082 · 587 · 3000 | 532 · 38 · 3000 |
+| worker: 100 MiB stream write / read MB/s · blob() ms | 114 / 240 · 147.8 | 313 / 332 · 3 | 185 / 426 · 541 |
 
 #### Memory (PSS of all browser processes, MiB)
 

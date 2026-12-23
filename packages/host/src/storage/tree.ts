@@ -42,6 +42,14 @@ const TRASH_N = -1;
 /** Removals of more nodes than this go to the trash and are deleted in the background (docs/design/03 §3.7.1). */
 export const INLINE_DELETE_MAX = 1000;
 const DRAIN_STEP = 500;
+/** Most mutations applied in one grouped transaction. */
+const GROUP_MAX = 64;
+
+type Applied<T> = { value: T; changes: BaseChange[]; seq?: number; doomed: string[]; trashed?: boolean };
+type Group = {
+  jobs: Array<{ fn: (ctx: Ctx) => Promise<unknown>; resolve: (m: Mutation<unknown>) => void; reject: (e: unknown) => void }>;
+  running: boolean;
+};
 
 export interface TreeBackendOptions {
   kind: string;
@@ -333,6 +341,7 @@ export class TreeBackend implements StorageBackend {
   readonly #estimate: TreeBackendOptions["estimate"];
   readonly #timers = new Set<ReturnType<typeof setTimeout>>();
   readonly #draining = new Set<string>();
+  readonly #groups = new Map<string, Group>();
   readonly trashOver: number;
   #closed = false;
 
@@ -410,35 +419,91 @@ export class TreeBackend implements StorageBackend {
 
   /** Runs fn in one write transaction of a domain, with its quota check, journal and object states. */
   async mutate<T>(id: DomainId, fn: (ctx: Ctx) => Promise<T>, onAbort?: () => Promise<void>): Promise<Mutation<T>> {
-    let out: { value: T; changes: BaseChange[]; seq?: number; doomed: string[]; trashed?: boolean };
+    let outs: Array<Applied<unknown>>;
     try {
-      out = await this.meta.write(async (tx) => {
-        const dom = await tx.getDomain(id);
-        if (!dom) throw storageError("E_STORAGE_NOT_FOUND", `storage domain "${id}" does not exist`, { domain: id });
-        const ctx = new Ctx(tx, dom);
-        ctx.trashOver = this.trashOver;
-        const value = await fn(ctx);
-        if (ctx.usageDelta > 0 && dom.quota !== null && dom.usage + ctx.usageDelta > dom.quota) {
-          throw storageError("E_STORAGE_QUOTA", `storage domain "${id}" is full (${dom.quota} bytes)`, { domain: id, reason: "domain-quota" });
-        }
-        dom.usage += ctx.usageDelta;
-        tx.putDomain(dom);
-        for (const o of ctx.live) tx.putObject({ id: o, state: "live", since: ctx.now });
-        for (const o of ctx.doomed) tx.putObject({ id: o, state: "doomed", since: ctx.now });
-        let seq: number | undefined;
-        if (ctx.changes.length > 0) {
-          seq = await tx.appendJournal(id, ctx.changes);
-          if (seq % 1000 === 0) tx.trimJournal(seq - JOURNAL_KEEP);
-        }
-        const r: { value: T; changes: BaseChange[]; seq?: number; doomed: string[]; trashed?: boolean } = { value, changes: ctx.changes, doomed: ctx.doomed };
-        if (ctx.trashed) r.trashed = true;
-        if (seq !== undefined) r.seq = seq;
-        return r;
-      });
+      outs = await this.meta.write((tx) => this.#apply(tx, id, [fn]));
     } catch (e) {
       if (onAbort) await onAbort().catch(() => undefined);
       throw toStorageError(e, { domain: id });
     }
+    return this.#done(id, outs[0]!) as Mutation<T>;
+  }
+
+  /**
+   * Group commit (docs/design/03 §3.11): independent small mutations of a domain that arrive
+   * while a transaction is running are applied together in the next one, up to 64 at a time.
+   * The first one never waits. If the group fails (a conflict, a full domain), each is
+   * applied again on its own, so one failure never takes the others with it.
+   */
+  mutateGrouped<T>(id: DomainId, fn: (ctx: Ctx) => Promise<T>): Promise<Mutation<T>> {
+    return new Promise<Mutation<T>>((resolve, reject) => {
+      let g = this.#groups.get(id);
+      if (!g) {
+        g = { jobs: [], running: false };
+        this.#groups.set(id, g);
+      }
+      g.jobs.push({ fn: fn as (ctx: Ctx) => Promise<unknown>, resolve: resolve as (m: Mutation<unknown>) => void, reject });
+      if (!g.running) void this.#runGroups(id, g);
+    });
+  }
+
+  async #runGroups(id: DomainId, g: Group): Promise<void> {
+    g.running = true;
+    try {
+      while (g.jobs.length > 0) {
+        const jobs = g.jobs.splice(0, GROUP_MAX);
+        if (jobs.length === 1) {
+          const job = jobs[0]!;
+          await this.mutate(id, job.fn).then(job.resolve, job.reject);
+          continue;
+        }
+        let outs: Array<Applied<unknown>> | null = null;
+        try {
+          outs = await this.meta.write((tx) => this.#apply(tx, id, jobs.map((j) => j.fn)));
+        } catch {
+          outs = null;
+        }
+        if (outs) {
+          jobs.forEach((j, i) => j.resolve(this.#done(id, outs![i]!)));
+        } else {
+          for (const job of jobs) await this.mutate(id, job.fn).then(job.resolve, job.reject);
+        }
+      }
+    } finally {
+      g.running = false;
+      if (g.jobs.length === 0) this.#groups.delete(id);
+    }
+  }
+
+  /** Applies mutations in one transaction, each with its quota check and journal row. */
+  async #apply(tx: MetaTxn, id: DomainId, fns: Array<(ctx: Ctx) => Promise<unknown>>): Promise<Array<Applied<unknown>>> {
+    const dom = await tx.getDomain(id);
+    if (!dom) throw storageError("E_STORAGE_NOT_FOUND", `storage domain "${id}" does not exist`, { domain: id });
+    const outs: Array<Applied<unknown>> = [];
+    for (const fn of fns) {
+      const ctx = new Ctx(tx, dom);
+      ctx.trashOver = this.trashOver;
+      const value = await fn(ctx);
+      if (ctx.usageDelta > 0 && dom.quota !== null && dom.usage + ctx.usageDelta > dom.quota) {
+        throw storageError("E_STORAGE_QUOTA", `storage domain "${id}" is full (${dom.quota} bytes)`, { domain: id, reason: "domain-quota" });
+      }
+      dom.usage += ctx.usageDelta;
+      for (const o of ctx.live) tx.putObject({ id: o, state: "live", since: ctx.now });
+      for (const o of ctx.doomed) tx.putObject({ id: o, state: "doomed", since: ctx.now });
+      const r: Applied<unknown> = { value, changes: ctx.changes, doomed: ctx.doomed };
+      if (ctx.changes.length > 0) {
+        const seq = await tx.appendJournal(id, ctx.changes);
+        if (seq % 1000 === 0) tx.trimJournal(seq - JOURNAL_KEEP);
+        r.seq = seq;
+      }
+      if (ctx.trashed) r.trashed = true;
+      outs.push(r);
+    }
+    tx.putDomain(dom);
+    return outs;
+  }
+
+  #done<T>(id: DomainId, out: Applied<T>): Mutation<T> {
     this.scheduleCollect(out.doomed);
     if (out.trashed) this.#later(() => this.drain(id));
     const m: Mutation<T> = { value: out.value, changes: out.changes };
@@ -781,7 +846,7 @@ class TreeDomain implements DomainStore {
     const size = data instanceof Uint8Array ? data.length : data.size;
     if (size <= this.backend.inlineMax) {
       const bytes = data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
-      return this.backend.mutate(this.id, async (ctx) => {
+      return this.backend.mutateGrouped(this.id, async (ctx) => {
         let ref: ContentRef = null;
         if (bytes.length > 0) {
           const id = newObjectId();
