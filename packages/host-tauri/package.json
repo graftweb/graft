@@ -1,0 +1,31 @@
+{
+  "name": "@graft/host-tauri",
+  "version": "0.0.0",
+  "description": "Graft hosts in Tauri: apps served by a custom protocol, one origin per app, and storage on disk",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/host-tauri"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@graft/host": "0.0.0",
+    "@graft/protocol": "0.0.0"
+  }
+}
