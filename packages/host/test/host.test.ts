@@ -8,8 +8,8 @@ import {
   type FrameLike,
   type HostEmitOptions,
   type InstalledApp,
-  type ManifestView,
-  type MethodContext,
+
+  type CallContext,
   type MethodImpl,
   type Registry,
   type RegistryEvent,
@@ -71,6 +71,10 @@ class FakeRouter implements Router {
     const off = Object.assign(() => {}, { subscribed: Promise.resolve(), onRevoked() {} });
     return off;
   }
+  defined = new Map<string, unknown>();
+  defineEvent(name: string, d: unknown) {
+    this.defined.set(name, d);
+  }
   stats() {
     return { channels: this.attached.size, pendingCalls: 0, oldestPendingMs: 0, subscriptions: 0, messagesPerSecond: 0, bytesPerSecond: 0 };
   }
@@ -85,7 +89,7 @@ class FakeRouter implements Router {
   /** The app SDK of an instance calls a host built-in. */
   builtin(name: string, instanceId: string, ...args: unknown[]) {
     const inst = this.attached.get(instanceId);
-    const ctx: MethodContext = {
+    const ctx: CallContext = {
       caller: { kind: "app", appId: inst?.appId ?? "?", instanceId },
       signal: new AbortController().signal,
       deadline: 0,
@@ -99,12 +103,12 @@ class FakeRouter implements Router {
   }
 }
 
-function app(id: string, manifest: Partial<ManifestView> = {}, version = "1.0.0"): InstalledApp {
+function app(id: string, manifest: Record<string, unknown> = {}, version = "1.0.0"): InstalledApp {
   return {
     appId: id,
     name: id,
     activeVersion: version,
-    manifest: { id, name: id, version, ...manifest },
+    manifest: { id, name: id, version, ...manifest } as unknown as InstalledApp["manifest"],
     contentHash: "h-" + id + "-" + version,
     installedAt: 0,
     size: 1,
@@ -436,6 +440,12 @@ describe("host", () => {
     router.boot(inst.id);
     await settle();
     expect(router.emitted.some((e) => e.name === "erp.orderChanged")).toBe(true);
+  });
+
+  test("declareEvent sets who may subscribe to a host event", async () => {
+    const { host, router } = await setup([]);
+    host.declareEvent("erp.beforeDelete", { allow: ["com.acme.*"], await: true, cancelable: true });
+    expect(router.defined.get("erp.beforeDelete")).toEqual({ allow: ["com.acme.*"], await: true, cancelable: true });
   });
 
   test("expose with a contract registers namespaced methods", async () => {

@@ -34,7 +34,6 @@ export type AppId = string;
 export type InstanceId = string;
 export type Unsubscribe = () => void;
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-export type MethodContext = CallContext;
 export type MethodImpl = (...args: any[]) => unknown;
 export type AccessList = "*" | "host" | string[];
 
@@ -125,6 +124,8 @@ export interface Router {
   call(target: Target, method: string, args: unknown[], opts?: CallOptions): Promise<unknown>;
   emit(name: string, payload: unknown, opts?: HostEmitOptions): Promise<EmitResult> | void;
   on(name: string, fn: EventHandler, opts?: SubscribeOptions): Subscription;
+  /** Who may subscribe to a host event, and whether it is awaited or cancelable (docs/design/02 §6.4). */
+  defineEvent(name: string, definition: { allow?: AccessList; await?: boolean; cancelable?: boolean; description?: string }): void;
   stats(): RouterStats;
   /** What a caller may call and subscribe to (docs/design/04 §SDK.5.4); the host by default. */
   describe(caller?: import("@graft/protocol").Source): CapabilityDescription;
@@ -141,63 +142,10 @@ export interface Logger {
 
 // —— registry (docs/design/01 §8, 04 §SDK.3.3) ——
 
-export type PackageSource =
-  | ArrayBuffer
-  | Uint8Array
-  | Blob
-  | { files: Record<string, string | Uint8Array | Blob> }
-  | { url: string }
-  | { directory: FileSystemDirectoryHandle };
-
-export interface InstallOptions {
-  activate?: boolean;
-  draft?: boolean;
-  keepVersions?: number;
-  trust?: "untrusted" | "trusted";
-  grant?: Record<string, unknown>;
-  provenance?: Record<string, unknown>;
-}
-
-/** The manifest fields the facade reads (docs/design/01 §2.4). */
-export interface ManifestView {
-  id: AppId;
-  name: string;
-  version: string;
-  activation?: "on-open" | "on-demand";
-  wakeOn?: string[];
-  update?: "reload" | "prompt" | "next-launch";
-  instances?: { multiple?: boolean };
-  hibernate?: boolean;
-  [key: string]: unknown;
-}
-
-export interface InstalledApp {
-  appId: AppId;
-  name: string;
-  activeVersion: string;
-  manifest: ManifestView;
-  contentHash: string;
-  installedAt: number;
-  size: number;
-  draftOf?: AppId;
-}
-export interface InstalledVersion {
-  version: string;
-  contentHash: string;
-  installedAt: number;
-  active: boolean;
-}
-export interface ValidationIssue {
-  severity: "error" | "warning";
-  code: string;
-  message: string;
-  path?: string;
-  hint?: string;
-}
-export interface ValidationResult {
-  ok: boolean;
-  issues: ValidationIssue[];
-}
+export type { PackageSource } from "@graft/pack";
+export type { InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
+import type { PackageSource } from "@graft/pack";
+import type { InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
 
 export type RegistryEvent =
   | { type: "installed"; app: InstalledApp }
