@@ -1,0 +1,284 @@
+import { NAME_PATTERN as NAME } from "../names.js";
+import { compileRewriteSource, globToRegExpSource, rewriteParams } from "./routes.js";
+import type { CompiledHeaderRule, GraftManifest, ManifestIssue, ResolvedManifest } from "./types.js";
+
+export const MANIFEST_SCHEMA_URL = "https://graft.dev/schema/graft.v1.json";
+export const MANIFEST_FILE = "/graft.json";
+
+/** appId: [a-z0-9.-], 3–128 characters, starting and ending with a letter or digit, no "--" (kept for derived ids). */
+export const APP_ID = /^[a-z0-9](?:[a-z0-9.-]{1,126})[a-z0-9]$/;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const USE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*(\.\*)?$/i;
+/** Shared storage domain names: "<namespace>/<name>" (docs/design/03 §3.3.2). */
+const SHARED_NAME = /^[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9._-]*$/i;
+const FEATURE = /^[a-z][a-z0-9-]*$/;
+
+/** Headers an app may set on its files; security headers are Graft's (docs/design/01 §2.4). */
+export const ALLOWED_HEADERS = ["content-type", "cache-control", "content-language", "content-disposition", "link", "x-robots-tag"];
+/** CSP directives an app may ask to widen; the host decides what it grants. */
+export const CSP_DIRECTIVES = [
+  "connect-src", "img-src", "media-src", "font-src", "style-src", "script-src", "worker-src", "frame-src", "manifest-src", "object-src",
+];
+
+const KNOWN = new Set([
+  "$schema", "graft", "id", "version", "name", "description", "icon", "entry", "routes", "headers", "csp", "permissions", "storage",
+  "exports", "uses", "activation", "wakeOn", "preload", "diagnostics", "instances", "isolation", "update", "requires",
+]);
+
+export interface ValidateOptions {
+  /** The package's paths, to check that entry, fallback, icon and notFound exist and to pick defaults. */
+  files?: Iterable<string>;
+}
+
+export type ValidateResult =
+  | { ok: true; manifest: ResolvedManifest; issues: ManifestIssue[] }
+  | { ok: false; issues: ManifestIssue[] };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Parses a size such as 200MB, "1.5 GiB" or a number of bytes. */
+export function parseSize(v: string | number): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|kib|mb|mib|gb|gib|tb|tib)?\s*$/i.exec(v);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = (m[2] ?? "b").toLowerCase();
+  const mul: Record<string, number> = {
+    b: 1, kb: 1e3, kib: 1024, mb: 1e6, mib: 1024 ** 2, gb: 1e9, gib: 1024 ** 3, tb: 1e12, tib: 1024 ** 4,
+  };
+  return Math.floor(n * mul[unit]!);
+}
+
+/** Validates a parsed graft.json, fills in defaults and compiles its rules (docs/design/01 §2.4). */
+export function validateManifest(input: unknown, opts: ValidateOptions = {}): ValidateResult {
+  const issues: ManifestIssue[] = [];
+  const err = (path: string, code: string, message: string, hint?: string) =>
+    issues.push({ severity: "error", path, code, message, ...(hint ? { hint } : {}) });
+  const warn = (path: string, code: string, message: string, hint?: string) =>
+    issues.push({ severity: "warning", path, code, message, ...(hint ? { hint } : {}) });
+  const files = opts.files ? new Set(opts.files) : null;
+
+  if (!isObj(input)) {
+    err("", "type", "graft.json must be a JSON object");
+    return { ok: false, issues };
+  }
+  const m = input as GraftManifest;
+
+  if (m.graft !== 1) err("graft", "graft", "graft must be 1 (the manifest format version)", 'Add "graft": 1');
+  if (typeof m.id !== "string" || !APP_ID.test(m.id)) {
+    err("id", "id", "id must be 3–128 characters of a–z, 0–9, '.' and '-', starting and ending with a letter or digit",
+      'Use a reverse domain name such as "com.example.my-app"');
+  } else if (m.id.includes("--")) {
+    err("id", "id", 'id must not contain "--": it is kept for derived ids such as "<id>--draft-1"');
+  }
+  if (typeof m.version !== "string" || !SEMVER.test(m.version)) err("version", "version", "version must be a semantic version such as 1.0.0");
+
+  for (const k of Object.keys(m)) if (!KNOWN.has(k)) warn(k, "unknown-field", 'Unknown field "' + k + '" is kept but ignored');
+
+  const str = (path: string, v: unknown): string | undefined => {
+    if (v === undefined) return undefined;
+    if (typeof v !== "string") { err(path, "type", path + " must be a string"); return undefined; }
+    return v;
+  };
+  const bool = (path: string, v: unknown, d: boolean): boolean => {
+    if (v === undefined) return d;
+    if (typeof v !== "boolean") { err(path, "type", path + " must be true or false"); return d; }
+    return v;
+  };
+  const oneOf = <T extends string>(path: string, v: unknown, allowed: readonly T[], d: T): T => {
+    if (v === undefined) return d;
+    if (typeof v !== "string" || !(allowed as readonly string[]).includes(v)) {
+      err(path, "enum", path + " must be one of " + allowed.map((a) => '"' + a + '"').join(", "));
+      return d;
+    }
+    return v as T;
+  };
+  const strings = (path: string, v: unknown, re?: RegExp, what?: string): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v)) { err(path, "type", path + " must be an array of strings"); return []; }
+    const out: string[] = [];
+    v.forEach((s, i) => {
+      if (typeof s !== "string") err(path + "." + i, "type", "must be a string");
+      else if (re && !re.test(s)) err(path + "." + i, "pattern", '"' + s + '" is not ' + (what ?? "valid"));
+      else out.push(s);
+    });
+    return out;
+  };
+  const filePath = (path: string, v: unknown, mustExist: boolean): string | undefined => {
+    const s = str(path, v);
+    if (s === undefined) return undefined;
+    if (!s.startsWith("/") || s.includes("\\") || s.split("/").some((seg) => seg === "." || seg === "..")) {
+      err(path, "path", path + ' must be an absolute path in the package, such as "/index.html"');
+      return undefined;
+    }
+    if (mustExist && files && !files.has(s)) err(path, "missing-file", path + ' names "' + s + '", which is not in the package');
+    return s;
+  };
+
+  const name = str("name", m.name);
+  const description = str("description", m.description);
+  const icon = filePath("icon", m.icon, true);
+  const entry = filePath("entry", m.entry, false) ?? "/index.html";
+  if (files && !files.has(entry)) err("entry", "missing-file", 'The entry "' + entry + '" is not in the package', 'Add "' + entry + '" or set "entry"');
+
+  // routes
+  const r = m.routes;
+  if (r !== undefined && !isObj(r)) err("routes", "type", "routes must be an object");
+  const ro = isObj(r) ? r : {};
+  const mode = oneOf("routes.mode", ro.mode, ["spa", "static"] as const, files && !files.has("/index.html") && entry !== "/index.html" ? "static" : "spa");
+  const fallback = filePath("routes.fallback", ro.fallback, true) ?? entry;
+  const exclude = strings("routes.exclude", ro.exclude).filter((g) => {
+    if (!g.startsWith("/")) { err("routes.exclude", "path", '"' + g + '" must start with "/"'); return false; }
+    return true;
+  }).map(globToRegExpSource);
+  const cleanUrls = bool("routes.cleanUrls", ro.cleanUrls, true);
+  const trailingSlash = oneOf("routes.trailingSlash", ro.trailingSlash, ["auto", "always", "never"] as const, "auto");
+  let notFound = filePath("routes.notFound", ro.notFound, true);
+  if (ro.notFound === undefined && files?.has("/404.html")) notFound = "/404.html";
+  const rewrites: { source: string; destination: string }[] = [];
+  if (ro.rewrites !== undefined) {
+    if (!Array.isArray(ro.rewrites)) err("routes.rewrites", "type", "routes.rewrites must be an array");
+    else ro.rewrites.forEach((rw: unknown, i: number) => {
+      const p = "routes.rewrites." + i;
+      if (!isObj(rw) || typeof rw.source !== "string" || typeof rw.destination !== "string") {
+        err(p, "type", "a rewrite is { source, destination }");
+        return;
+      }
+      if (!rw.source.startsWith("/") || !rw.destination.startsWith("/")) { err(p, "path", "source and destination must start with \"/\""); return; }
+      const params = new Set(rewriteParams(rw.source));
+      for (const used of rw.destination.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)) {
+        if (!params.has(used[1]!)) err(p + ".destination", "param", 'destination uses ":' + used[1] + '", which source does not define');
+      }
+      rewrites.push({ source: compileRewriteSource(rw.source), destination: rw.destination });
+    });
+  }
+
+  // headers
+  const headers: CompiledHeaderRule[] = [];
+  if (m.headers !== undefined) {
+    if (!Array.isArray(m.headers)) err("headers", "type", "headers must be an array");
+    else m.headers.forEach((h: unknown, i: number) => {
+      const p = "headers." + i;
+      if (!isObj(h) || typeof h.source !== "string" || !isObj(h.headers)) { err(p, "type", "a header rule is { source, headers }"); return; }
+      if (!h.source.startsWith("/")) { err(p + ".source", "path", 'source must start with "/"'); return; }
+      const kept: Record<string, string> = {};
+      for (const [k, val] of Object.entries(h.headers)) {
+        if (typeof val !== "string") { err(p + ".headers." + k, "type", "header values are strings"); continue; }
+        if (!ALLOWED_HEADERS.includes(k.toLowerCase())) {
+          warn(p + ".headers." + k, "header-not-allowed", 'Header "' + k + '" is set by Graft or not allowed; it is ignored');
+          continue;
+        }
+        kept[k.toLowerCase()] = val;
+      }
+      headers.push({ source: globToRegExpSource(h.source), headers: kept });
+    });
+  }
+
+  // csp
+  const csp: Record<string, string[]> = {};
+  if (m.csp !== undefined) {
+    if (!isObj(m.csp)) err("csp", "type", "csp must be an object of directive → sources");
+    else for (const [d, list] of Object.entries(m.csp)) {
+      if (!CSP_DIRECTIVES.includes(d)) { warn("csp." + d, "csp-directive", 'CSP directive "' + d + '" cannot be widened by an app; it is ignored'); continue; }
+      const vals = strings("csp." + d, list);
+      if (vals.some((x) => /[;,\s]/.test(x))) { err("csp." + d, "csp-source", "each source is one token without spaces, ';' or ','"); continue; }
+      csp[d] = vals;
+    }
+  }
+
+  // permissions
+  const pe = isObj(m.permissions) ? m.permissions : {};
+  if (m.permissions !== undefined && !isObj(m.permissions)) err("permissions", "type", "permissions must be an object");
+  const permissions = {
+    browser: strings("permissions.browser", pe.browser, FEATURE, "a Permissions Policy feature name"),
+    popups: bool("permissions.popups", pe.popups, true),
+    downloads: bool("permissions.downloads", pe.downloads, true),
+    forms: bool("permissions.forms", pe.forms, true),
+    modals: bool("permissions.modals", pe.modals, true),
+  };
+
+  // storage
+  const st = isObj(m.storage) ? m.storage : {};
+  if (m.storage !== undefined && !isObj(m.storage)) err("storage", "type", "storage must be an object");
+  const shared: { name: string; access: "r" | "rw" }[] = [];
+  if (st.shared !== undefined) {
+    if (!Array.isArray(st.shared)) err("storage.shared", "type", "storage.shared must be an array");
+    else st.shared.forEach((s: unknown, i: number) => {
+      const p = "storage.shared." + i;
+      if (!isObj(s) || typeof s.name !== "string") { err(p, "type", "a shared domain is { name, access }"); return; }
+      if (!SHARED_NAME.test(s.name)) { err(p + ".name", "shared-name", 'shared domain names are "<namespace>/<name>", such as "acme.crm/contacts"'); return; }
+      const access = oneOf(p + ".access", s.access, ["r", "rw"] as const, "r");
+      shared.push({ name: s.name, access });
+    });
+  }
+  let quota: number | undefined;
+  if (st.quota !== undefined) {
+    const q = typeof st.quota === "string" || typeof st.quota === "number" ? parseSize(st.quota) : null;
+    if (q === null) err("storage.quota", "size", 'storage.quota is a size such as "200MB"');
+    else quota = q;
+  }
+
+  // exports / uses / wakeOn
+  const methodsEvents = (key: "exports" | "uses") => {
+    const o = (m as Record<string, unknown>)[key];
+    if (o !== undefined && !isObj(o)) err(key, "type", key + " must be { methods, events }");
+    const oo = isObj(o) ? o : {};
+    const re = key === "uses" ? USE_PATTERN : NAME;
+    const out = { methods: strings(key + ".methods", oo.methods, re, "a method name"), events: strings(key + ".events", oo.events, re, "an event name") };
+    if (key === "exports") {
+      for (const n of [...out.methods, ...out.events]) if (/^graft(\.|$)/i.test(n)) err(key, "reserved", '"' + n + '" is in the reserved graft namespace');
+    }
+    return out;
+  };
+  const exports = methodsEvents("exports");
+  const uses = methodsEvents("uses");
+  const wakeOn = strings("wakeOn", m.wakeOn, NAME, "a method or event name");
+
+  // diagnostics
+  let diagnostics = { errors: true, console: false, early: false };
+  if (typeof m.diagnostics === "boolean") diagnostics = { errors: m.diagnostics, console: false, early: false };
+  else if (isObj(m.diagnostics)) {
+    diagnostics = {
+      errors: bool("diagnostics.errors", m.diagnostics.errors, true),
+      console: bool("diagnostics.console", m.diagnostics.console, false),
+      early: bool("diagnostics.early", m.diagnostics.early, false),
+    };
+  } else if (m.diagnostics !== undefined) err("diagnostics", "type", "diagnostics is true, false or { errors, console, early }");
+
+  const inst = isObj(m.instances) ? m.instances : {};
+  const req = isObj(m.requires) ? m.requires : {};
+  const graftRange = str("requires.graft", req.graft);
+
+  if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
+
+  const extra: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(m)) if (!KNOWN.has(k)) extra[k] = val;
+
+  const manifest: ResolvedManifest = {
+    graft: 1,
+    id: m.id,
+    version: m.version,
+    name: name ?? m.id,
+    ...(description !== undefined ? { description } : {}),
+    ...(icon !== undefined ? { icon } : {}),
+    entry,
+    routes: { mode, fallback, exclude, cleanUrls, trailingSlash, ...(notFound ? { notFound } : {}), rewrites },
+    headers,
+    csp,
+    permissions,
+    storage: { shared, ...(quota !== undefined ? { quota } : {}) },
+    exports,
+    uses,
+    activation: oneOf("activation", m.activation, ["on-open", "on-demand"] as const, "on-open"),
+    wakeOn,
+    preload: bool("preload", m.preload, false),
+    diagnostics,
+    instances: { multiple: bool("instances.multiple", inst.multiple, true) },
+    isolation: oneOf("isolation", m.isolation, ["app", "instance"] as const, "app"),
+    update: oneOf("update", m.update, ["reload", "prompt", "next-launch"] as const, "prompt"),
+    requires: { ...(graftRange ? { graft: graftRange } : {}), crossOriginIsolated: bool("requires.crossOriginIsolated", req.crossOriginIsolated, false) },
+    extra,
+  };
+  if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
+  return { ok: true, manifest, issues };
+}

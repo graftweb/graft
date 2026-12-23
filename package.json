@@ -6,13 +6,15 @@
     "packages/protocol",
     "packages/app",
     "packages/host",
-    "packages/runtime"
+    "packages/runtime",
+    "packages/e2e"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "npm test -w @graft/e2e"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.9",

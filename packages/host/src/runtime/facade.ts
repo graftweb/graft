@@ -1,0 +1,135 @@
+// Adapters from the registry and runtime of docs/design/01 to the interfaces the SDK facade programs against (host/src/deps.ts).
+import { GraftError } from "@graft/protocol";
+import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime } from "../deps.js";
+import type { InstalledApp, Registry } from "../registry/registry.js";
+import { createLoaderService, localStorageHints } from "./loader.js";
+import type { DeliveryHints, LoaderService, LoaderTarget } from "./loader.js";
+import type { RuntimeProvider } from "./provider.js";
+
+/** ResolvedManifest has no index signature; the facade's ManifestView reads a subset of it. */
+const view = (a: InstalledApp): FacadeApp => a as unknown as FacadeApp;
+
+/** The registry as the facade sees it: events with the installed app, uninstall options handled by the runtime. */
+export function facadeRegistry(reg: Registry, onUninstall?: (appId: string, opts: { deleteStorage?: boolean; purgeRuntime?: boolean }) => Promise<void>): FacadeRegistry {
+  return {
+    install: async (s, o) => view(await reg.install(s, o as never)),
+    validate: (s) => reg.validate(s),
+    list: async () => (await reg.list()) as unknown as FacadeApp[],
+    get: async (id) => { const a = await reg.get(id); return a ? view(a) : undefined; },
+    versions: (id) => reg.versions(id),
+    setActiveVersion: (id, v) => reg.setActiveVersion(id, v),
+    publish: async (id, o) => view(await reg.publish(id, o)),
+    async uninstall(id, o = {}) {
+      await reg.uninstall(id);
+      await onUninstall?.(id, o);
+    },
+    export: (id, v) => reg.export(id, v),
+    subscribe(fn: (e: RegistryEvent) => void) {
+      const offs = [
+        reg.on("installed", async (c) => { const app = await reg.get(c.appId); if (app) fn({ type: "installed", app: view(app) }); }),
+        reg.on("updated", async (c) => {
+          const app = await reg.get(c.appId);
+          if (app) fn({ type: "updated", app: view(app), previousVersion: c.previousVersion ?? app.activeVersion });
+        }),
+        reg.on("uninstalled", (c) => fn({ type: "uninstalled", appId: c.appId })),
+      ];
+      return () => offs.forEach((o) => o());
+    },
+  };
+}
+
+export interface GraftRuntimeOptions {
+  registry: Registry;
+  provider: RuntimeProvider;
+  hints?: DeliveryHints;
+  /** Origins of the host's pages (frame-ancestors, env.json); default: this page's origin. */
+  hostOrigins?: string[];
+  /** The host page is cross-origin isolated; default: globalThis.crossOriginIsolated. */
+  coi?: boolean;
+  coep?: "credentialless" | "require-corp";
+  baselineCsp?: Record<string, string[]>;
+  /** How long a prewarm or purge may take, ms. */
+  opTimeoutMs?: number;
+}
+
+export interface GraftRuntime extends FacadeRuntime {
+  readonly loader: LoaderService;
+  /** Give the runtime the router (it registers graft.boot.*) and the DOM it creates frames with. */
+  bind(router: Router, dom: Dom): void;
+  /** Clear an app's runtime origin in this browser partition: caches, storage, service worker (docs/design/01 §8.3). */
+  purge(appId: string): Promise<void>;
+}
+
+/** The runtime the facade uses: frame plans with the direct-load hint (docs/design/01 §5.5), loader service, prewarm and purge. */
+export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
+  const { registry, provider } = opts;
+  const targets = new Map<string, LoaderTarget>();
+  const waiting = new Map<string, { resolve(): void; reject(e: unknown): void }>();
+  const coi = opts.coi ?? !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
+  const loader = createLoaderService({
+    registry,
+    runtime: provider,
+    hints: opts.hints ?? localStorageHints(),
+    hostOrigins: opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []),
+    coi,
+    ...(opts.coep ? { coep: opts.coep } : {}),
+    ...(opts.baselineCsp ? { baselineCsp: opts.baselineCsp } : {}),
+    resolve: (c) => (c.kind === "app" ? targets.get(c.instanceId) : undefined),
+    onReady: (c) => { if (c.kind === "app") waiting.get(c.instanceId)?.resolve(); },
+    onError: (c, r) => {
+      if (c.kind === "app") waiting.get(c.instanceId)?.reject(new GraftError((r.code as never) ?? "E_RUNTIME_UNREACHABLE", r.message, { detail: { reason: r.reason } }));
+    },
+  });
+  let router: Router | null = null;
+  let dom: Dom | null = null;
+  let seq = 0;
+
+  async function plan(app: FacadeApp, o: { instanceId: string; version: string; route: string }): Promise<FramePlan> {
+    const index = await registry.index(app.appId, o.version);
+    const grant = await registry.grant(app.appId);
+    const isolation = index.manifest.isolation;
+    const origin = await provider.originFor(app.appId, isolation === "instance" ? o.instanceId : undefined);
+    const direct = loader.hints.get(origin) === index.contentHash;
+    targets.set(o.instanceId, { appId: app.appId, version: o.version, isolation, instanceKey: o.instanceId });
+    const spec = await provider.frameFor(app.appId, { grant, route: o.route, direct, coi, isolation, instanceKey: o.instanceId });
+    return { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct };
+  }
+
+  /** Opens the loader in a hidden frame for one operation and waits for it to report. */
+  async function operate(appId: string, version: string | undefined, op: "prefetch" | "purge"): Promise<void> {
+    if (!router || !dom) throw new GraftError("E_RUNTIME_UNSUPPORTED", "the runtime is not bound to a router yet");
+    const id = "graft-" + op + "-" + (++seq).toString(36);
+    const v = version ?? (await registry.get(appId))?.activeVersion;
+    if (!v) throw new GraftError("E_NOT_FOUND_APP", appId + " is not installed");
+    const grant = await registry.grant(appId);
+    const spec = await provider.frameFor(appId, { grant, op, coi });
+    targets.set(id, { appId, version: v });
+    const done = new Promise<void>((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? 30_000);
+    });
+    const frame = dom.createFrame({ src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct: false }, { title: "" });
+    router.attach({ instanceId: id, appId, version: v, window: frame.contentWindow, origin: spec.origin });
+    dom.place(frame, null);
+    try {
+      await done;
+    } finally {
+      waiting.delete(id);
+      targets.delete(id);
+      router.detach(id, op + " done");
+      dom.remove(frame);
+    }
+  }
+
+  return {
+    loader,
+    plan,
+    prewarm: (app) => operate(app.appId, app.activeVersion, "prefetch"),
+    purge: (appId) => operate(appId, undefined, "purge"),
+    bind(r, d) {
+      router = r;
+      dom = d;
+      loader.register(r as unknown as Parameters<LoaderService["register"]>[0]);
+    },
+  };
+}
