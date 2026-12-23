@@ -75,3 +75,35 @@ test("graft.describe can be turned off", async () => {
   const app = await h.instance("com.acme.crm", "b1").open();
   await expect(app.call("host", "graft.describe")).rejects.toMatchObject({ code: "E_NOT_FOUND_METHOD" });
 });
+
+test("inspect lists registrations; tap summarizes messages without payloads", async () => {
+  h = harness();
+  h.router.expose("erp.getOrder", () => 1, { allow: ["com.acme.*"] });
+  h.router.defineEvent("erp.changed", { await: true });
+  h.router.on("crm.*", () => {}, { from: "com.acme.crm", priority: 3 });
+  const trace: { dir: string; t: string; name?: string; target?: string; code?: string; batch?: number }[] = [];
+  const off = h.router.tap((e) => trace.push(e));
+  const crm = await h.instance("com.acme.crm", "b1").open();
+  crm.expose("crm.count", () => 1, { allow: "*", instances: "any" });
+  crm.declareEvent("crm.saved", { allow: "*" });
+  await crm.on("erp.changed", () => {}, { from: "host", filter: { x: 1 } }).subscribed;
+  await crm.call("host", "erp.getOrder", { secret: "payload" });
+  await crm.call("host", "erp.nope").catch(() => {});
+  await sleep(10);
+  const i = h.router.inspect();
+  expect(i.host.methods).toEqual(expect.arrayContaining([{ name: "erp.getOrder", allow: ["com.acme.*"] }]));
+  expect(i.host.events).toEqual([{ name: "erp.changed", await: true }]);
+  expect(i.host.subscriptions).toEqual([{ pattern: "crm.*", from: "com.acme.crm", priority: 3 }]);
+  const b1 = i.instances.find((x) => x.instanceId === "b1")!;
+  expect(b1).toMatchObject({ appId: "com.acme.crm", docSeq: 1, methods: [{ name: "crm.count", allow: "*", instances: "any" }], events: [{ name: "crm.saved", allow: "*" }] });
+  expect(b1.subscriptions).toEqual([{ pattern: "erp.changed", from: "host", priority: 0, filter: true }]);
+  expect(b1.interest).toEqual(["crm.*"]);
+  expect(trace.some((e) => e.dir === "in" && e.t === "call" && e.name === "erp.getOrder" && e.target === "host")).toBe(true);
+  expect(trace.some((e) => e.dir === "out" && e.t === "err" && e.code === "E_NOT_FOUND_METHOD")).toBe(true);
+  expect(trace.some((e) => e.dir === "out" && e.t === "ready")).toBe(true);
+  expect(JSON.stringify(trace)).not.toContain("secret");
+  off();
+  const n = trace.length;
+  await crm.call("host", "erp.getOrder");
+  expect(trace.length).toBe(n);
+});
