@@ -1,0 +1,24 @@
+// The public runtime origin: https://<key>.graftrun.top/ (docs/design/01 §3.3). Build the runtime first
+// (npm run build at the repository root), then: npx wrangler deploy --config packages/runtime/deploy/cloudflare/wrangler.jsonc
+// DNS: a proxied wildcard record for *.graftrun.top (the route below needs it); Universal SSL covers *.graftrun.top.
+{
+  "name": "graft-runtime",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "../../dist/site",
+    "binding": "ASSETS",
+    // The Worker decides: it maps every path outside /__graft/ to the loader page and sets the headers itself.
+    "run_worker_first": true,
+    // Serve /__graft/init.html as it is, without redirecting it to /__graft/init.
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "*.graftrun.top/*", "zone_name": "graftrun.top" }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // A public runtime origin: any host may embed apps (each host's apps live in its own storage partition).
+    "FRAME_ANCESTORS": "*"
+  }
+}
