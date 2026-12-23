@@ -272,23 +272,23 @@
       "small": {
         "n": 3000,
         "size": 1024,
-        "writeMs": 5421,
-        "writesPerSec": 553,
-        "writeSeqMsEach": 2.2,
-        "readMs": 1922,
-        "listMs": 260,
+        "writeMs": 2821,
+        "writesPerSec": 1063,
+        "writeSeqMsEach": 1.9,
+        "readMs": 1641,
+        "listMs": 94,
         "listed": 3000,
-        "deleteMs": 243
+        "deleteMs": 22
       },
       "large": {
         "mib": 100,
         "bytes": 104857600,
         "blobSize": 104857600,
-        "writeMs": 1307,
-        "readMs": 642,
-        "blobMs": 420,
-        "writeMBps": 80,
-        "readMBps": 163
+        "writeMs": 1548,
+        "readMs": 536,
+        "blobMs": 384,
+        "writeMBps": 68,
+        "readMBps": 196
       }
     },
     "worker": {
@@ -296,23 +296,23 @@
       "small": {
         "n": 3000,
         "size": 1024,
-        "writeMs": 5100,
-        "writesPerSec": 588,
-        "writeSeqMsEach": 1.9,
-        "readMs": 1280,
-        "listMs": 93,
+        "writeMs": 2657,
+        "writesPerSec": 1129,
+        "writeSeqMsEach": 1.8,
+        "readMs": 1082,
+        "listMs": 587,
         "listed": 3000,
-        "deleteMs": 11
+        "deleteMs": 13
       },
       "large": {
         "mib": 100,
         "bytes": 104857600,
         "blobSize": 104857600,
-        "writeMs": 867,
-        "readMs": 462,
-        "blobMs": 2,
-        "writeMBps": 121,
-        "readMBps": 227
+        "writeMs": 335,
+        "readMs": 316,
+        "blobMs": 3,
+        "writeMBps": 313,
+        "readMBps": 332
       }
     }
   }

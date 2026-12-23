@@ -1,6 +1,8 @@
 import {
   DEFAULT_LIMITS,
   GraftError,
+  pipePortTo,
+  pumpReadable,
   normalizePath,
   parseDomainId,
   storageError,
@@ -57,7 +59,8 @@ interface Session {
   port: PortLike;
   limits: SessionLimits;
   handles: Map<number, { file: BackendFile; domain: DomainId; path: string; lock?: HeldLock }>;
-  uploads: Map<number, Upload>;
+  uploads: Map<number, Upload & { domain?: DomainId; piped?: Promise<void>; port?: MessagePort }>;
+  readers: Set<() => void>;
   locks: Map<number, HeldLock>;
   inflight: Map<number, AbortController>;
   nextId: number;
@@ -125,6 +128,7 @@ export class FsEngine {
       limits: { ...DEFAULT_LIMITS, ...spec.limits },
       handles: new Map(),
       uploads: new Map(),
+      readers: new Set(),
       locks: new Map(),
       inflight: new Map(),
       nextId: 1,
@@ -169,8 +173,13 @@ export class FsEngine {
     for (const c of s.inflight.values()) c.abort();
     for (const l of s.locks.values()) l.release();
     s.locks.clear();
-    for (const u of s.uploads.values()) await u.abort().catch(() => undefined);
+    for (const u of s.uploads.values()) {
+      u.port?.close();
+      await u.abort().catch(() => undefined);
+    }
     s.uploads.clear();
+    for (const stop of s.readers) stop();
+    s.readers.clear();
     for (const h of s.handles.values()) {
       try {
         const m = await h.file.close();
@@ -315,24 +324,52 @@ export class FsEngine {
         }
       }
       case "ws.open": {
-        if (s.uploads.size >= s.limits.maxStreams) throw storageError("E_STORAGE_BUSY", `at most ${s.limits.maxStreams} writes may stream at once`);
-        const up = await (await this.#store(s, r.domain, "rw")).upload(r.path, r.options);
+        if (s.uploads.size >= s.limits.maxStreams) {
+          r.port?.close();
+          throw storageError("E_STORAGE_BUSY", `at most ${s.limits.maxStreams} writes may stream at once`);
+        }
+        let up: Upload & { domain?: DomainId; piped?: Promise<void>; port?: MessagePort };
+        try {
+          up = await (await this.#store(s, r.domain, "rw")).upload(r.path, r.options);
+        } catch (e) {
+          r.port?.close();
+          throw e;
+        }
         const id = s.nextId++;
+        up.domain = r.domain;
+        if (r.port) {
+          // The bytes come as a PortStream; ws.close commits once it has ended.
+          up.port = r.port;
+          // The sink queues a window of chunks, so the next ones arrive while one is written.
+          const sink = new WritableStream<Uint8Array>({ write: (chunk) => up.write(chunk) }, new CountQueuingStrategy({ highWaterMark: s.limits.window }));
+          up.piped = pipePortTo(r.port, sink, { chunkSize: s.limits.chunkBytes, window: s.limits.window });
+          up.piped.catch(() => undefined);
+        }
         s.uploads.set(id, up);
-        (up as Upload & { domain?: DomainId }).domain = r.domain;
         return { value: { ws: id } };
       }
+      case "rs.open":
+        return { value: await this.#readStream(s, r.domain, r.path, r.offset ?? 0, r.length, r.port) };
       case "ws.write":
         await this.#upload(s, r.ws).write(r.data);
         return {};
       case "ws.close": {
-        const up = this.#upload(s, r.ws) as Upload & { domain: DomainId };
+        const up = this.#upload(s, r.ws) as Upload & { domain: DomainId; piped?: Promise<void> };
         s.uploads.delete(r.ws);
+        if (up.piped) {
+          try {
+            await up.piped;
+          } catch (e) {
+            await up.abort().catch(() => undefined);
+            throw e instanceof GraftError ? e : toStorageError(e);
+          }
+        }
         return { value: this.#commit(up.domain, await up.commit(), by) };
       }
       case "ws.abort": {
         const up = s.uploads.get(r.ws);
         s.uploads.delete(r.ws);
+        up?.port?.close();
         await up?.abort();
         return {};
       }
@@ -357,6 +394,61 @@ export class FsEngine {
     const x = s.uploads.get(ws);
     if (!x) throw storageError("E_STORAGE_CLOSED", "the write stream is closed");
     return x;
+  }
+
+  /** Streams a file's bytes into a port (PortStream) from an r handle, closed at the end. */
+  async #readStream(s: Session, domain: DomainId, path: string, offset: number, length: number | undefined, port: MessagePort) {
+    let file: BackendFile;
+    try {
+      file = await (await this.#store(s, domain, "r")).open(path, "r");
+    } catch (e) {
+      port.postMessage({ t: "error", e: toWireError(e instanceof GraftError ? e : toStorageError(e)) });
+      port.close();
+      throw e;
+    }
+    const size = await file.size();
+    const end = length === undefined ? size : Math.min(size, offset + length);
+    const chunk = s.limits.chunkBytes;
+    let at = offset;
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      s.readers.delete(close);
+      void file.close().catch(() => undefined);
+    };
+    s.readers.add(close);
+    // Reads run ahead of the consumer, a window of chunks at a time.
+    const ahead: Array<Promise<Uint8Array>> = [];
+    const fill = () => {
+      while (ahead.length < s.limits.window && at < end) {
+        const len = Math.min(chunk, end - at);
+        ahead.push(file.read(at, len).then(ownBuffer));
+        at += len;
+      }
+    };
+    const source = new ReadableStream<Uint8Array>({
+      start: () => fill(),
+      pull: async (c) => {
+        const next = ahead.shift();
+        if (!next) {
+          close();
+          c.close();
+          return;
+        }
+        const data = await next;
+        fill();
+        if (data.length === 0) {
+          close();
+          c.close();
+          return;
+        }
+        c.enqueue(data);
+      },
+      cancel: () => close(),
+    });
+    void pumpReadable(source, port, { chunkSize: chunk }).finally(close);
+    return { size: Math.max(0, end - offset) };
   }
 
   async #open(s: Session, domain: DomainId, path: string, mode: Access, create: boolean, ifAvailable: boolean, signal: AbortSignal) {

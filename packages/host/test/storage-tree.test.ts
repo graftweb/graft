@@ -253,3 +253,29 @@ test.each(["memory", "idb"] as const)("large removals finish in the background (
   for (let i = 0; i < 50 && (await d.info()).usage !== base + 256 + 2; i++) await new Promise((res) => setTimeout(res, 10));
   expect((await d.info()).usage).toBe(base + 256 + 2);
 });
+
+test.each(["memory", "idb"] as const)("concurrent small writes commit in groups (%s)", async (k) => {
+  kind = k;
+  const b = await make();
+  const d = await b.openDomain("app:group.commit", { create: true });
+  const meta = (b as unknown as { meta: { write: (...a: unknown[]) => unknown } }).meta;
+  let txns = 0;
+  const orig = meta.write.bind(meta);
+  meta.write = (...a: unknown[]) => {
+    txns++;
+    return (orig as (...x: unknown[]) => unknown)(...a);
+  };
+  await d.write("taken", enc("x"));
+  txns = 0;
+  const results = await Promise.allSettled(
+    Array.from({ length: 100 }, (_, i) => (i === 50 ? d.write("taken", enc("y"), { ifNoneMatch: "*" }) : d.write(`f${i}`, enc(String(i))))),
+  );
+  expect(results.filter((r) => r.status === "rejected").map((r) => (r as PromiseRejectedResult).reason.code)).toEqual(["E_STORAGE_EXISTS"]);
+  expect((await d.list("")).entries.length).toBe(100);
+  expect(dec((await d.read("f99")).data)).toBe("99");
+  expect(dec((await d.read("taken")).data)).toBe("x");
+  // 99 writes in far fewer transactions (a failing group is retried one by one).
+  expect(txns).toBeLessThan(80);
+  const seqs = new Set(results.filter((r) => r.status === "fulfilled").map((r) => (r as PromiseFulfilledResult<{ seq?: number }>).value.seq));
+  expect(seqs.size).toBe(99);
+});

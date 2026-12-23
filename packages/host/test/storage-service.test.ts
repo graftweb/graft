@@ -94,8 +94,10 @@ describe("app storage through the service", () => {
     expect(total).toBe(big.length - 10);
     const ws = await root.file("streamed.bin").writeStream();
     const w = ws.getWriter();
-    await w.write(new Uint8Array(700_000).fill(1));
-    await w.write(new Uint8Array(700_000).fill(2));
+    const reused = new Uint8Array(700_000).fill(1);
+    await w.write(reused);
+    await w.write(reused);
+    expect(reused.byteLength).toBe(700_000);
     await w.close();
     expect((await ws.result).size).toBe(1_400_000);
     const blob = await root.file("streamed.bin").blob();
