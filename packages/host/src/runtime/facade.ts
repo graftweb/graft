@@ -66,6 +66,7 @@ export interface GraftRuntime extends FacadeRuntime {
 export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   const { registry, provider } = opts;
   const targets = new Map<string, LoaderTarget>();
+  const loading = new Set<string>();
   const waiting = new Map<string, { resolve(): void; reject(e: unknown): void }>();
   const coi = opts.coi ?? !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
   const hostOrigins = opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []);
@@ -77,7 +78,9 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     coi,
     ...(opts.coep ? { coep: opts.coep } : {}),
     ...(opts.baselineCsp ? { baselineCsp: opts.baselineCsp } : {}),
-    resolve: (c) => (c.kind === "app" ? targets.get(c.instanceId) : undefined),
+    // graft.boot.* only for a loader document of an instance that is still loading: from its plan (or its loader
+    // channel) until an app document of the instance connects.
+    resolve: (c) => (c.kind === "app" && loading.has(c.instanceId) ? targets.get(c.instanceId) : undefined),
     onReady: (c) => { if (c.kind === "app") waiting.get(c.instanceId)?.resolve(); },
     onError: (c, r) => {
       if (c.kind === "app") waiting.get(c.instanceId)?.reject(new GraftError((r.code as never) ?? "E_RUNTIME_UNREACHABLE", r.message, { detail: { reason: r.reason } }));
@@ -94,6 +97,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     const origin = await provider.originFor(app.appId, isolation === "instance" ? o.instanceId : undefined);
     const direct = loader.hints.get(origin) === index.contentHash;
     targets.set(o.instanceId, { appId: app.appId, version: o.version, isolation, instanceKey: o.instanceId });
+    loading.add(o.instanceId);
     const pkg = provider.pushesPackages
       ? undefined
       : { index, blob: (h: string) => registry.blob(h), csp: buildCsp(grant, hostOrigins, opts.baselineCsp), hostOrigins };
@@ -120,6 +124,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     const grant = await registry.grant(appId);
     const spec = await provider.frameFor(appId, { grant, op, coi });
     targets.set(id, { appId, version: v });
+    loading.add(id);
     const done = new Promise<void>((resolve, reject) => {
       waiting.set(id, { resolve, reject });
       setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? 30_000);
@@ -133,6 +138,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     } finally {
       waiting.delete(id);
       targets.delete(id);
+      loading.delete(id);
       router.detach(id, op + " done");
       dom.remove(frame);
     }
@@ -146,6 +152,11 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     bind(r, d) {
       router = r;
       dom = d;
+      r.onChannel("*", (ev) => {
+        if (ev.type !== "connected") return;
+        if (ev.role === "loader") loading.add(ev.instanceId);
+        else loading.delete(ev.instanceId);
+      });
       loader.register(r as unknown as Parameters<LoaderService["register"]>[0]);
     },
   };

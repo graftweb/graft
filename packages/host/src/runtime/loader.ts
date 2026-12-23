@@ -108,6 +108,7 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
     },
 
     async [BOOT_METHODS.blobs](arg, ctx): Promise<Blob[]> {
+      await target(ctx.caller);
       const hashes = arg as string[];
       if (!Array.isArray(hashes) || hashes.length > MAX_BATCH) throw new GraftError("E_SERIALIZE", "graft.boot.blobs takes at most " + MAX_BATCH + " hashes");
       const plan = plans.get(key(ctx.caller));
@@ -117,6 +118,7 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
     },
 
     async [BOOT_METHODS.ready](arg, ctx): Promise<void> {
+      await target(ctx.caller);
       const r = arg as BootReady;
       const plan = plans.get(key(ctx.caller));
       if (!plan || r?.contentHash !== plan.contentHash) throw new GraftError("E_ACCESS_DENIED", "ready for a package that was not planned");
