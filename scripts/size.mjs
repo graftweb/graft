@@ -79,7 +79,7 @@ for (const [name, { min, gz }, budget] of rows) {
   const exceeded = budget !== undefined && gz > budget;
   if (exceeded) over = true;
   const note = budget === undefined ? "" : (exceeded ? "  over budget " : "  budget ") + kb(budget);
-  console.log(name.padEnd(11) + kb(min).padStart(9) + " min" + kb(gz).padStart(9) + " gzip" + note);
+  console.log(name.padEnd(11) + kb(min).padStart(9) + " min" + kb(gz).padStart(9) + " gzip (" + gz + " B)" + note);
 }
 if (args.includes("--modules") || args.includes("--verbose")) {
   const inputs = {};

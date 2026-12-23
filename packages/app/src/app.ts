@@ -154,21 +154,18 @@ export class GraftApp {
   // —— storage (docs/design/03 §3.5), its code loaded on first use ——
 
   get storage(): LazyStorage {
-    const self = this;
     const load = () => this.#loadStorage();
-    return {
-      app: () => load().then((s) => s.app()),
-      shared: (name, o) => load().then((s) => s.shared(name, o)),
-      batch: (fn, o) => load().then((s) => s.batch(fn, o)),
-      lock: (name, fn, o) => load().then((s) => s.lock(name, fn, o)),
-      acquire: (name, o) => load().then((s) => s.acquire(name, o)),
-      estimate: (dir, o) => load().then((s) => s.estimate(dir, o)),
-      info: () => load().then((s) => s.info()),
-      session: load,
-      get persistent() {
-        return self.#storage ? self.#storage.persistent : true;
-      },
-    };
+    // Every asynchronous method waits for the client, then calls it.
+    return new Proxy({} as LazyStorage, {
+      get: (_t, key) =>
+        key === "persistent"
+          ? (this.#storage?.persistent ?? true)
+          : key === "session"
+            ? load
+            : key === "then"
+              ? undefined
+              : (...args: unknown[]) => load().then((s) => (s[key as keyof AppStorage] as (...a: unknown[]) => unknown)(...args)),
+    });
   }
 
   #loadStorage(): Promise<AppStorage> {

@@ -73,7 +73,7 @@ export class Lifecycle {
       throw new TypeError("setSnapshot: the snapshot must be JSON");
     }
     if (size > MAX_SNAPSHOT_BYTES) {
-      throw new RangeError("setSnapshot: " + size + " bytes is over the " + MAX_SNAPSHOT_BYTES + " byte limit; keep large state in app.storage");
+      throw new RangeError("setSnapshot: over 64 KB; keep large state in app.storage");
     }
     this.#snapshot = data;
   }
@@ -102,7 +102,7 @@ export class Lifecycle {
         this.#warn("graft: onUpdate failed", e);
       }
     }
-    if (keep && ev.cancelable) return ev.cancel("the app keeps its current version for now");
+    if (keep && ev.cancelable) return ev.cancel("deferred by the app");
     return undefined;
   }
 

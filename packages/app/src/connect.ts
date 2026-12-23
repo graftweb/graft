@@ -46,7 +46,7 @@ async function open(opts: ConnectOptions, deps: ConnectDeps): Promise<GraftApp> 
   try {
     if (!embedded) {
       throw new GraftError("E_TARGET_UNAVAILABLE", "not inside a Graft host", {
-        hint: "Open the app through host.mount(), or pass { fallback: \"standalone\" } to run it on its own.",
+        hint: "Mount it with host.mount(), or connect({ fallback: \"standalone\" }).",
       });
     }
     const endpoint = await deps.connectEndpoint({ timeoutMs: opts.timeoutMs ?? 10_000 });
