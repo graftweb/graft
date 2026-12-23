@@ -10,6 +10,8 @@ export interface MemoryBackendOptions {
   locks?: LockManagerLike;
   graceMs?: number;
   inlineMax?: number;
+  /** Removals of more nodes than this finish in the background (1000 by default). */
+  trashOver?: number;
 }
 
 /** Keeps everything in memory: tests, ephemeral hosts, and the last fallback (docs/design/03 §3.4.2). */
@@ -24,6 +26,7 @@ export function memoryBackend(o: MemoryBackendOptions = {}): StorageBackend {
     graceMs: o.graceMs ?? 0,
   };
   if (o.inlineMax !== undefined) opts.inlineMax = o.inlineMax;
+  if (o.trashOver !== undefined) opts.trashOver = o.trashOver;
   return new TreeBackend(opts);
 }
 
@@ -44,6 +47,7 @@ function treeOptions(o: MemoryBackendOptions, base: Omit<ConstructorParameters<t
   const opts: ConstructorParameters<typeof TreeBackend>[0] = { ...base, locks: o.locks ?? defaultLocks() };
   if (o.graceMs !== undefined) opts.graceMs = o.graceMs;
   if (o.inlineMax !== undefined) opts.inlineMax = o.inlineMax;
+  if (o.trashOver !== undefined) opts.trashOver = o.trashOver;
   return opts;
 }
 

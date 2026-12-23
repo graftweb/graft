@@ -16,13 +16,26 @@
       "@graft/app/*": [
         "packages/app/src/*"
       ],
+      "@graft/app-fs": [
+        "packages/app-fs/src/index.ts"
+      ],
       "@graft/host": [
         "packages/host/src/index.ts"
       ],
       "@graft/host/*": [
         "packages/host/src/*"
+      ],
+      "@graft/pack": [
+        "packages/pack/src/index.ts"
+      ],
+      "@graft/pack/*": [
+        "packages/pack/src/*"
+      ],
+      "@graft/react/*": [
+        "packages/react/src/*"
       ]
-    }
+    },
+    "jsx": "react-jsx"
   },
   "include": [
     "packages/*/src",

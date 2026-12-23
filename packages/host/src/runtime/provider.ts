@@ -1,5 +1,5 @@
 import type { Grant } from "../registry/registry.js";
-import { sha256Hex } from "../package/hash.js";
+import { sha256Hex } from "@graft/pack";
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 

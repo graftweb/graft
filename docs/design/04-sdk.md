@@ -27,9 +27,9 @@
 | `@graft/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
 | `@graft/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graft/react/host`、`@graft/react/app`） | 两侧 | 各 ≤ 2 KB |
 | `@graft/vue` · `@graft/svelte`（后续） | 同上 | 两侧 | 各 ≤ 2 KB |
-| `@graft/pack` | 打包/校验库 + CLI `graft`（`graft pack / check / dev`）；纯 JS，可在浏览器、Node、WebPod 中运行 | 构建期 | 不进入运行时 |
+| `@graft/pack` | 打包/校验库（与 Host 安装时的导入校验是同一份代码）+ CLI `graft`（`graft pack / check`，`--json` 输出结构化问题）；纯 JS，可在浏览器、Node、WebPod 中运行；Node 辅助在 `@graft/pack/node` | 构建期 | 不进入运行时 |
 | `@graft/vite-plugin` | App 开发：生成/校验 `graft.json`、dev 时用模拟 Host 运行、`build` 后产出 `.graft` 包 | 构建期 | — |
-| `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-react / vite-vue） | 构建期 | — |
+| `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-ts；框架模板后续） | 构建期 | — |
 
 依据与说明：
 - App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）等同类库表明 RPC 核心 3–5 KB 可行；加上事件链、ACL 元数据，核心 5 KB 可行；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
@@ -464,7 +464,8 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graft/r
 
 - `<GraftApp>` 在 StrictMode 下的双挂载做了防抖（同一 effect 周期内的 mount→unmount→mount 复用实例），避免启动两次。
 - 组件卸载：默认 `terminate`；`keepAlive` 时 `hibernate`，并按 `instanceId`（默认 = appId + 组件 key）在下次挂载时 resume。
-- `useInstance(appId)` 返回实例与 `state`，`useHostMethod(name, fn, deps)` 在组件生命周期内注册宿主方法。
+- `useInstance(appId | instanceId)` 返回实例与 `state`，`useHostMethod(name, fn, opts?)`、`useHostEvent(name, fn, opts?)` 在组件生命周期内注册宿主方法与订阅（总是调用最新的 fn）。
+- `params` 变化经 `instance.setParams()` 以 `graft.context` 事件送达 App；受控的 `route` 变化调用 `instance.navigate()`；`errorFallback(error, retry)` 在实例崩溃时显示，`autoRestart={n}` 先自动重启 n 次。
 
 ### SDK.6.2 React（App 侧）
 
@@ -483,11 +484,11 @@ function Page() {
 }
 ```
 
-路由适配：`@graft/react/app/router` 提供 react-router 的 `useGraftRouteSync()`（双向同步 `reportRoute`/`navigate`），vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
+路由适配：`useGraftRouteSync(location, navigate)`（双向同步：上报路由器的位置，Host 的 `instance.navigate()` 调用 `navigate`），不依赖具体路由库；react-router 中写 `useGraftRouteSync(loc.pathname + loc.search + loc.hash, useNavigate())`，vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
 
 ### SDK.6.3 其他框架
 
-Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`，首期即可提供，因为它几乎只是 `mount` 的封装。
+Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
 
 ## SDK.7 AI 生成 App 的友好性
 
@@ -528,7 +529,7 @@ my-app/
 
 - 清单字段（以 01 最终 schema 为准）尽量少且有默认值；`$schema` 指向公开 JSON Schema，AI 与编辑器都能校验与补全。
 - 运行域提供 `/__graft/sdk/app.js`，无构建 App 直接 import——这是 AI 生成"小程序"最稳的路径：没有依赖安装、没有构建失败。需要第三方库时，把库文件随包放入（如 `vendor/preact.mjs`，相对路径 import），或在 App 自己的 HTML 中写 importmap。（Host 统一注入 importmap 列为 v2 未决问题，见 §SDK.11。）
-- 也提供构建模板：`create-graft-app --template vite-react`；在 WebPod 中 `npm create graft-app` 可用（node-fast + hostExec，构建在浏览器内完成）。
+- 也提供构建模板：`create-graft-app --template vite-ts`（框架模板后续）；在 WebPod 中 `npm create graft-app` 可用（node-fast + hostExec，构建在浏览器内完成）。
 
 ### SDK.7.2 给 AI 的上下文
 

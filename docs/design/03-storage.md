@@ -371,8 +371,8 @@ storage.persistent;         // 后端是否持久（Memory 回退时为 false）
 
 为 AI 生成代码与现有库降低门槛：
 
-- `fs.promises` 子集（readFile/writeFile/readdir/stat/mkdir/rm/rename/open）映射到上面的对象 API；
-- SQLite-wasm VFS 适配（基于 `FileHandle` 随机访问，见 §3.11 性能注意）；
+- `fs.promises` 子集映射到上面的对象 API（已实现：`createFs(directory)`，含 readFile/writeFile/appendFile/readdir(withFileTypes)/stat/lstat/mkdir/rm/rmdir/unlink/rename/copyFile/access/exists/open；错误带 Node 的 `code`/`syscall`/`path`，`cause` 为 GraftError；`rename` 按 Node 语义覆盖目标；权限与链接不支持）；
+- SQLite-wasm VFS 适配（基于 `FileHandle` 随机访问，见 §3.11 性能注意）：后续阶段；
 - 与 WebPod 的配合不属于 Graft 包，作为应用侧集成示例给出（§3.13 D6）。
 
 ## 3.6 协议（数据面端口）
@@ -438,16 +438,16 @@ type FsResponse =
 |---|---|
 | `writeAll` / `writeStream` 关闭 | 原子替换：读者看到旧内容或完整新内容；崩溃后同理 |
 | `move`（文件或目录，同域） | 原子、O(1)；跨域 move = copy + delete（非原子，API 文档注明，返回值标注 `atomic:false`） |
-| `remove recursive` | 元数据一个事务内摘除整棵子树（对超大子树分批：先把子树根移到域内隐藏的 `.graft-trash` 再后台删除，对外仍是“瞬间消失”） |
+| `remove recursive` | 元数据一个事务内摘除整棵子树（超过 1000 个节点的子树：同一事务里把子树根挂到无路径可达的回收区（父节点号 -1），对外立即消失并发出 `delete`；随后后台每个事务删 500 个节点，域用量随之下降；启动时的 sweep 继续未删完的回收区） |
 | `mkdir recursive` | 一个事务 |
 | `FileHandle` 写 | 非原子（与 POSIX 一致）；`flush()` 后持久；`close()` 时提交 size/mtime/etag |
 
 ### 3.7.2 FileHandle 打开模式与多写者
 
 - `"r"`：可多处同时打开（跨实例、跨标签页）。实现受 OPFS 约束：默认模式的 SAH 是全局独占锁，`getFile()` 得到的是快照（之后文件被改写，读该快照会 `NotReadableError`）。因此：
-  - 该文件**没有** rw 持有者时：Chromium 121+ 用 `createSyncAccessHandle({ mode: "read-only" })`（多个可并存，但与 readwrite 互斥）；其他引擎用 `getFile()` 并缓存该 `File`，etag 变化时刷新；
+  - 该文件**没有** rw 持有者时：Chromium 121+ 用 `createSyncAccessHandle({ mode: "read-only" })`（多个可并存，但与 readwrite 互斥；以句柄的 `mode` 属性判断是否支持，Firefox 忽略该选项，得到的是独占句柄，立即关闭并改用 `getFile()`）。为了不让读者挡住写者，持有 read-only 句柄的读者同时持有共享 Web Lock `graft:sah:<object>`；rw 打开以 `steal: true` 夺取该锁，读者被夺锁时关闭 read-only 句柄、改为 `getFile()` 读，写者在 `NoModificationAllowedError` 时以 25 ms 间隔重试至多 1 s（e2e：另一标签页持有 r 句柄时 rw 打开成功，读者随后读到新内容）；其他引擎用 `getFile()` 并缓存该 `File`，`NotReadableError` 时刷新；
   - 他处**有** rw 持有者时：每次 `read` 重新 `getFile().slice(offset, offset+length)`，读到对方最近一次 `flush` 的内容；语义为**非一致快照**（同一 r 句柄的多次 read 之间可能看到不同版本），需要一致性的 App 使用 `storage.lock` 或整文件读；
-  - rw 持有者打开 SAH 期间他处 `getFile()` 的行为在各引擎需实测（§3.15 基准与正确性测试项），若某引擎拒绝，则该引擎上 r 打开在有 rw 持有者时返回 `E_STORAGE_BUSY`。
+  - rw 持有者打开 SAH 期间他处 `getFile()` 可正常读取（e2e 实测 Chromium、Firefox；读到持有者最近一次 flush 的内容）。
   - 整文件写（copy-on-write 新对象）不涉及此问题：读者持有旧对象直至读完。
 - `"rw"`：**同一文件全局只允许一个 rw 句柄**——Worker 获取 Web Lock `graft:file:<domain>:<ino>`（exclusive）；他处打开 → 默认等待（可 `signal` 取消），`{ ifAvailable: true }` 时立即 `EBUSY`。Web Lock 在标签页关闭/崩溃时自动释放，无需心跳。注意 Web Locks 不允许 `ifAvailable` 与 `signal` 同时使用（`NotSupportedError`），实现中等待时用 signal（会话结束即放弃等待），立即模式不带 signal。
 - 原因：OPFS SAH 在 Chromium 本身是独占的；即使后端允许，多写者随机写也几乎总是 bug。确需并发写的应用使用 `storage.lock` + 整文件写或分文件设计。

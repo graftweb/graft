@@ -422,6 +422,12 @@ export class AppInstance {
     this.#listeners.clear();
   }
 
+  /** New launch parameters: the running app gets them as a graft.context event (app.context.params). */
+  setParams(params: Record<string, JsonValue>): void {
+    this.params = params;
+    if (this.#state === "ready") this.#env.router.emit("graft.context", this.#env.context(this), { to: this.id });
+  }
+
   /** A new instance that should not load yet (prefetchOnly): hibernated, without a frame, until resume(). */
   park(container: unknown | null): void {
     if (this.#frame || this.#state !== "loading") return;
