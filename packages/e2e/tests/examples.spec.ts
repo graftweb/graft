@@ -7,6 +7,9 @@ const ORDERS = "dev.graft.example.orders";
 
 async function open(page: Page) {
   page.on("pageerror", (e) => console.log("pageerror", e.message));
+  page.on("crash", () => console.log("page crashed"));
+  page.on("framedetached", (fr) => console.log("frame detached", fr.url()));
+  page.on("framenavigated", (fr) => { if (process.env.GRAFT_E2E_TRACE) console.log("frame navigated", fr.url()); });
   if (process.env.GRAFT_E2E_TRACE) {
     page.on("response", (r) => { if (r.request().isNavigationRequest() || r.status() >= 400) console.log("res", r.status(), r.fromServiceWorker() ? "sw" : "net", r.url()); });
     page.on("console", (m) => console.log("console", m.text().slice(0, 200)));
@@ -17,6 +20,10 @@ async function open(page: Page) {
 const log = (page: Page) => page.locator("#log");
 const notes = (page: Page): FrameLocator => page.frameLocator("#notes iframe");
 const orders = (page: Page): FrameLocator => page.frameLocator("#orders iframe");
+
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus) console.log("host log:\n" + (await page.locator("#log").innerText().catch(() => "")));
+});
 
 async function installAndMount(page: Page) {
   await open(page);
