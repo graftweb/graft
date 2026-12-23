@@ -20,8 +20,9 @@ export function facadeRegistry(reg: Registry, onUninstall?: (appId: string, opts
     setActiveVersion: (id, v) => reg.setActiveVersion(id, v),
     publish: async (id, o) => view(await reg.publish(id, o)),
     async uninstall(id, o = {}) {
-      await reg.uninstall(id);
+      // Before removing it: a runtime purge loads the app's origin, which needs the app's grant and package.
       await onUninstall?.(id, o);
+      await reg.uninstall(id);
     },
     export: (id, v) => reg.export(id, v),
     subscribe(fn: (e: RegistryEvent) => void) {
@@ -109,8 +110,9 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
       setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? 30_000);
     });
     const frame = dom.createFrame({ src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct: false }, { title: "" });
-    router.attach({ instanceId: id, appId, version: v, window: frame.contentWindow, origin: spec.origin });
+    // An iframe has a contentWindow only once it is in the document.
     dom.place(frame, null);
+    router.attach({ instanceId: id, appId, version: v, window: frame.contentWindow, origin: spec.origin });
     try {
       await done;
     } finally {

@@ -4,6 +4,7 @@ const port = Number(process.env.PORT ?? 4400);
 
 export default defineConfig({
   testDir: "./tests",
+  globalSetup: "./global-setup.mjs",
   timeout: 30_000,
   fullyParallel: false,
   workers: 1,
