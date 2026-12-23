@@ -51,7 +51,8 @@ for (const { name } of PACKAGES) {
   for (;;) {
     const argv = ["trust", "github", name, "--file", WORKFLOW, "--repository", REPOSITORY, "--allow-publish", "--yes"];
     if (dryRun) argv.push("--dry-run");
-    if (otp) argv.push("--otp", otp);
+    // "npm trust" does not declare --otp, so "--otp <code>" would leave the code as a positional argument.
+    if (otp) argv.push("--otp=" + otp);
     const r = exec(argv);
     if (r.ok) {
       console.log(name + ": " + (dryRun ? "would trust " : "trusts ") + REPOSITORY + "/" + WORKFLOW);
