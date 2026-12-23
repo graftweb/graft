@@ -29,6 +29,7 @@ import {
   negotiateVersion,
   toWireError,
   unwrapTransfers,
+  withPorts,
   type AccessList,
   type CallContext,
   type CallOptions,
@@ -921,7 +922,8 @@ export class Router {
       ]);
       const xs: Transferable[] = isTransferred(result) ? [...result.list] : [];
       const v = encodeStreams(isTransferred(result) ? result.value : result, xs, { set });
-      return { v, xs };
+      // Ports cannot be cloned: a result that carries one transfers it.
+      return { v, xs: withPorts([v], xs) };
     } finally {
       if (timer) clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
@@ -966,7 +968,9 @@ export class Router {
   }
 
   async callWith(options: CallOptions, target: Target, method: string, args: unknown[]): Promise<unknown> {
-    const { values, xs } = unwrapTransfers(args, options.transfer);
+    const unwrapped = unwrapTransfers(args, options.transfer);
+    const values = unwrapped.values;
+    const xs = withPorts(values, unwrapped.xs);
     const route: RouteOptions = { timeoutMs: options.timeoutMs ?? this.policy.callTimeoutMs ?? DEFAULT_TIMEOUT_MS, role: "app" };
     if (options.signal) route.signal = options.signal;
     if (options.waitForProviderMs !== undefined) route.waitForProviderMs = options.waitForProviderMs;
@@ -1034,6 +1038,7 @@ export class Router {
       value = payload.value;
       xs = [...new Set([...xs, ...payload.list])];
     }
+    xs = withPorts([value], xs);
     const def = this.hostEvents.get(name);
     const wait = opts.await ?? false;
     const cancelable = opts.cancelable ?? def?.cancelable ?? false;
@@ -1310,7 +1315,10 @@ export class Router {
               pxs = [...r.list];
               r = r.value;
             }
-            if (r !== undefined) p = r;
+            if (r !== undefined) {
+              p = r;
+              pxs = withPorts([p], pxs);
+            }
           } catch (error) {
             const e = graftError(error);
             if (opts.signal?.aborted) throw abortError(opts.signal);
