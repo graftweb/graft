@@ -1,6 +1,8 @@
 import {
   baseName,
   isTransferred,
+  readableFromPort,
+  writableToPort,
   joinPath,
   normalizePath,
   parentPath,
@@ -205,22 +207,23 @@ export class File extends Node {
       info: NodeInfo;
     };
     if (first.info.size <= first.data.length) return first.data;
-    // Larger than one message: read the rest through a read handle, a window of chunks at a time.
-    const h = await this.open({ mode: "r", ...options });
-    try {
-      const size = h.size;
-      const out = new Uint8Array(size);
-      const chunk = c.limits.chunkBytes;
-      const reads: Array<Promise<void>> = [];
-      for (let at = 0; at < size; at += chunk) {
-        reads.push(h.read(at, Math.min(chunk, size - at), undefined, options).then((b) => out.set(b, at)));
-        if (reads.length >= c.limits.window) await reads.shift();
-      }
-      await Promise.all(reads);
-      return out;
-    } finally {
-      await h.close().catch(() => undefined);
+    // Larger than one message: stream the rest.
+    const parts: Uint8Array[] = [first.data];
+    let total = first.data.length;
+    const reader = this.readStream({ ...options, offset: first.data.length }).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      total += value.length;
     }
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
   }
 
   async readText(options: CallOpts = {}): Promise<string> {
@@ -236,54 +239,37 @@ export class File extends Node {
     return (await this.call("blob", { domain: this.domain, path: this.path }, options)) as Blob;
   }
 
+  /** The file's bytes as a stream, sent by the storage as a PortStream (docs/design/03 §3.6.3). */
   readStream(options: { offset?: number; length?: number } & CallOpts = {}): ReadableStream<Uint8Array> {
-    let h: FileHandle | null = null;
-    let at = options.offset ?? 0;
-    let end = 0;
-    const inflight: Array<Promise<Uint8Array>> = [];
-    let next = at;
-    let chunk = 0;
-    let window = 1;
-    const fill = () => {
-      while (h && inflight.length < window && next < end) {
-        const len = Math.min(chunk, end - next);
-        inflight.push(h.read(next, len, undefined, options));
-        next += len;
-      }
-    };
-    return new ReadableStream<Uint8Array>({
-      start: async () => {
-        const c = await this.ctx.client();
-        chunk = c.limits.chunkBytes;
-        window = c.limits.window;
-        h = await this.open({ mode: "r", ...options });
-        end = options.length === undefined ? h.size : Math.min(h.size, at + options.length);
-        fill();
+    let inner: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    return new ReadableStream<Uint8Array>(
+      {
+        start: async () => {
+          const c = await this.ctx.client();
+          const ch = new MessageChannel();
+          const body: { domain: DomainId; path: string; port: MessagePort; offset?: number; length?: number } = { domain: this.domain, path: this.path, port: ch.port2 };
+          if (options.offset !== undefined) body.offset = options.offset;
+          if (options.length !== undefined) body.length = options.length;
+          const reader = (readableFromPort(ch.port1, { window: c.limits.window }) as ReadableStream<Uint8Array>).getReader();
+          try {
+            await c.call("rs.open", body, options, [ch.port2]);
+          } catch (e) {
+            reader.cancel().catch(() => undefined);
+            throw e;
+          }
+          inner = reader;
+        },
+        pull: async (controller) => {
+          const { done, value } = await inner!.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        },
+        cancel: async (reason) => {
+          await inner?.cancel(reason).catch(() => undefined);
+        },
       },
-      pull: async (controller) => {
-        if (!h) return;
-        const p = inflight.shift();
-        if (!p) {
-          await h.close().catch(() => undefined);
-          h = null;
-          controller.close();
-          return;
-        }
-        const data = await p;
-        at += data.length;
-        fill();
-        if (data.length > 0) controller.enqueue(data);
-        if (inflight.length === 0 && next >= end) {
-          await h.close().catch(() => undefined);
-          h = null;
-          controller.close();
-        }
-      },
-      cancel: async () => {
-        await h?.close().catch(() => undefined);
-        h = null;
-      },
-    });
+      { highWaterMark: 0 },
+    );
   }
 
   /** Replaces the file's content atomically: readers see the old or the whole new one. */
@@ -332,41 +318,34 @@ export class File extends Node {
    */
   async writeStream(options: FileWriteOptions = {}): Promise<WritableStream<Uint8Array> & { result: Promise<NodeInfo> }> {
     const c = await this.ctx.client();
-    const { ws } = (await c.call("ws.open", { domain: this.domain, path: this.path, options: writeOptions(options) }, options)) as { ws: number };
-    const inflight: Array<Promise<unknown>> = [];
+    const ch = new MessageChannel();
+    const { ws } = (await c.call("ws.open", { domain: this.domain, path: this.path, options: writeOptions(options), port: ch.port2 }, options, [ch.port2])) as { ws: number };
+    // The bytes go as a PortStream (credit window, chunks transferred); ws.close commits them.
+    const inner = (writableToPort(ch.port1, { chunkSize: c.limits.chunkBytes }) as WritableStream<Uint8Array>).getWriter();
     let settle!: { resolve: (i: NodeInfo) => void; reject: (e: unknown) => void };
     const result = new Promise<NodeInfo>((resolve, reject) => (settle = { resolve, reject }));
     result.catch(() => undefined);
-    const send = async (bytes: Uint8Array) => {
-      for (let at = 0; at < bytes.length; at += c.limits.chunkBytes) {
-        const part = bytes.slice(at, at + c.limits.chunkBytes);
-        inflight.push(c.call("ws.write", { ws, data: part }, options, [bufferOf(part)]));
-        if (inflight.length >= c.limits.window) await inflight.shift();
-      }
-    };
-    const stream = new WritableStream<Uint8Array>(
-      {
-        write: async (chunk) => {
-          await send(chunk instanceof Uint8Array ? chunk : toBytes(chunk as ArrayBuffer));
-        },
-        close: async () => {
-          try {
-            await Promise.all(inflight);
-            settle.resolve((await c.call("ws.close", { ws }, options)) as NodeInfo);
-          } catch (e) {
-            settle.reject(e);
-            await c.call("ws.abort", { ws }).catch(() => undefined);
-            throw e;
-          }
-        },
-        abort: async (reason) => {
-          await Promise.allSettled(inflight);
-          await c.call("ws.abort", { ws }).catch(() => undefined);
-          settle.reject(reason ?? storageError("E_STORAGE_CLOSED", "the write stream was aborted"));
-        },
+    const stream = new WritableStream<Uint8Array>({
+      // A copy goes: the PortStream transfers what it sends, and a writer may reuse its buffer.
+      write: async (chunk) => {
+        await inner.write((chunk instanceof Uint8Array ? chunk : toBytes(chunk as ArrayBuffer)).slice());
       },
-      { highWaterMark: c.limits.window },
-    );
+      close: async () => {
+        try {
+          await inner.close();
+          settle.resolve((await c.call("ws.close", { ws }, options)) as NodeInfo);
+        } catch (e) {
+          settle.reject(e);
+          await c.call("ws.abort", { ws }).catch(() => undefined);
+          throw e;
+        }
+      },
+      abort: async (reason) => {
+        await inner.abort(reason).catch(() => undefined);
+        await c.call("ws.abort", { ws }).catch(() => undefined);
+        settle.reject(reason ?? storageError("E_STORAGE_CLOSED", "the write stream was aborted"));
+      },
+    });
     return Object.assign(stream, { result });
   }
 

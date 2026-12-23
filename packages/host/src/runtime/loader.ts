@@ -100,6 +100,7 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
         policy: {
           csp: buildCsp(grant, opts.hostOrigins, opts.baselineCsp),
           corp: !!opts.coi,
+          ...(m.diagnostics.early ? { early: true } : {}),
           ...(opts.coi ? { coep: opts.coep ?? "credentialless" } : {}),
         },
         env: { hostOrigins: opts.hostOrigins, appId: index.appId, version: index.version, contentHash: index.contentHash, runtimeVersion: RUNTIME_VERSION },

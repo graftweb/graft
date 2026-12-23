@@ -1,0 +1,300 @@
+[
+  {
+    "name": "files, directory index, clean URLs",
+    "routes": {},
+    "files": [
+      "/index.html",
+      "/about.html",
+      "/docs/index.html",
+      "/a.js",
+      "/名前.txt"
+    ],
+    "cases": [
+      {
+        "path": "/a.js",
+        "navigate": false,
+        "expect": {
+          "kind": "file",
+          "path": "/a.js",
+          "status": 200
+        }
+      },
+      {
+        "path": "/",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/index.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/about",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/about.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/docs",
+        "navigate": true,
+        "expect": {
+          "kind": "redirect",
+          "location": "/docs/",
+          "status": 301
+        }
+      },
+      {
+        "path": "/docs/",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/docs/index.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/名前.txt",
+        "navigate": false,
+        "expect": {
+          "kind": "file",
+          "path": "/名前.txt",
+          "status": 200
+        }
+      },
+      {
+        "path": "/missing.js",
+        "navigate": false,
+        "expect": {
+          "kind": "not-found"
+        }
+      }
+    ]
+  },
+  {
+    "name": "SPA fallback and exclude",
+    "routes": {
+      "exclude": [
+        "/assets/**"
+      ]
+    },
+    "files": [
+      "/index.html",
+      "/assets/a.js"
+    ],
+    "cases": [
+      {
+        "path": "/orders/42",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/index.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/orders/42",
+        "navigate": false,
+        "expect": {
+          "kind": "not-found"
+        }
+      },
+      {
+        "path": "/assets/missing.js",
+        "navigate": true,
+        "expect": {
+          "kind": "not-found"
+        }
+      },
+      {
+        "path": "/assets",
+        "navigate": true,
+        "expect": {
+          "kind": "not-found"
+        }
+      },
+      {
+        "path": "/assetsx",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/index.html",
+          "status": 200
+        }
+      }
+    ]
+  },
+  {
+    "name": "static mode with a 404 page",
+    "routes": {
+      "mode": "static"
+    },
+    "files": [
+      "/index.html",
+      "/404.html"
+    ],
+    "cases": [
+      {
+        "path": "/nope",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/404.html",
+          "status": 404
+        }
+      },
+      {
+        "path": "/nope.js",
+        "navigate": false,
+        "expect": {
+          "kind": "file",
+          "path": "/404.html",
+          "status": 404
+        }
+      }
+    ]
+  },
+  {
+    "name": "rewrites",
+    "routes": {
+      "mode": "static",
+      "rewrites": [
+        {
+          "source": "/docs/:rest*",
+          "destination": "/docs/index.html"
+        },
+        {
+          "source": "/u/:id",
+          "destination": "/users/:id.html"
+        },
+        {
+          "source": "/files/:path+",
+          "destination": "/store/:path"
+        }
+      ]
+    },
+    "files": [
+      "/index.html",
+      "/docs/index.html",
+      "/users/7.html",
+      "/store/a/b.txt"
+    ],
+    "cases": [
+      {
+        "path": "/docs/a/b",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/docs/index.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/u/7",
+        "navigate": false,
+        "expect": {
+          "kind": "file",
+          "path": "/users/7.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/u/8",
+        "navigate": false,
+        "expect": {
+          "kind": "not-found"
+        }
+      },
+      {
+        "path": "/files/a/b.txt",
+        "navigate": false,
+        "expect": {
+          "kind": "file",
+          "path": "/store/a/b.txt",
+          "status": 200
+        }
+      }
+    ]
+  },
+  {
+    "name": "trailing slash: never",
+    "routes": {
+      "trailingSlash": "never"
+    },
+    "files": [
+      "/index.html",
+      "/docs/index.html",
+      "/guide.html"
+    ],
+    "cases": [
+      {
+        "path": "/docs/",
+        "navigate": true,
+        "expect": {
+          "kind": "redirect",
+          "location": "/docs",
+          "status": 301
+        }
+      },
+      {
+        "path": "/docs",
+        "navigate": true,
+        "expect": {
+          "kind": "file",
+          "path": "/docs/index.html",
+          "status": 200
+        }
+      },
+      {
+        "path": "/guide/",
+        "navigate": true,
+        "expect": {
+          "kind": "redirect",
+          "location": "/guide",
+          "status": 301
+        }
+      }
+    ]
+  },
+  {
+    "name": "trailing slash: always, no clean URLs",
+    "routes": {
+      "trailingSlash": "always",
+      "cleanUrls": false
+    },
+    "files": [
+      "/index.html",
+      "/docs/index.html",
+      "/about.html"
+    ],
+    "cases": [
+      {
+        "path": "/docs",
+        "navigate": true,
+        "expect": {
+          "kind": "redirect",
+          "location": "/docs/",
+          "status": 301
+        }
+      },
+      {
+        "path": "/about",
+        "navigate": false,
+        "expect": {
+          "kind": "not-found"
+        }
+      },
+      {
+        "path": "/about.html",
+        "navigate": false,
+        "expect": {
+          "kind": "file",
+          "path": "/about.html",
+          "status": 200
+        }
+      }
+    ]
+  }
+]

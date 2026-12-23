@@ -1,0 +1,77 @@
+# graft.json
+
+The manifest says how the host and the runtime origin treat an app; it says nothing about the app's logic. Only `graft`, `id` and `version` are required. The JSON Schema is `https://graft.dev/schema/graft.v1.json` (exported as `manifestSchema` by `@graft/protocol`); put it in `$schema` and editors complete and check the fields.
+
+A manifest **asks**; the host **decides**. Permissions, CSP additions, shared storage and exports are granted (or not) at install, and only the grant counts afterwards.
+
+```json
+{
+  "$schema": "https://graft.dev/schema/graft.v1.json",
+  "graft": 1,
+  "id": "com.acme.erp.purchase-approval",
+  "version": "1.4.0",
+  "name": "Purchase approval",
+  "entry": "/index.html",
+  "routes": { "mode": "spa", "fallback": "/index.html", "exclude": ["/assets/**"] },
+  "permissions": { "browser": ["clipboard-write"] },
+  "storage": { "shared": [{ "name": "acme.crm/contacts", "access": "r" }], "quota": "200MB" },
+  "exports": { "methods": ["approval.submit"], "events": ["approval.changed"] },
+  "uses": { "methods": ["crm.customer.get"], "events": ["erp.order.created"] },
+  "update": "prompt"
+}
+```
+
+## Identity
+
+| Field | | Default |
+|---|---|---|
+| `graft` | manifest format version: `1` | required |
+| `id` | the app id: a–z, 0–9, `.`, `-`, 3–128 characters, a reverse domain name or a slug; no `--` (drafts are `<id>--draft-<n>`) | required |
+| `version` | semantic version | required |
+| `name`, `description`, `icon` | shown by hosts; `icon` is a path in the package | `name` = id |
+
+## Serving
+
+| Field | | Default |
+|---|---|---|
+| `entry` | the first page | `/index.html` |
+| `routes.mode` | `"spa"`: navigations that match no file get `fallback` (status 200); `"static"`: they get `notFound` | `"spa"` with an `/index.html` |
+| `routes.fallback` | the SPA's page | `/index.html` |
+| `routes.exclude` | globs that 404 instead of falling back (`/assets/**`) | none |
+| `routes.cleanUrls` | `/about` serves `/about.html` | `true` |
+| `routes.trailingSlash` | `"auto"`, `"always"`, `"never"` | `"auto"` |
+| `routes.notFound` | the 404 page | none |
+| `routes.rewrites` | `[{ "source": "/docs/:rest*", "destination": "/docs/index.html" }]` | none |
+| `headers` | extra response headers by path, only harmless ones (`Content-Type`, `Cache-Control`, `Content-Language`, `Link`, …); security headers are Graft's | none |
+| `csp` | CSP directives to relax, such as `{ "connect-src": ["https://api.acme.com"] }`; the host intersects them with its policy | none |
+
+The app is served at the root of its origin, so absolute paths (`/assets/app.js`) work.
+
+## Capabilities
+
+| Field | | Default |
+|---|---|---|
+| `permissions.browser` | Permissions Policy features for the iframe's `allow` (`clipboard-write`, `fullscreen`, `camera`, …) | none |
+| `permissions.popups / downloads / forms / modals` | the iframe's sandbox tokens | `true` |
+| `storage.shared` | shared domains the app wants: `{ "name": "<namespace>/<name>", "access": "r" \| "rw" }`; undeclared ones are always refused | none |
+| `storage.quota` | the quota asked for the app's own domain (`"200MB"` or bytes); the host decides | the host's default (100 MiB) |
+| `exports` | methods and events the app offers; intersected with the code's `allow` — code cannot widen it | none |
+| `uses` | methods and events the app calls or listens to (patterns like `crm.*`); hosts show them at install | none |
+| `requires.crossOriginIsolated` | the app needs `SharedArrayBuffer`; the host must be cross-origin isolated | `false` |
+| `requires.graft` | a semver range of Graft | none |
+
+## Lifecycle
+
+| Field | | Default |
+|---|---|---|
+| `activation` | `"on-open"`: starts when mounted; `"on-demand"`: the host may also start it when one of its methods is called or a `wakeOn` event comes | `"on-open"` |
+| `wakeOn` | event or method names that start or wake the app | none |
+| `preload` | the host may push the package and start its service worker while idle | `false` |
+| `update` | when a new version is installed: `"reload"` running instances (unless the app defers in `onUpdate`), `"prompt"` (tell the app, it decides), `"next-launch"` | `"prompt"` |
+| `instances.multiple` | `false`: one instance per host page; mounting again returns it | `true` |
+| `isolation` | `"app"`: instances share an origin; `"instance"`: an origin per instance | `"app"` |
+| `diagnostics` | `true`, `false`, or `{ errors, console, early }`: report uncaught errors (default on), `console.error/warn` (off), errors before `connect()` (off; the service worker injects a small script) | `{ errors: true }` |
+
+## Checking
+
+`host.apps.validate(source)`, `checkPackage(files)` from `@graft/pack` and `graft check <dir>` run the same checks as install. Each issue has a `severity`, a `path` (such as `routes.fallback`), a `code`, a `message` and usually a `hint`. Unknown fields are kept and reported as warnings.

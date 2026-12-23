@@ -2,12 +2,21 @@
   "name": "@graft/react",
   "version": "0.0.0",
   "description": "React bindings for Graft hosts and apps",
+  "keywords": [
+    "graft",
+    "react",
+    "sandbox",
+    "iframe",
+    "micro-frontends"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/react"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/react#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "exports": {
     "./host": {
@@ -38,5 +47,8 @@
     "@graft/app": {
       "optional": true
     }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,0 +1,8 @@
+[default]
+description = "Everything a Graft host page needs: the package store of the graft:// protocol and the file contents of the storage backend."
+permissions = [
+  "allow-pkg-have", "allow-pkg-put", "allow-pkg-bind",
+  "allow-obj-create", "allow-obj-append", "allow-obj-commit", "allow-obj-abort", "allow-obj-size", "allow-obj-read",
+  "allow-obj-remove", "allow-obj-list", "allow-obj-open", "allow-file-size", "allow-file-read", "allow-file-write",
+  "allow-file-truncate", "allow-file-flush", "allow-file-close", "allow-estimate",
+]

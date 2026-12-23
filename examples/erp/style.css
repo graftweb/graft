@@ -1,0 +1,14 @@
+body { font: 14px/1.4 system-ui, sans-serif; margin: 0; color: #222; }
+header { display: flex; gap: 1rem; align-items: baseline; padding: .5rem 1rem; background: #23395d; color: #fff; }
+header h1 { margin: 0; font-size: 1.2rem; }
+main { display: grid; grid-template-columns: 1fr 26rem; gap: 1rem; padding: 1rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid #ddd; }
+tr.overdue td { color: #a40000; }
+textarea { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; }
+label { display: block; margin-top: .5rem; font-weight: 600; }
+.row { display: flex; gap: .5rem; margin: .5rem 0; }
+.frame { border: 1px solid #ccc; height: 14rem; }
+#log { font: 12px ui-monospace, monospace; padding-left: 1.2rem; max-height: 10rem; overflow: auto; }
+#capabilities { font-size: 11px; max-height: 12rem; overflow: auto; background: #f6f6f6; padding: .5rem; }
+#notice { min-height: 1.4em; color: #a40000; }

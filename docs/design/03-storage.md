@@ -424,7 +424,7 @@ type FsResponse =
 
 **方案**
 
-1. **数据面上的流（基础，所有浏览器）**：数据面端口本身就是专用通道，流不再另开端口，而是请求流水线：读流 = 一个 `r` 句柄上的 `h.read` 序列，写流 = `ws.open` / `ws.write` / `ws.close`；每块 ≤ 1 MiB 且 transfer，在途 ≤ 4 块（与 02 §8.1 的 PortStream 相同的信用窗口语义），两端映射为标准 `ReadableStream/WritableStream`；`ws.close` 原子提交，`abort` 丢弃。取消即 `cancel`，会话结束时未完成的写流全部丢弃。PortStream 留给需要把流交给第三方（另一个 App）的场景。
+1. **PortStream（所有浏览器）**：读流 `rs.open` 与写流 `ws.open` 各带一个新 `MessagePort`，字节以 02 §8.1 的 PortStream 传输（chunk ≤ 1 MiB 且 transfer，信用窗口 4），两端是标准 `ReadableStream/WritableStream`；写流的字节流完后由 `ws.close` 原子提交，`abort` 丢弃；Worker 读时预取一个窗口。App 交给写流的块先复制再发送（PortStream 会转移所发的缓冲区，而写入方可能复用它）。会话结束时未完成的流全部结束。第一版用的是数据面上的请求流水线（`h.read` / `ws.write` 序列），实测受往返时延限制（§3.11），`ws.write` 仍保留作兼容。
 2. **Blob 零拷贝读**：`f.blob()` 在 WebObjectBackend 上返回 OPFS `getFile()` 的 `File`（经端口按引用传递）。App 可 `URL.createObjectURL` 给 `<video>`、`<img>`（浏览器按需读盘、支持 seek），或 `blob.stream()`/`slice()` 自行读取，**字节完全不经过 Host 或 Worker 的 JS**。注意：该 File 是快照，文件随后被改写时读取会 `NotReadableError`。整文件写总是写新对象，旧对象被替换或删除后保留一个宽限期（默认 30 s）再回收，在此期间已交出的 Blob 仍可读；需要更长时间持有时 App 应自行复制（`new Blob([await blob.arrayBuffer()])`）。
 3. **Blob 零拷贝写**：App 传入 `Blob/File`（如 `<input type=file>`、拖拽、fetch 的 `response.blob()`）时只传引用，Worker 侧 `blob.stream().pipeTo(writable)` 写入 OPFS。
 4. **原生可转移 ReadableStream（可选优化）**：由通信层在双方特性探测通过时启用（02 §8.2）（Safari 不支持），默认关闭；存储层不单独处理。
@@ -523,6 +523,30 @@ type FsResponse =
 | 目录 rename（任意大小） | 一次 IDB 事务 | 1–5 ms | 方案 A 需 O(n) 复制 |
 | 删除 10k 文件子树 | 移入 trash + 后台删除 | 前台 < 50 ms | 后台：Chromium ~7 s、Firefox ~70 s 的 `removeEntry`（仅对 OPFS 对象；内联文件只删 IDB 行，快得多） |
 
+**实测（全栈）**
+
+环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。 App 在 iframe 中经数据面访问；“页面”= 引擎在 Host 主线程（IndexedDB 后端），“Worker”= 引擎在 Storage Worker（Chromium/Firefox 为 OPFS，Playwright 的 WebKit 无头上下文没有 OPFS，回退 IndexedDB）。小文件 Chromium 1 万个，其他 3000 个。
+
+| 测量 | Chromium 页面 / Worker | Firefox 页面 / Worker | WebKit 页面 / Worker |
+|---|---|---|---|
+| 1 KiB 文件写入，32 个并发（个/秒） | 1248 / 1223 | 1063 / 1129 | 1119 / 952 |
+| 1 KiB 文件顺序写入（ms/个） | 1.8 / 1.7 | 1.9 / 1.8 | 2.0 / 2.3 |
+| 读回全部小文件（ms，32 个并发） | 2433 / 2531（1 万） | 1641 / 1082 | 472 / 532 |
+| 列目录（ms） | 146 / 158（1 万项） | 94 / 587 | 43 / 38 |
+| 100 MiB 流式写 / 读（MB/s） | 31 / 440 · 114 / 240 | 68 / 196 · 313 / 332 | 178 / 504 · 185 / 426 |
+| 100 MiB 文件 `blob()`（ms） | 253 · 148 | 384 · 3 | 530 · 541 |
+
+改进前（同一套基准，第一版实现）：小文件并发写入 553–828 个/秒；100 MiB 流式写 / 读在 Worker 中 Chromium 102 / 140、Firefox 121 / 227、WebKit 186 / 400 MB/s。改进：
+
+1. **组提交**（§3.11 可优化点 2）：同一域的小文件写在前一个事务进行期间到达的，合进下一个事务一起提交（每组至多 64 个，第一个不等待，所以顺序写的延迟不变）；组内任何一个失败（冲突、配额）则整组逐个重试，互不牵连。并发写入提高到 950–1250 个/秒；剩下的成本是每次写的数据面往返与引擎处理。
+2. **存储流改用 PortStream**（§3.6.3 第 1 条）：读写流各开一个 MessagePort，chunk 转移、信用窗口 4；Worker 侧读预取一个窗口（并发读后端），写入端队列一个窗口。读提高 1.1–2.3 倍（Chromium 页面 IDB 78 → 440 MB/s）。
+3. **后端写入合并**：OPFS `createWritable` 每次写 4 MiB（每次 write 是一次到浏览器进程的调用）；IndexedDB 内容每 1 MiB 一个事务（原为每个 256 KiB 块一个）。在 Chromium 上更大的事务（4–16 MiB）写更快（77–104 MB/s）但随后的读慢到 44–72 MB/s，所以取 1 MiB。Firefox 的 OPFS 写提高到 313 MB/s。
+
+结论：
+
+- 写路径现在受后端本身限制（Chromium 的 OPFS `createWritable` 约 110 MB/s，IndexedDB 约 30–180 MB/s），读路径 240–500 MB/s；PortStream 本身可达 0.4–1.8 GB/s（02 §9.6），不是瓶颈。
+- `blob()` 在 Firefox OPFS 上按引用传递（3 ms，与大小无关）；Chromium OPFS 的 `File` 跨进程约 150 ms/100 MiB；IndexedDB 后端需要拷贝（0.25–0.55 s/100 MiB）。
+
 **内存**
 
 - Storage Worker：基线 2–5 MB（JS 堆 + IDB 连接）；每个在途流 ≤ 窗口 × 块 = 4 MiB（两侧合计 ≤ 8 MiB）；默认每端口并发流 ≤ 8、句柄 ≤ 256、watch ≤ 64 → 单实例最坏 ~32–64 MiB，正常 < 1 MiB。
@@ -537,7 +561,7 @@ type FsResponse =
 **可优化点**
 
 1. 数据面直连 Worker（已采纳），Host 主线程零参与。
-2. 请求合并（微任务批）+ 独立小写合并成单 IDB 事务（组提交，5 ms 窗口或 64 条）。
+2. 请求合并（微任务批）+ 独立小写合并成单 IDB 事务（组提交：已实现为“前一个事务进行期间到达的合进下一个”，至多 64 条，不加等待窗口；实测见上）。
 3. Blob 零拷贝读写（已采纳）；`<video>` 等媒体直接用 object URL。
 4. 运行域 SW 提供 `/__graft/fs/<domain>/<path>` URL（需 SW 获得数据面端口，见 02 §3.4），使 `<img src>`、CSS `url()`、Range 请求可直接引用存储文件，免去 App 手动 `blob()` + objectURL —— 列为可选，见 §3.13 D5。
 5. 可选内容去重（按 SHA-256，仅对 ≥ 1 MiB 且显式 `{dedupe:true}` 的写入），用于 App 包/附件等重复内容。

@@ -19,7 +19,7 @@
 | 包 | 内容 | 运行于 | 体积预算（min+gzip） |
 |---|---|---|---|
 | `@graft/protocol` | 线协议消息类型与编解码、错误码、契约工具类型（`defineContract`、`Transfer<T>`）、清单类型与 JSON Schema | 两侧共享 | ≤ 3 KB（类型为主；JSON Schema 单独入口 `@graft/protocol/manifest.schema.json`） |
-| `@graft/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graft/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载 | App iframe | 核心 ≤ 5 KB；`/storage` ≤ 6 KB |
+| `@graft/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graft/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载；standalone 回退同样按需加载 | App iframe | 核心 ≤ 10 KB；`/storage` ≤ 6 KB |
 | `@graft/app-fs`（可选） | `fs.promises` 子集适配、SQLite-wasm VFS（03 §3.5.3） | App iframe | ≤ 4 KB |
 | `@graft/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端 | Host 页面 | ≤ 20 KB（不含存储后端） |
 | `@graft/host/storage` | 存储服务（Storage Worker、FsEngine）与内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `memoryBackend()`（03 §3.4） | Host（Worker） | ≤ 15 KB（Worker 内，不占 Host 主包） |
@@ -32,7 +32,8 @@
 | `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-ts；框架模板后续） | 构建期 | — |
 
 依据与说明：
-- App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）等同类库表明 RPC 核心 3–5 KB 可行；加上事件链、ACL 元数据，核心 5 KB 可行；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
+- App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）这类只做请求/应答的库是下限；Graft 的端点还有可等待事件链、Subscription 与按需转发、流与端口收集、导航重连，核心预算定为 ≤ 10 KB（流、standalone 回退、诊断与路由监听均为按需 chunk）；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
+- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect, defineContract, transfer } from "@graft/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
 - Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graft/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
 - `/__graft/init` 页必须是固定路径（catch-all 与 `init?to=` 都指向它），版本化的是它引用的脚本 `/__graft/init-<ver>.js`，可长缓存（`Cache-Control: immutable`）；`sw.js` 路径固定（SW 的身份与更新检查按脚本 URL；作用域靠 `Service-Worker-Allowed`），用 `importScripts` 拉版本化实现（01 §3.4）。
 - **App SDK 的提供方式有两种**：(a) App 构建时 bundle 进去（版本由 App 锁定）；(b) 运行域提供 `/__graft/sdk/app.js`，App 用 `<script type="module">import { connect } from "/__graft/sdk/app.js"`（无构建场景、AI 生成小程序首选）。线协议带版本区间并做能力协商（02 §3.1 的 hello `v:[min,max]` + `caps`），两者可共存。
@@ -671,11 +672,40 @@ sequenceDiagram
 
 ### SDK.8.7 需要建立的基准（实现阶段）
 
+已实现为 `packages/e2e/bench/`（`npm run bench`），结果见 §SDK.8.8；20 个 App、Worker 路由与“共享站点 vs 每 App 一站点”的对比尚未覆盖。
+
+
 1. 冷/温启动各阶段耗时（Performance marks：`graft:frame-created`、`init-loaded`、`package-ready`、`sw-active`、`app-connected`、`app-ready`），SDK 内置并通过 `instance.timings` 暴露。
 2. N=1/5/10/20 个典型 App 的进程数与内存（共享站点 vs 每 App 一站点；Chrome/Firefox/Safari）。
 3. 调用往返 p50/p99：Host↔App、App↔App（主线程路由 vs Worker 路由），空闲与 Host 主线程繁忙两种情况。
 4. 事件链（可等待事件，k 个订阅者跨 m 个 App）的总延迟。
 5. 存储吞吐：1 KB×10k 小文件、100 MB 大文件读写，OPFS vs IDB。
+
+### SDK.8.8 实测
+
+环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。
+
+启动（毫秒，到 `instance.ready`，3 次的中位数；括号内为 `instance.timings` 的阶段）：
+
+| 情形 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 冷（首次：init 页、推包、SW 安装） | 94（loaderConnected 32，appConnected 90） | 121（30，117） | 149（40，126） |
+| 同 App 第二个实例（SW 已激活、包已缓存） | 29 | 43 | 78 |
+| 终止后再打开（温） | 39 | 46 | 69 |
+
+内存（所有浏览器进程的 PSS 之和，MiB；最小 App）：
+
+| App 数 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 0（仅 Host 页面） | 166 | 369 | 413 |
+| 1 | 194（+29） | 378（+10） | 491（+78） |
+| 5 | 273（每 App 21） | 408（每 App 8） | 519（每 App 21） |
+| 10 | 374（每 App 21） | 403（每 App 3） | 557（每 App 14） |
+
+结论：
+
+- 最小 App 的冷启动约 0.1–0.15 s，低于 §SDK.8.2 的估计下限（0.2 s）：估计里的 App 自身解析执行（50–500 ms）在最小 App 上几乎为 0；真实 App 的总时延主要取决于它自己的代码。温启动与第二实例 30–80 ms。
+- 测试中每个 `<key>.localhost` 是独立站点，Chromium 为每个 App 起一个渲染进程，约 20 MiB/App（对应 §SDK.8.1 的“每 App 一站点”模式）；Firefox 把它们放在少数进程里，约 3–10 MiB/App；WebKit 首个 App 额外起一个 WebContent 进程（+78 MiB），之后约 7 MiB/App。默认部署（同站子域）下 Chromium 的每 App 成本应接近 Firefox 的量级；`maxLiveInstances = 8` 的默认值在三引擎上都留有余量。
 
 ## SDK.9 对其他章节的接口依赖
 

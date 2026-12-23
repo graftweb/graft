@@ -142,7 +142,8 @@ export type FsRequest =
   | Req<"h.write", { h: number; offset: number; data: Uint8Array }>
   | Req<"h.truncate", { h: number; size: number }>
   | Req<"h.flush" | "h.close" | "h.stat", { h: number }>
-  | Req<"ws.open", At & { options?: WriteOptions }>
+  | Req<"ws.open", At & { options?: WriteOptions; /** The bytes come as a PortStream on this port (docs/design/02 §8.1). */ port?: MessagePort }>
+  | Req<"rs.open", At & { offset?: number; length?: number; port: MessagePort }>
   | Req<"ws.write", { ws: number; data: Uint8Array }>
   | Req<"ws.close" | "ws.abort", { ws: number }>
   | Req<"lock", { domain: DomainId; name: string; mode: "exclusive" | "shared"; ifAvailable?: boolean }>

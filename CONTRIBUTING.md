@@ -30,3 +30,7 @@ npm test            # unit tests (vitest)
 - Tests live in each package's `test/` directory, named `*.test.ts`. Browser behavior is tested end to end with Playwright in Chromium, Firefox and WebKit.
 - Commit messages: `type(scope): summary` (`feat(host): …`, `fix(runtime): …`, `docs(design): …`, `test(app): …`).
 - Code, comments and documents describe the code and its reasons; they do not refer to issue trackers, chat threads or people.
+
+## Releases
+
+See [docs/contributing/release.md](docs/contributing/release.md); release notes are in `docs/release-notes/`.
