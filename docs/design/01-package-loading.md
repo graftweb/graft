@@ -593,6 +593,8 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 - 读：WebKit 从同一个 pack 顺序切片读较慢（约 0.7 ms/个），但页面并行请求时与逐文件读相当（113 ms/300 个）；Firefox 经 SW 并行取 300 个文件最慢（311 ms），主要是 SW 的请求分发而非 pack，属于浏览器的固定成本。
 - 直达比经加载器快 100–180 ms，5.5 的直达提示值得保留。
 
+**已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败；需要在真实 Safari 上复核。
+
 ## 14. 对其他章节的接口假设
 
 - **02 通信**：文档发起 hello（role: "loader" | "app"），Host 按 e.source + e.origin 校验并以精确 targetOrigin 回 port；Channel 与 PortStream（chunk ≤ 1 MiB、transfer、信用窗口 4）；loader 使用保留方法组 graft.boot.*（begin / blobs / ready / error，只对 role:"loader" 的 Channel 开放）；生命周期事件 graft.lifecycle.suspend（可等待、不可取消）/ resume（fire-and-forget）/ update（可等待、可取消），总是定向投递给目标实例（host.emit 的 { to }）；v2 的 channel.requestPort 用于把附加 port 交给 SW。App SDK 校验 welcome：e.source===window.parent（新标签页模式为 window.opener）且 e.origin ∈ env.json 的 hostOrigins，浏览器支持 location.ancestorOrigins 时还须 e.origin === ancestorOrigins[0]（与 02 §3.1 一致）；App 的 hello 携带 env.json 中的 contentHash（5.5）。
