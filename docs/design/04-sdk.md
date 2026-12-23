@@ -33,7 +33,7 @@
 
 依据与说明：
 - App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）这类只做请求/应答的库是下限；Graft 的端点还有可等待事件链、Subscription 与按需转发、流与端口收集、导航重连，核心预算定为 ≤ 10 KB（流、standalone 回退、诊断与路由监听均为按需 chunk）；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
-- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect } from "@graft/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
+- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect, defineContract, transfer } from "@graft/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
 - Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graft/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
 - `/__graft/init` 页必须是固定路径（catch-all 与 `init?to=` 都指向它），版本化的是它引用的脚本 `/__graft/init-<ver>.js`，可长缓存（`Cache-Control: immutable`）；`sw.js` 路径固定（SW 的身份与更新检查按脚本 URL；作用域靠 `Service-Worker-Allowed`），用 `importScripts` 拉版本化实现（01 §3.4）。
 - **App SDK 的提供方式有两种**：(a) App 构建时 bundle 进去（版本由 App 锁定）；(b) 运行域提供 `/__graft/sdk/app.js`，App 用 `<script type="module">import { connect } from "/__graft/sdk/app.js"`（无构建场景、AI 生成小程序首选）。线协议带版本区间并做能力协商（02 §3.1 的 hello `v:[min,max]` + `caps`），两者可共存。

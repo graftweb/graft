@@ -1,0 +1,85 @@
+# Getting started: app
+
+An app is a static web app with a `graft.json`. It runs in an iframe on the runtime origin and talks to its host with `@graft/app`.
+
+## Without a build step
+
+Two files:
+
+```json
+{ "$schema": "https://graft.dev/schema/graft.v1.json", "graft": 1, "id": "com.acme.todo", "name": "Todo", "version": "0.1.0" }
+```
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>Todo</title>
+<ul id="list"></ul>
+<script type="module">
+  import { connect } from "/__graft/sdk/app.js";   // served by the runtime origin
+
+  const app = await connect({ fallback: "standalone" });
+  const file = (await app.storage.app()).file("todos.json");
+  const todos = (await file.exists()) ? await file.readJSON() : [];
+
+  app.expose("todo.count", () => todos.length);
+  app.on("erp.orderChanged", (p) => console.log("order", p.id), { from: "host" });
+  app.ready();                                     // after methods and subscriptions
+</script>
+```
+
+Pack it with `npx -p @graft/pack graft pack . -o todo.graft`, check it with `npx -p @graft/pack graft check .`, or give the host the files directly (`host.apps.install({ files })`). `npm create graft-app my-app -- --template vanilla` creates this layout.
+
+## With Vite
+
+```sh
+npm create graft-app my-app        # Vite + TypeScript + @graft/vite-plugin
+cd my-app && npm install
+npm run dev                         # the app in a simulated host at /__graft/dev
+npm run build                       # dist/ and <id>-<version>.graft
+```
+
+Or add it to a project:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import graft from "@graft/vite-plugin";
+export default defineConfig({ plugins: [graft()], build: { target: "es2022" } });
+```
+
+```ts
+// src/main.ts
+import { connect } from "@graft/app";
+const app = await connect({ fallback: "standalone" });
+```
+
+In development the plugin's simulated host offers the methods of `graft.dev.ts` and lets you call the app's methods and emit events. Serve the app at the root of its origin (`base: "/"`).
+
+## What an app has
+
+| | |
+|---|---|
+| `app.context` | `appId`, `instanceId`, `version`, `params` (from the host's mount), `route`, `host: { name, origin, capabilities }`, `locale`, `theme`; `app.onContext(fn)` for changes |
+| `app.expose / call / remote / with` | methods — see [Methods and events](methods-and-events.md) |
+| `app.on / emit / declareEvent / once` | events |
+| `app.storage` | files in the host's storage — see [Storage](storage.md) |
+| `app.ready()` | tell the host calls may come in |
+| `app.onSuspend / onResume / setSnapshot` | hibernation: save a small snapshot (≤ 64 KB of JSON) within 3 s; get it back on resume |
+| `app.onUpdate(({ version }) => false)` | a new version is installed; return false to keep running this one for now |
+| `app.onNavigate(route => …)` | the host asks for a route; change it in place (router adapters use this) |
+| `app.setTitle / reportRoute / exit` | tell the host |
+
+## Outside a host
+
+`connect({ fallback: "standalone" })` runs the app on its own (its dev server, a preview): its own methods and events work locally, host methods fail with `E_NOT_FOUND_METHOD`. Without the option, `connect()` rejects with `E_TARGET_UNAVAILABLE`.
+
+## Rules worth knowing
+
+1. Register methods and subscriptions first, then `app.ready()`.
+2. Keep data in `app.storage`: the app's own origin (localStorage, IndexedDB) is a cache the browser may clear, and the host cannot back it up or share it.
+3. Name methods and events `namespace.name`; `graft.*` is reserved.
+4. Values must be structured-cloneable. Transfer large buffers (`transfer(buf)`).
+5. Treat every argument of an exposed method as untrusted input.
+
+Uncaught errors (and, if the manifest asks, `console.error`) reach the host as `instance.on("error")`.

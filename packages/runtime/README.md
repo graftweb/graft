@@ -1,5 +1,9 @@
 # @graft/runtime
 
-Graft runtime origin: loader page and service worker that serve app packages.
+The runtime origin's static site: the loader page, the service worker that serves app packages from the host-filled cache, `/__graft/early.js`, and the app SDK at `/__graft/sdk/app.js`.
 
-See the [design](../../docs/design/README.md).
+```sh
+npm run build -w @graft/runtime     # dist/site/: the files, _headers, _redirects, nginx.conf.example
+```
+
+Serve `dist/site/` on every subdomain of a domain of its own (wildcard DNS and certificate), with the headers of `_headers`, every unknown path answered by the loader page, and `__graft/runtime.json` listing the host origins. See [the runtime origin](../../docs/guide/runtime-origin.md).

@@ -1,0 +1,47 @@
+# The runtime origin
+
+Apps run on a runtime origin: a static site, separate from the host's site, served on every subdomain of one name (`*.graftrun.example`). The host's `runtime.origin` is its template:
+
+```ts
+createHost({ runtime: { origin: "https://{app}.graftrun.example", originSalt: "<a fixed random string>" } });
+```
+
+`{app}` becomes a 26-character key derived from the app id (and the salt), so every app has an origin of its own and host names reveal nothing. The site has a loader page, a service worker and the app SDK (`/__graft/sdk/app.js`); the host pushes each app's package into that origin's cache the first time, and the service worker serves the app from it.
+
+## The public runtime origin
+
+A shared public runtime origin, which any host may embed, is planned; its domain will be announced here. Browsers partition the storage and service workers of embedded frames by the embedding site, so hosts sharing one runtime origin do not see each other's apps.
+
+## Self-hosting
+
+Build the site:
+
+```sh
+npm run build -w @graft/runtime      # writes packages/runtime/dist/site/
+```
+
+It is plain files with `_headers` and `_redirects` for Netlify and Cloudflare Pages, and `nginx.conf.example`. You need:
+
+1. **A domain of its own**, a different site from every host (not a subdomain of the host's domain): for example `graftrun.example` while the host is `erp.example.com`.
+2. **Wildcard DNS and a wildcard certificate** for `*.graftrun.example`.
+3. **The same files on every subdomain**, with the headers of `_headers`: `Cross-Origin-Resource-Policy: cross-origin`, `Origin-Agent-Cluster: ?1`, `nosniff`, no referrer and no cookies everywhere; on the loader page (every path that is not a file) a strict CSP and `Cross-Origin-Embedder-Policy: require-corp`; `Service-Worker-Allowed: /` on `/__graft/sw.js`.
+4. **Every unknown path answers with the loader page** (status 200).
+5. **`/__graft/runtime.json`** lists the host origins allowed to embed apps (`{ "hosts": ["https://erp.example.com"] }`; `"*"` for a public runtime origin), and the loader page's `frame-ancestors` says the same.
+
+## Local development
+
+Browsers resolve `*.localhost` to the loopback address, treat it as a secure context and every `<key>.localhost` as a site of its own. The repository's test server serves a host page on `http://localhost:<port>` and the runtime origin on `http://{app}.localhost:<port>`:
+
+```sh
+npm run build && PORT=8788 node packages/e2e/server.mjs
+```
+
+with `runtime: { origin: "http://{app}.localhost:8788" }`. For an app alone, `@graft/vite-plugin`'s dev server is a runtime origin and a simulated host in one.
+
+## Browsers
+
+The runtime origin is a third-party frame. Chromium, Firefox and Safari give it service workers and storage partitioned by the host's site. Where the browser refuses (Firefox with third-party cookies blocked, private windows), the instance fails with `E_RUNTIME_UNSUPPORTED` and `detail.reason` says why; the host can show a message.
+
+## Tauri
+
+In a Tauri app the runtime origin can be a custom protocol instead of a web site (`runtime.provider`); the design describes it in [01 §10.2](../design/01-package-loading.md).

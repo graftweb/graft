@@ -1,0 +1,98 @@
+# Getting started: host
+
+A host installs app packages and mounts them. This page builds a page that installs an app from a few files and talks to it.
+
+## 1. Install
+
+```sh
+npm install @graft/host
+```
+
+You also need a **runtime origin**: where apps run. Use the public one, or serve `@graft/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, the repository's test server serves one on `http://{app}.localhost:<port>` (below).
+
+## 2. Create the host
+
+```ts
+import { createHost } from "@graft/host";
+
+const host = await createHost({
+  name: "Acme ERP",                                  // apps see it as app.context.host.name
+  runtime: { origin: "https://{app}.graftrun.example" }, // {app} becomes a key derived from the app id
+});
+```
+
+`createHost` opens the host's storage (IndexedDB and OPFS, or memory), the package registry on it, and the router on this page's window. Useful options:
+
+| Option | |
+|---|---|
+| `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own |
+| `runtime.originSalt` | a fixed random string of your deployment, so origins cannot be predicted from app ids |
+| `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend |
+| `storageWorker` | a `Worker` running `@graft/host/storage-worker`; needed for OPFS random access |
+| `policy` | defaults for access, timeouts, live instances, shared storage — see [Security model](security.md) |
+| `locale`, `theme` | what apps see in `app.context`; change later with `host.setContext()` |
+| `debug` | access denials explain themselves; `globalThis.__GRAFT__` is the host |
+
+## 3. Install an app
+
+A package is only data. Install it from a `.graft` file, a map of files, a URL or a directory handle:
+
+```ts
+const files = {
+  "graft.json": JSON.stringify({ graft: 1, id: "com.acme.hello", name: "Hello", version: "0.1.0" }),
+  "index.html": `<!doctype html><meta charset="utf-8"><p id="out">…</p>
+<script type="module">
+  import { connect } from "/__graft/sdk/app.js";
+  const app = await connect();
+  document.getElementById("out").textContent = await app.call("host", "erp.greeting", app.context.params.name);
+  app.expose("hello.ping", () => "pong");
+  app.ready();
+</script>`,
+};
+
+const report = await host.apps.validate({ files });   // { ok, issues } — the same checks install runs
+const installed = await host.apps.install({ files }); // { appId, activeVersion, contentHash, manifest, … }
+```
+
+`host.apps` also has `list()`, `get(appId)`, `versions(appId)`, `setActiveVersion(appId, version)` (roll back), `uninstall(appId, { deleteStorage?, purgeRuntime? })`, `export(appId)` (a `.graft` Blob), and drafts (`install(src, { draft: true })`, `publish(draftId)`; see [Apps written by AI](ai-apps.md)).
+
+## 4. Offer methods, mount, call
+
+```ts
+host.expose("erp.greeting", (name: string, ctx) => {
+  // ctx.caller is { kind: "app", appId, instanceId }, written by the host
+  return "Hello, " + name;
+});
+
+const inst = host.mount("com.acme.hello", document.getElementById("slot")!, { params: { name: "Ada" } });
+inst.on("state", (state) => console.log(state));      // loading → booting → ready
+console.log(await inst.call("hello.ping"));            // calls wait until the app is ready
+```
+
+`mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
+
+## 5. Events
+
+```ts
+host.emit("erp.orderChanged", { id: "42" });           // only sent to apps that subscribed
+
+const r = await host.emit("erp.beforeDelete", { id: "42" }, { await: true, cancelable: true });
+if (r.cancelled) alert(r.reason);                        // an app vetoed
+
+host.on("report.generated", (payload, ev) => console.log(ev.source), { from: "*" });
+```
+
+## 6. Resources
+
+Each running app is an iframe, often a process of its own. `policy.maxLiveInstances` (8 on desktops, 3 on small devices) bounds how many run: above it, the least recently used background instances hibernate — their app saves a small snapshot (`onSuspend`), the iframe goes, and the next call or `resume()` brings it back. Mark instances that must keep running with `keepAlive`. `host.prewarm(appIds)` pushes packages and starts service workers ahead of time; `host.diagnostics()` shows instances, timings and pending calls.
+
+## Try it locally
+
+```sh
+git clone https://github.com/webpodjs/graft && cd graft
+npm install && npm run build
+(cd examples/apps/vite-orders && npm install && npm run build)
+PORT=8788 node packages/e2e/server.mjs
+```
+
+Open http://localhost:8788/examples/host/ (the demo host of [examples/](../../examples/README.md)) or http://localhost:8788/examples/erp/. Browsers treat `*.localhost` as secure and as separate sites, so each app gets its own origin.
