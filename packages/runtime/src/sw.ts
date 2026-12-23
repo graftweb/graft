@@ -77,6 +77,14 @@ function index(h: string): Promise<RuntimeIndex | null> {
   return p;
 }
 
+/** A file's text, for the few responses the worker rewrites. WebKit cannot read a slice of a cached Blob in a worker's script, so this reads the bytes. */
+async function bodyText(idx: RuntimeIndex, f: RuntimeFile): Promise<string | null> {
+  const r = await (await caches.open(BLOBS_CACHE)).match(f.p === undefined ? blobKey(f.h) : packKey(idx.contentHash, f.p));
+  if (!r) return null;
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  return new TextDecoder().decode(f.p === undefined ? bytes : bytes.subarray(f.o!, f.o! + f.s));
+}
+
 async function body(idx: RuntimeIndex, f: RuntimeFile): Promise<Blob | null> {
   const blobs = await caches.open(BLOBS_CACHE);
   if (f.p === undefined) {
@@ -138,9 +146,33 @@ async function respond(e: FetchEvent, url: URL): Promise<Response> {
     headers.set("content-length", String(range.end - range.start + 1));
     return new Response(req.method === "HEAD" ? null : b.slice(range.start, range.end + 1), { status: 206, headers });
   }
-  headers.set("content-length", String(f.s));
+  let out: Blob = b;
+  if (idx.policy.early && /^text\/html\b/i.test(f.t) && earlyAllowed(idx.policy.csp)) {
+    const html = await bodyText(idx, f);
+    if (html !== null) out = new Blob([withEarlyScript(html)], { type: f.t });
+    if (html !== null) headers.set("etag", '"' + f.h + '-e"');
+  }
+  headers.set("content-length", String(out.size));
   if (req.headers.get("if-none-match") === headers.get("etag")) return new Response(null, { status: 304, headers });
-  return new Response(req.method === "HEAD" ? null : b, { status: r.status, headers });
+  return new Response(req.method === "HEAD" ? null : out, { status: r.status, headers });
+}
+
+const EARLY_TAG = '<script src="/__graft/early.js"></script>';
+
+/** The early script is same-origin: script-src with 'self' admits it, a nonce-only or strict-dynamic policy does not. */
+function earlyAllowed(csp: string): boolean {
+  const d = csp.split(";").map((x) => x.trim().split(/\s+/));
+  const src = d.find((x) => x[0] === "script-src") ?? d.find((x) => x[0] === "default-src");
+  return !src || (src.includes("'self'") && !src.includes("'strict-dynamic'"));
+}
+
+/** The document with the early script first in its head, before any of the app's scripts run. */
+function withEarlyScript(html: string): string {
+  const m = /<head(\s[^>]*)?>/i.exec(html);
+  if (m) return html.slice(0, m.index + m[0].length) + EARLY_TAG + html.slice(m.index + m[0].length);
+  const d = /<!doctype[^>]*>/i.exec(html);
+  if (d) return html.slice(0, d.index + d[0].length) + EARLY_TAG + html.slice(d.index + d[0].length);
+  return EARLY_TAG + html;
 }
 
 self.addEventListener("fetch", (e) => {

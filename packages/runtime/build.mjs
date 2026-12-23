@@ -17,13 +17,18 @@ async function bundle(entry) {
 }
 
 await rm(out, { recursive: true, force: true });
-await mkdir(out + "__graft", { recursive: true });
+await mkdir(out + "__graft/sdk", { recursive: true });
 
 const loader = await bundle("./src/loader.ts");
 const sw = await bundle("./src/sw.ts");
+const early = await bundle("./src/early.ts");
+// The app SDK for apps without a build step: import { connect } from "/__graft/sdk/app.js" (docs/design/04 §SDK.2).
+const sdk = await bundle("../app/src/index.ts");
 const loaderName = "init-" + createHash("sha256").update(loader).digest("hex").slice(0, 10) + ".js";
 await writeFile(out + "__graft/" + loaderName, loader);
 await writeFile(out + "__graft/sw.js", sw);
+await writeFile(out + "__graft/early.js", early);
+await writeFile(out + "__graft/sdk/app.js", sdk);
 await writeFile(out + "__graft/init.html",
   '<!doctype html><html><head><meta charset="utf-8"><title>Graft</title><meta name="robots" content="noindex">' +
   '<script type="module" src="/__graft/' + loaderName + '"></script></head><body></body></html>\n');
@@ -46,10 +51,12 @@ await writeFile(out + "_headers", [
   "/__graft/sw.js", "  Service-Worker-Allowed: /", "  Cache-Control: no-cache", "",
   "/__graft/init-*", "  Cache-Control: public, max-age=31536000, immutable", "",
   "/__graft/runtime.json", "  Cache-Control: no-cache", "  Content-Type: application/json", "",
+  "/__graft/early.js", "  Cache-Control: no-cache", "",
+  "/__graft/sdk/*", "  Cache-Control: no-cache", "",
 ].join("\n"));
 await writeFile(out + "_redirects", "/__graft/init /__graft/init.html 200\n/* /__graft/init.html 200\n");
 await writeFile(out + "nginx.conf.example", (await readFile(here("./deploy/nginx.conf.example"), "utf8")).replace("__LOADER__", loaderName));
 
-const sizes = { loader: loader.length, sw: sw.length };
+const sizes = { loader: loader.length, sw: sw.length, early: early.length, sdk: sdk.length };
 await writeFile(here("./dist/site.json"), JSON.stringify({ loader: "/__graft/" + loaderName, sizes }, null, 2) + "\n");
 console.log("runtime site:", JSON.stringify(sizes));

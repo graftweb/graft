@@ -4,6 +4,7 @@ const port = Number(process.env.PORT ?? 4400);
 
 export default defineConfig({
   testDir: "./tests",
+  globalSetup: "./global-setup.mjs",
   timeout: 30_000,
   fullyParallel: false,
   workers: 1,
@@ -13,6 +14,8 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
-    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    // Playwright's WebKit build on Linux crashes now and then in the examples scenarios (the page's "crash" event,
+    // with an app using the host's storage); a retry tells a crash from a failure.
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, retries: 1 },
   ],
 });

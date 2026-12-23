@@ -19,6 +19,14 @@ server {
     add_header Cache-Control "public, max-age=31536000, immutable" always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
   }
+  location ^~ /__graft/sdk/ {
+    add_header Cache-Control no-cache always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+  }
+  location = /__graft/early.js {
+    add_header Cache-Control no-cache always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+  }
   location = /__graft/runtime.json {
     add_header Cache-Control no-cache always;
   }
