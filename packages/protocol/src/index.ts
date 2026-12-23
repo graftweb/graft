@@ -8,3 +8,4 @@ export * from "./transfer.js";
 export * from "./wire.js";
 export * from "./api.js";
 export * from "./contract.js";
+export * from "./manifest/index.js";
