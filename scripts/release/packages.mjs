@@ -4,6 +4,7 @@ export const PACKAGES = [
   { dir: "pack", name: "@graft/pack" },
   { dir: "app", name: "@graft/app" },
   { dir: "app-fs", name: "@graft/app-fs" },
+  { dir: "sqlite", name: "@graft/sqlite" },
   { dir: "host", name: "@graft/host" },
   { dir: "runtime", name: "@graft/runtime" },
   { dir: "react", name: "@graft/react" },
