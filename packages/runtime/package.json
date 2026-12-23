@@ -33,7 +33,11 @@
   },
   "files": [
     "dist",
-    "deploy"
+    "deploy/nginx.conf.example",
+    "deploy/headers.mjs",
+    "deploy/cloudflare/worker.js",
+    "deploy/cloudflare/wrangler.jsonc",
+    "deploy/cloudflare/smoke.mjs"
   ],
   "sideEffects": false,
   "scripts": {
