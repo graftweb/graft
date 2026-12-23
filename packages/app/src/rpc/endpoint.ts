@@ -8,14 +8,10 @@ import {
   Link,
   assertName,
   assertPattern,
-  StreamSet,
   collectTransferables,
-  decodeStreams,
-  encodeStreams,
   fromWireError,
   isContract,
   isTransferred,
-  matchAccess,
   matchPattern,
   toWireError,
   unwrapTransfers,
@@ -31,11 +27,15 @@ import {
   type EventContext,
   type EventHandler,
   type EventMeta,
+  type EventSchema,
+  type MethodMeta,
   type MethodRef,
+  type MethodSchema,
   type PortLike,
   type PortMessage,
   type RemoteOf,
   type Source,
+  type StreamSet,
   type SubFrom,
   type SubscribeOptions,
   type Subscription,
@@ -55,6 +55,9 @@ export interface ExposeOptions {
   /** At most this many calls run at once in this document; the rest wait. */
   concurrency?: number;
   instances?: "primary" | "any";
+  /** For capability descriptions (graft.describe, describeForAI). */
+  description?: string;
+  schema?: MethodSchema;
 }
 
 export type ConnectionState = "connecting" | "ready" | "disconnected";
@@ -99,6 +102,19 @@ interface LocalSub {
   revoked: ((e: GraftError) => void)[];
 }
 
+type Streams = typeof import("./streams.js");
+let streamsModule: Promise<Streams> | undefined;
+const loadStreams = (): Promise<Streams> => (streamsModule ??= import("./streams.js"));
+
+/** Whether value holds a stream (or, with marker, a stream marker) where encodeStreams looks. */
+function holds(v: unknown, marker: boolean, depth = 0): boolean {
+  if (typeof v !== "object" || v === null || depth > 8) return false;
+  if (marker ? "__graftStream" in v : (typeof ReadableStream === "function" && v instanceof ReadableStream) || (typeof WritableStream === "function" && v instanceof WritableStream)) return true;
+  const proto = Object.getPrototypeOf(v);
+  if (!Array.isArray(v) && proto !== Object.prototype && proto !== null) return false;
+  return Object.values(v).some((x) => holds(x, marker, depth + 1));
+}
+
 const CANCEL = Symbol("graft.cancel");
 type CancelMark = Cancellation & { [CANCEL]: true };
 
@@ -110,6 +126,25 @@ function toWireTarget(target: Target): WireTarget {
   if (target === "host") return { kind: "host" };
   if (typeof target === "string") return { kind: "app", appId: target };
   return { kind: "app", appId: target.app, instanceId: target.instance };
+}
+
+/**
+ * The local re-check of an allow list (the host already checked; docs/design/02 §7.2).
+ * Kept small on purpose: exact ids, "*", and prefixes, which never match draft ids.
+ */
+function allows(list: AccessList, caller: Source): boolean {
+  if (list === "*") return true;
+  if (caller.kind === "host") return true;
+  if (list === "host") return false;
+  const id = caller.appId;
+  return list.some((p) => p === "*" || p === id || (p.endsWith(".*") && !id.includes("--") && id.startsWith(p.slice(0, -1))));
+}
+
+/** The fields of o that are set. */
+function pick<T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> {
+  const out = {} as Pick<T, K>;
+  for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
+  return out;
 }
 
 function fromMatches(from: SubFrom, source: Source): boolean {
@@ -144,8 +179,8 @@ export class Endpoint {
   /** Resolves when the host answered the sync with ready. */
   readonly connected: Promise<void>;
   private appReadySent = false;
-  /** Streams passed in calls over this endpoint; failed if it closes. */
-  private readonly streams = new StreamSet();
+  /** Streams passed in calls over this endpoint; failed if it closes. Created with the stream module. */
+  private streams: StreamSet | undefined;
 
   readonly docSeq: number;
   readonly host: { origin: string; caps: string[] };
@@ -211,7 +246,7 @@ export class Endpoint {
   private fail(error: GraftError): void {
     this.setState("disconnected");
     this.readyReject(error);
-    this.streams.failAll(error);
+    this.streams?.failAll(error);
     for (const p of this.pending.values()) p.reject(error);
     this.pending.clear();
     for (const c of this.incoming.values()) c.abort(error);
@@ -228,7 +263,7 @@ export class Endpoint {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, f.bind(impl), opts);
+        return this.expose(ref.name, f.bind(impl), { description: ref.options.description, schema: ref.options.jsonSchema, ...opts } as ExposeOptions);
       });
       return () => offs.forEach((off) => off());
     }
@@ -236,9 +271,7 @@ export class Endpoint {
     assertName(name, "method name");
     if (this.methods.has(name)) throw new GraftError("E_EXISTS", `method '${name}' is already exposed`);
     this.methods.set(name, { fn: fn as MethodImpl, opts, running: 0, waiting: [] });
-    const meta: { allow?: AccessList; instances?: "primary" | "any" } = {};
-    if (opts.allow !== undefined) meta.allow = opts.allow;
-    if (opts.instances !== undefined) meta.instances = opts.instances;
+    const meta: MethodMeta = pick(opts, ["allow", "instances", "description", "schema"]);
     this.link.send({ t: "reg", m: name, opts: meta });
     return () => {
       if (this.methods.get(name)?.fn !== fn) return;
@@ -277,21 +310,47 @@ export class Endpoint {
     }
   }
 
-  private callOnce(options: CallOptions, target: Target, method: string, args: unknown[]): Promise<unknown> {
+  /** Replace streams by ports (docs/design/02 §8.1); the stream code loads on first use. */
+  private async encode(values: unknown[], xs: Transferable[]): Promise<unknown[]> {
+    if (!values.some((v) => holds(v, false))) return values;
+    const m = await loadStreams();
+    const set = (this.streams ??= new m.StreamSet());
+    return values.map((v) => m.encodeStreams(v, xs, { set }));
+  }
+
+  private async decode(values: unknown[]): Promise<unknown[]> {
+    if (!values.some((v) => holds(v, true))) return values;
+    const m = await loadStreams();
+    const set = (this.streams ??= new m.StreamSet());
+    return values.map((v) => m.decodeStreams(v, { set }));
+  }
+
+  private async callOnce(options: CallOptions, target: Target, method: string, args: unknown[]): Promise<unknown> {
     const { signal } = options;
-    if (signal?.aborted) return Promise.reject(abortError(signal));
-    if (this.pending.size >= MAX_PENDING) return Promise.reject(new GraftError("E_BACKPRESSURE", "too many calls in flight"));
+    if (signal?.aborted) throw abortError(signal);
+    if (this.pending.size >= MAX_PENDING) throw new GraftError("E_BACKPRESSURE", "too many calls in flight");
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const unwrapped = unwrapTransfers(args, options.transfer);
     const streamPorts = unwrapped.xs;
-    const values = unwrapped.values.map((v) => encodeStreams(v, streamPorts, { set: this.streams }));
+    const values = await this.encode(unwrapped.values, streamPorts);
     const xs = withPorts(values, streamPorts);
-    const id = this.nextId++;
+    const msg: PortMessage = { t: "call", id: this.nextId++, to: toWireTarget(target), m: method, a: values, dl: timeoutMs };
+    if (options.waitForProviderMs !== undefined) msg.wp = options.waitForProviderMs;
+    return this.request(msg, xs, timeoutMs, signal, method);
+  }
+
+  /**
+   * Send a request (call or awaited emit) and wait for its answer: rejects with
+   * E_TIMEOUT or E_ABORTED (and tells the host to cancel), or with what the host sends.
+   */
+  private request(msg: Extract<PortMessage, { t: "call" | "emit" }>, xs: Transferable[], timeoutMs: number, signal: AbortSignal | undefined, what: string): Promise<any> {
+    const id = msg.id!;
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(abortError(signal));
       let timer: ReturnType<typeof setTimeout> | undefined;
       const done = () => {
         this.pending.delete(id);
-        if (timer) clearTimeout(timer);
+        clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
       };
       const giveUp = (error: GraftError) => {
@@ -302,19 +361,11 @@ export class Endpoint {
       };
       const onAbort = () => giveUp(abortError(signal!));
       this.pending.set(id, {
-        resolve: (v) => {
-          done();
-          resolve(v);
-        },
-        reject: (e) => {
-          done();
-          reject(e);
-        },
+        resolve: (v) => (done(), resolve(v)),
+        reject: (err) => (done(), reject(err)),
       });
-      if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `call to '${method}' timed out after ${timeoutMs} ms`)), timeoutMs);
+      if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `'${what}' timed out after ${timeoutMs} ms`)), timeoutMs);
       signal?.addEventListener("abort", onAbort, { once: true });
-      const msg: PortMessage = { t: "call", id, to: toWireTarget(target), m: method, a: values, dl: timeoutMs };
-      if (options.waitForProviderMs !== undefined) msg.wp = options.waitForProviderMs;
       if (xs.length) msg.xs = xs;
       try {
         this.link.send(msg, xs);
@@ -357,7 +408,7 @@ export class Endpoint {
     }
     // Defense in depth: the host already checked access.
     const sameApp = caller.kind === "app" && caller.appId === this.identity.appId;
-    if (caller.kind !== "host" && !sameApp && entry.opts.allow !== undefined && !matchAccess(entry.opts.allow, caller)) {
+    if (!sameApp && entry.opts.allow !== undefined && !allows(entry.opts.allow, caller)) {
       this.link.send({ t: "err", id, e: { code: "E_NOT_FOUND_METHOD", message: `no method '${msg.m}'` } });
       return;
     }
@@ -378,7 +429,7 @@ export class Endpoint {
         if (controller.signal.aborted) throw abortError(controller.signal);
         const ctx: CallContext = { caller, signal: controller.signal, deadline };
         if (msg.fv !== undefined) ctx.callerVersion = msg.fv;
-        const args = msg.a.map((a) => decodeStreams(a, { set: this.streams }));
+        const args = await this.decode(msg.a);
         const result = await entry.fn(...args, ctx);
         if (controller.signal.aborted) return;
         let value = result;
@@ -389,7 +440,7 @@ export class Endpoint {
         } else {
           xs = entry.opts.transferResult === "auto" ? collectTransferables(result) : [];
         }
-        value = encodeStreams(value, xs, { set: this.streams });
+        [value] = await this.encode([value], xs);
         xs = withPorts([value], xs);
         try {
           this.link.send(xs.length ? { t: "ret", id, v: value, xs } : { t: "ret", id, v: value }, xs);
@@ -420,12 +471,9 @@ export class Endpoint {
 
   // ----------------------------------------------------------------- events
 
-  declareEvent(name: string, opts: { allow?: AccessList; await?: boolean; cancelable?: boolean } = {}): void {
+  declareEvent(name: string, opts: { allow?: AccessList; await?: boolean; cancelable?: boolean; description?: string; schema?: EventSchema } = {}): void {
     assertName(name, "event name");
-    const meta: EventMeta = {};
-    if (opts.allow !== undefined) meta.allow = opts.allow;
-    if (opts.await !== undefined) meta.await = opts.await;
-    if (opts.cancelable !== undefined) meta.cancelable = opts.cancelable;
+    const meta: EventMeta = pick(opts, ["allow", "await", "cancelable", "description", "schema"]);
     this.events.set(name, meta);
     this.link.send({ t: "decl", ev: name, opts: meta });
   }
@@ -501,71 +549,49 @@ export class Endpoint {
     }
     if (!this.hasRemoteInterest(name)) return this.emitLocally(name, value, cancelable, opts);
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const id = this.nextId++;
-    const { signal } = opts;
-    return new Promise<EmitResult>((resolve, reject) => {
-      if (signal?.aborted) return reject(abortError(signal));
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const done = () => {
-        this.pending.delete(id);
-        if (timer) clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-      };
-      const giveUp = (e: GraftError) => {
-        if (!this.pending.has(id)) return;
-        done();
-        this.link.send({ t: "cancel", id, reason: e.code });
-        reject(e);
-      };
-      const onAbort = () => giveUp(abortError(signal!));
-      this.pending.set(id, {
-        resolve: (v) => {
-          done();
-          resolve(v as EmitResult);
-        },
-        reject: (e) => {
-          done();
-          reject(e);
-        },
-      });
-      if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `event '${name}' timed out after ${timeoutMs} ms`)), timeoutMs);
-      signal?.addEventListener("abort", onAbort, { once: true });
-      const msg: PortMessage = { t: "emit", id, ev: name, p: value, wait: true, cancelable, dl: timeoutMs };
-      if (opts.subscriberTimeoutMs !== undefined) msg.st = opts.subscriberTimeoutMs;
-      if (opts.onError !== undefined) msg.onError = opts.onError;
-      if (xs.length) msg.xs = xs;
-      try {
-        this.link.send(msg, xs);
-      } catch (error) {
-        done();
-        reject(error);
-      }
-    });
+    const msg: PortMessage = { t: "emit", id: this.nextId++, ev: name, p: value, wait: true, cancelable, dl: timeoutMs };
+    if (opts.subscriberTimeoutMs !== undefined) msg.st = opts.subscriberTimeoutMs;
+    if (opts.onError !== undefined) msg.onError = opts.onError;
+    return this.request(msg, xs, timeoutMs, opts.signal, name);
   }
 
   /** An awaited event nobody else listens to: run the local chain here, no messages. */
   private async emitLocally(name: string, payload: unknown, cancelable: boolean, opts: EmitOptions): Promise<EmitResult> {
     const self = this.source;
-    const errors: EmitErrors = [];
+    const r = await this.chain(this.localSubsFor(name), payload, self, name, cancelable, opts.subscriberTimeoutMs ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS, opts.signal, opts.onError === "abort");
+    const errors: EmitErrors = r.errs.map((x) => ({ by: self, error: fromWireError(x.e) }));
+    if (!r.cancel) return { cancelled: false, payload: r.value, errors };
+    const out: EmitResult = { cancelled: true, payload: r.value, by: self, errors };
+    if (r.cancel.reason !== undefined) out.reason = r.cancel.reason;
+    return out;
+  }
+
+  /**
+   * Handlers of an awaited event in order: each gets the payload the previous one left
+   * (a returned value, or the one changed in place); a cancellation ends the chain; errors
+   * are collected (or, with stopOnError, thrown).
+   */
+  private async chain(subs: LocalSub[], payload: unknown, source: Source, name: string, cancelable: boolean, timeoutMs: number | undefined, signal: AbortSignal | undefined, stopOnError = false) {
     let value = payload;
-    const st = opts.subscriberTimeoutMs ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS;
-    for (const s of this.localSubsFor(name)) {
-      if (opts.signal?.aborted) throw abortError(opts.signal);
+    let xs: Transferable[] = [];
+    const errs: { sid: number; e: ReturnType<typeof toWireError> }[] = [];
+    for (const s of subs) {
+      if (signal?.aborted) throw abortError(signal);
       try {
-        const r = await this.invoke(s, value, self, name, true, cancelable, st);
-        if (isCancelMark(r)) {
-          const out: EmitResult = { cancelled: true, payload: value, by: self, errors };
-          if (r.reason !== undefined) out.reason = r.reason;
-          return out;
+        let r = await this.invoke(s, value, source, name, true, cancelable, timeoutMs, signal);
+        if (signal?.aborted) throw abortError(signal);
+        if (isCancelMark(r)) return { value, xs, errs, cancel: r };
+        if (isTransferred(r)) {
+          xs = [...r.list];
+          r = r.value;
         }
         if (r !== undefined) value = r;
       } catch (error) {
-        const e = error instanceof GraftError ? error : fromWireError(toWireError(error));
-        if (opts.onError === "abort") throw e;
-        errors.push({ by: self, error: e });
+        if (signal?.aborted || stopOnError) throw error;
+        errs.push({ sid: s.sid, e: toWireError(error) });
       }
     }
-    return { cancelled: false, payload: value, errors };
+    return { value, xs, errs, cancel: undefined };
   }
 
   /** Run one handler; resolves to its result (new payload, a cancellation, or undefined). */
@@ -620,39 +646,18 @@ export class Endpoint {
     const id = msg.id;
     const controller = new AbortController();
     this.incoming.set(id, controller);
-    let value = msg.p;
-    let changed = false;
-    let xs: Transferable[] = [];
-    const errs: { sid: number; e: ReturnType<typeof toWireError> }[] = [];
     try {
-      for (const s of subs) {
-        if (controller.signal.aborted) return;
-        try {
-          let r = await this.invoke(s, value, msg.from, msg.ev, true, msg.cancelable, undefined, controller.signal);
-          if (controller.signal.aborted) return;
-          if (isCancelMark(r)) {
-            const ack: PortMessage = { t: "evack", id, cancelled: true };
-            if (r.reason !== undefined) ack.reason = r.reason;
-            if (changed) ack.p = value;
-            if (errs.length) ack.errs = errs;
-            this.sendAck(ack, xs);
-            return;
-          }
-          if (isTransferred(r)) {
-            xs = [...r.list];
-            r = r.value;
-          }
-          // undefined: the handler kept the payload, or changed it in place
-          if (r !== undefined) value = r;
-          changed = true;
-        } catch (error) {
-          errs.push({ sid: s.sid, e: toWireError(error) });
-        }
+      const r = await this.chain(subs, msg.p, msg.from, msg.ev, msg.cancelable, undefined, controller.signal);
+      // p always goes back: a handler may have changed the payload in place.
+      const ack: PortMessage = { t: "evack", id, p: r.value };
+      if (r.cancel) {
+        ack.cancelled = true;
+        if (r.cancel.reason !== undefined) ack.reason = r.cancel.reason;
       }
-      const ack: PortMessage = { t: "evack", id };
-      if (changed) ack.p = value;
-      if (errs.length) ack.errs = errs;
-      this.sendAck(ack, xs);
+      if (r.errs.length) ack.errs = r.errs;
+      this.sendAck(ack, r.xs);
+    } catch {
+      // cancelled by the host: nothing to answer
     } finally {
       this.incoming.delete(id);
     }
@@ -669,6 +674,12 @@ export class Endpoint {
   }
 
   // --------------------------------------------------------------- receive
+
+  private take(id: number): Pending | undefined {
+    const p = this.pending.get(id);
+    this.pending.delete(id);
+    return p;
+  }
 
   private receive(raw: unknown): void {
     const msg = raw as PortMessage;
@@ -688,23 +699,18 @@ export class Endpoint {
         void this.runCall(msg.id, msg);
         break;
       case "ret": {
-        const p = this.pending.get(msg.id);
+        const p = this.take(msg.id);
         if (!p) break;
-        this.pending.delete(msg.id);
-        p.resolve(msg.v !== undefined ? decodeStreams(msg.v, { set: this.streams }) : msg.xs?.[0]);
+        if (msg.v === undefined) p.resolve(msg.xs?.[0]);
+        else this.decode([msg.v]).then(([v]) => p.resolve(v), (err) => p.reject(err));
         break;
       }
-      case "err": {
-        const p = this.pending.get(msg.id);
-        if (!p) break;
-        this.pending.delete(msg.id);
-        p.reject(fromWireError(msg.e));
+      case "err":
+        this.take(msg.id)?.reject(fromWireError(msg.e));
         break;
-      }
       case "evret": {
-        const p = this.pending.get(msg.id);
+        const p = this.take(msg.id);
         if (!p) break;
-        this.pending.delete(msg.id);
         const errors = msg.errs.map((x) => ({ by: x.by, error: fromWireError(x.e) }));
         const result: EmitResult = msg.cancelled
           ? { cancelled: true, payload: msg.p, by: msg.by!, errors }

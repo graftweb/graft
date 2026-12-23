@@ -43,9 +43,10 @@ describe("errors", () => {
     expect(fromWireError(w).remoteName).toBe("TypeError");
   });
 
-  test("uncloneable detail is dropped, unknown codes become E_PROTOCOL", () => {
+  test("uncloneable detail is dropped; codes of a newer peer are kept, malformed ones become E_PROTOCOL", () => {
     expect(toWireError(new GraftError("E_REMOTE", "x", { detail: () => 1 })).detail).toBeUndefined();
-    expect(fromWireError({ code: "E_NOPE", message: "m" }).code).toBe("E_PROTOCOL");
+    expect(fromWireError({ code: "E_FROM_THE_FUTURE", message: "m" }).code).toBe("E_FROM_THE_FUTURE");
+    expect(fromWireError({ code: "nope", message: "m" }).code).toBe("E_PROTOCOL");
     expect(fromWireError(null).code).toBe("E_PROTOCOL");
   });
 

@@ -251,8 +251,7 @@ export class AppInstance {
       const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? app.name });
       this.#frame = frame;
       this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
-      // An iframe has its WindowProxy only once it is in the document; its first document says
-      // hello later, after this task, so attaching right after placing it loses nothing.
+      // An iframe has a contentWindow only once it is in the document; its hello comes later, in another task.
       this.#env.dom.place(frame, container);
       this.#env.router.attach({
         instanceId: this.id,

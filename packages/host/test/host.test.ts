@@ -20,7 +20,8 @@ import { createHostWith, type GraftHost } from "../src/host.js";
 import { defineContract, method } from "@graft/protocol";
 
 class FakeFrame implements FrameLike {
-  contentWindow = {};
+  /** As in a browser: an iframe has a window only once it is in the document. */
+  contentWindow: unknown = null;
   container: unknown = null;
   constructor(readonly src: string) {}
 }
@@ -72,6 +73,12 @@ class FakeRouter implements Router {
   }
   stats() {
     return { channels: this.attached.size, pendingCalls: 0, oldestPendingMs: 0, subscriptions: 0, messagesPerSecond: 0, bytesPerSecond: 0 };
+  }
+  describe() {
+    return { for: { kind: "host" as const }, host: { methods: [...this.methods.keys()].map((name) => ({ name })), events: [] }, apps: [], contracts: [] };
+  }
+  publishContract() {
+    return () => {};
   }
   dispose() {}
 
@@ -135,6 +142,7 @@ function fakeDom(visible = new Set<FrameLike>()): Dom & { frames: FakeFrame[]; m
     },
     place(frame: FrameLike, container: unknown) {
       (frame as FakeFrame).container = container;
+      (frame as FakeFrame).contentWindow ??= {};
     },
     move(frame: FrameLike, container: unknown) {
       if (!d.movable) return false;
@@ -207,6 +215,8 @@ describe("instance lifecycle", () => {
     expect(inst.state).toBe("loading");
     await settle();
     expect(router.attached.get(inst.id)?.origin).toBe("https://com.acme.report.run.test");
+    expect(router.attached.get(inst.id)?.window).toBe(inst.frame!.contentWindow);
+    expect(router.attached.get(inst.id)?.window).not.toBeNull();
     router.channel(inst.id, { type: "connected", instanceId: inst.id, role: "loader", docSeq: 1 });
     router.channel(inst.id, { type: "connected", instanceId: inst.id, role: "app", docSeq: 2 });
     expect(inst.state).toBe("booting");

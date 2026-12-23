@@ -6,7 +6,9 @@ import type {
   EmitOptions,
   EmitResult,
   EventHandler,
+  EventSchema,
   ImplOf,
+  MethodSchema,
   RemoteOf,
   RemoteMethod,
   SubscribeOptions,
@@ -24,11 +26,16 @@ export interface ExposeOptions {
   allow?: AccessList;
   concurrency?: number;
   instances?: "primary" | "any";
+  /** For capability descriptions (graft.describe, host.describeForAI). */
+  description?: string;
+  schema?: MethodSchema;
 }
 export interface DeclareEventOptions {
   allow?: AccessList;
   await?: boolean;
   cancelable?: boolean;
+  description?: string;
+  schema?: EventSchema;
 }
 
 export type EndpointState = "connecting" | "ready" | "disconnected";
