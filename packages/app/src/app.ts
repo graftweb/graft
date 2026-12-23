@@ -12,9 +12,9 @@ import type {
 } from "@graft/protocol";
 import { GraftError } from "@graft/protocol";
 import { readContext, type AppContext } from "./context.js";
+import type { AppStorage } from "./storage/index.js";
 import type {
   AppEndpoint,
-  AppStorage,
   CallScope,
   CreateAppStorage,
   DeclareEventOptions,
@@ -35,6 +35,23 @@ export interface AppOptions {
   diagnostics?: boolean | { errors?: boolean; console?: boolean };
   loadStorage?: () => Promise<CreateAppStorage>;
   window?: Window;
+}
+
+/**
+ * app.storage: the storage session's asynchronous methods, loading the storage client on first use.
+ * session() gives the session itself (watch, onRevoked) once loaded.
+ */
+export interface LazyStorage {
+  app: AppStorage["app"];
+  shared: AppStorage["shared"];
+  batch: AppStorage["batch"];
+  lock: AppStorage["lock"];
+  acquire: AppStorage["acquire"];
+  estimate: AppStorage["estimate"];
+  info: AppStorage["info"];
+  session(): Promise<AppStorage>;
+  /** False when the host's storage fell back to memory; true until the client has loaded. */
+  readonly persistent: boolean;
 }
 
 /** The app SDK (docs/design/04 §SDK.4.2). */
@@ -134,17 +151,20 @@ export class GraftApp {
     this.#ep.declareEvent(name, opts);
   }
 
-  // —— storage (docs/design/03 §3.5), loaded on first use ——
+  // —— storage (docs/design/03 §3.5), its code loaded on first use ——
 
-  get storage(): AppStorage {
+  get storage(): LazyStorage {
     const self = this;
     const load = () => this.#loadStorage();
     return {
       app: () => load().then((s) => s.app()),
-      shared: (name: string) => load().then((s) => s.shared(name)),
+      shared: (name, o) => load().then((s) => s.shared(name, o)),
       batch: (fn, o) => load().then((s) => s.batch(fn, o)),
       lock: (name, fn, o) => load().then((s) => s.lock(name, fn, o)),
-      estimate: () => load().then((s) => s.estimate()),
+      acquire: (name, o) => load().then((s) => s.acquire(name, o)),
+      estimate: (dir, o) => load().then((s) => s.estimate(dir, o)),
+      info: () => load().then((s) => s.info()),
+      session: load,
       get persistent() {
         return self.#storage ? self.#storage.persistent : true;
       },

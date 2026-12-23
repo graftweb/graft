@@ -47,6 +47,23 @@ describe("assembled host", () => {
     await expect(app.call("host", "erp.ping")).resolves.toBe("pong");
   });
 
+  test("app storage lives in the host's storage, in the app's own domain", async () => {
+    const { host, dom } = await setup();
+    await host.apps.install({ files: files("com.acme.notes") });
+    const inst = host.mount("com.acme.notes", "box");
+    await until(() => dom.frames.length === 1);
+    const app = await dom.frames[0]!.open();
+    app.ready();
+    await inst.ready;
+    const root = await app.storage.app();
+    await root.file("notes/today.txt").writeText("hello", { createParents: true } as never);
+    await expect(root.file("notes/today.txt").readText()).resolves.toBe("hello");
+    const seen = await (await host.storage.domain("app:com.acme.notes").root()).file("notes/today.txt").readText();
+    expect(seen).toBe("hello");
+    // Not declared in the manifest: refused.
+    await expect(app.storage.shared("acme.crm/contacts")).rejects.toMatchObject({ code: "E_STORAGE_DENIED" });
+  });
+
   test("an update installed while running reaches the instance", async () => {
     const { host, dom } = await setup();
     await host.apps.install({ files: files("com.acme.report", "0.1.0") });

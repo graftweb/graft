@@ -1,7 +1,8 @@
 // In-process windows and frames for tests of the SDK facade over the real router and endpoint.
 import { connectEndpoint } from "../../app/src/rpc/index.js";
 import { GraftApp } from "../../app/src/app.js";
-import type { AppEndpoint } from "../../app/src/deps.js";
+import type { AppEndpoint, CreateAppStorage } from "../../app/src/deps.js";
+import { createAppStorage } from "../../app/src/storage/index.js";
 import type { Dom, FrameLike, FramePlan } from "../src/deps.js";
 
 export const HOST = "https://erp.example";
@@ -53,7 +54,11 @@ export class Frame implements FrameLike {
     this.self = new FakeWindow();
     for (const l of this.loads) l();
     const ep = await connectEndpoint({ parent: this.parent, self: this.self, expectedHostOrigins: [HOST], timeoutMs: 2000 });
-    return new GraftApp(ep as unknown as AppEndpoint, { autoRoute: false, diagnostics: false });
+    return new GraftApp(ep as unknown as AppEndpoint, {
+      autoRoute: false,
+      diagnostics: false,
+      loadStorage: async () => createAppStorage as unknown as CreateAppStorage,
+    });
   }
 }
 

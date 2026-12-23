@@ -51,7 +51,13 @@ export interface CreateHostOptions extends HostContext {
     sandbox?: string;
     allow?: string;
   };
+  /** A storage backend, or what to probe for: "auto" (default), "web-object", "idb", "memory" (docs/design/03 §3.4). */
   storage?: unknown;
+  /**
+   * Run the storage engine in this worker (running "@graft/host/storage-worker"): OPFS random access
+   * needs a worker (docs/design/03 §3.2). Without one the engine runs on the page.
+   */
+  storageWorker?: Worker;
   policy?: HostPolicy;
   logger?: Logger;
   /** Development: ACL denials say why (E_ACCESS_DENIED + hint), wire tracing, globalThis.__GRAFT__. */
