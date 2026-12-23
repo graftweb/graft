@@ -22,6 +22,9 @@ const router = createRouter({ window });
 loader.register(router);
 const hellos: { instanceId: string; role: string }[] = [];
 const diags: { instanceId: string; messages: string[] }[] = [];
+/** String messages any frame posts to this page (attack tests use them as a canary). */
+const windowMessages: string[] = [];
+addEventListener("message", (e) => { if (typeof e.data === "string") windowMessages.push(e.data); });
 router.onChannel("*", (ev) => {
   if (ev.type === "connected") hellos.push({ instanceId: ev.instanceId, role: ev.role });
   if (ev.type === "diag") diags.push({ instanceId: ev.instanceId, messages: ev.items.map((i) => i.kind + ": " + i.message) });
@@ -65,7 +68,7 @@ const api = {
     document.getElementById(instanceId)?.remove();
   },
   state() {
-    return { errors, readies, hellos, diags };
+    return { errors, readies, hellos, diags, windowMessages };
   },
   BOOT_METHODS,
 };

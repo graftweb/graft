@@ -46,6 +46,23 @@ impl Bindings {
     }
 }
 
+fn is_document(t: &str) -> bool {
+    let base = t.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    matches!(base.as_str(), "text/html" | "application/xhtml+xml" | "image/svg+xml" | "text/xml" | "application/xml")
+        || (base.starts_with("application/") && base.ends_with("+xml"))
+}
+
+fn frame_ancestors(b: &Binding) -> String {
+    let hosts: Vec<String> = b
+        .env
+        .as_ref()
+        .and_then(|e| e.get("hostOrigins"))
+        .and_then(|h| h.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str()).filter(|s| !s.is_empty() && !s.contains([' ', ';', ','])).map(String::from).collect())
+        .unwrap_or_default();
+    format!("frame-ancestors {}", if hosts.is_empty() { "'none'".to_string() } else { hosts.join(" ") })
+}
+
 /// An origin key as the host makes them (originKey: 26 base32 characters), or another DNS label.
 pub fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.len() <= 63 && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -143,9 +160,9 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
                 .header("x-content-type-options", "nosniff")
                 .header("referrer-policy", "no-referrer")
                 .header(header::ACCEPT_RANGES, "bytes");
-            if f.t.starts_with("text/html") {
-                res = res.header("content-security-policy", b.csp.as_str());
-            }
+            // As the service worker does (packages/runtime/src/serve.ts): the app's CSP on every type that renders as a
+            // document able to run script, frame-ancestors alone on everything else.
+            res = res.header("content-security-policy", if is_document(&f.t) { b.csp.clone() } else { frame_ancestors(b) });
             for rule in &b.headers {
                 if Regex::new(&rule.source).is_ok_and(|r| r.is_match(&path)) {
                     for (k, v) in &rule.headers {
@@ -170,7 +187,17 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
 
 #[cfg(test)]
 mod tests {
-    use super::range;
+    use super::{is_document, range};
+
+    #[test]
+    fn document_types() {
+        for t in ["text/html; charset=utf-8", "image/svg+xml; charset=utf-8", "application/xhtml+xml", "text/xml", "application/atom+xml"] {
+            assert!(is_document(t), "{t}");
+        }
+        for t in ["text/javascript; charset=utf-8", "image/png", "application/json", "text/plain"] {
+            assert!(!is_document(t), "{t}");
+        }
+    }
 
     #[test]
     fn ranges() {

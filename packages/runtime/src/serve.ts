@@ -25,7 +25,15 @@ export function parseRange(header: string | null, size: number): ByteRange | "no
   return { start, end };
 }
 
-const isHtml = (t: string) => /^text\/html\b/i.test(t);
+/** Types a browser renders as a document that can run script: they get the app's whole CSP. */
+export const isDocumentType = (t: string) =>
+  /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|application\/[a-z0-9.-]+\+xml)\s*(;|$)/i.test(t);
+
+/** Every other response still says who may frame it, should it be opened as a document anyway. */
+export function frameAncestors(hostOrigins: string[]): string {
+  const list = hostOrigins.filter((o) => /^[^\s;,]+$/.test(o));
+  return "frame-ancestors " + (list.length ? list.join(" ") : "'none'");
+}
 
 /** Response headers of a file (docs/design/01 §5.4): Graft's security headers, then the app's allowed ones. */
 export function fileHeaders(idx: RuntimeIndex, path: string, f: RuntimeFile, policy: BootPolicy = idx.policy): Headers {
@@ -37,9 +45,11 @@ export function fileHeaders(idx: RuntimeIndex, path: string, f: RuntimeFile, pol
   h.set("origin-agent-cluster", "?1");
   h.set("referrer-policy", "no-referrer");
   if (policy.corp) h.set("cross-origin-resource-policy", "cross-origin");
-  if (isHtml(f.t)) {
+  if (isDocumentType(f.t)) {
     h.set("content-security-policy", policy.csp);
     if (policy.coep) h.set("cross-origin-embedder-policy", policy.coep);
+  } else {
+    h.set("content-security-policy", frameAncestors(idx.env.hostOrigins));
   }
   for (const rule of idx.headers) {
     if (!new RegExp(rule.source).test(path)) continue;

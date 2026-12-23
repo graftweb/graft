@@ -6,7 +6,7 @@ type Api = {
   origin(appId: string): Promise<string>;
   mount(appId: string, o?: { route?: string; version?: string; direct?: boolean; op?: "prefetch" | "purge" }): Promise<{ instanceId: string; src: string; direct: boolean; sandbox: string }>;
   unmount(id: string): void;
-  state(): { errors: unknown[]; readies: string[]; hellos: { instanceId: string; role: string }[]; diags: { instanceId: string; messages: string[] }[] };
+  state(): { errors: unknown[]; readies: string[]; hellos: { instanceId: string; role: string }[]; diags: { instanceId: string; messages: string[] }[]; windowMessages: string[] };
 };
 declare const graftTest: Api;
 
@@ -191,4 +191,30 @@ test("diagnostics.early reports errors from before the app connects", async ({ p
   await expect.poll(() => page.evaluate(() => graftTest.state().diags.flatMap((d) => d.messages).join("|"))).toContain("boom at start");
   const html = await frame.evaluate(async () => (await fetch("/")).text());
   expect(html).toContain('<head><script src="/__graft/early.js"></script><title>');
+});
+
+test("an app's SVG runs script only where the host frames it, not inside another app", async ({ page }) => {
+  await open(page);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>top.postMessage("svg-ran:" + (parent === top ? "host" : "nested"), "*")</script></svg>';
+  await page.evaluate((f) => graftTest.install(f), app("com.acme.victim", "1.0.0", { "evil.svg": svg }));
+  const victim = await page.evaluate(() => graftTest.origin("com.acme.victim"));
+  // Positive control: framed by the host (an allowed ancestor), the document runs.
+  await mount(page, "com.acme.victim", { route: "/evil.svg" });
+  await expect.poll(() => page.evaluate(() => graftTest.state().windowMessages)).toContain("svg-ran:host");
+  const headers = await (await mount(page, "com.acme.victim")).frame.evaluate(async () => {
+    const r = (p: string) => fetch(p).then((x) => x.headers.get("content-security-policy"));
+    return { svg: await r("/evil.svg"), js: await r("/app.js") };
+  });
+  expect(headers.svg).toContain("frame-ancestors http://localhost:");
+  expect(headers.svg).toContain("script-src");
+  expect(headers.js).toMatch(/^frame-ancestors http:\/\/localhost:\d+$/);
+  // Attack: another app frames it. frame-ancestors lists the host only, so the document does not load there.
+  await page.evaluate((f) => graftTest.install(f), app("com.acme.attacker", "1.0.0", {
+    "app.js": "const f = document.createElement('iframe'); f.src = new URLSearchParams(location.search).get('target'); document.body.append(f); document.body.dataset.path = location.pathname;",
+  }));
+  const before = (await page.evaluate(() => graftTest.state().windowMessages)).length;
+  const attacker = await mount(page, "com.acme.attacker", { route: "/?target=" + encodeURIComponent(victim + "/evil.svg") });
+  await appVersion(attacker.frame);
+  await page.waitForTimeout(1500);
+  expect((await page.evaluate(() => graftTest.state().windowMessages)).slice(before)).not.toContain("svg-ran:nested");
 });
