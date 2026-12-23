@@ -1,0 +1,83 @@
+import type { AppId, InstanceId, RouterPolicy, Source, Target } from "./deps.js";
+
+/** Shared storage authorization (docs/design/03 §3.3.2). */
+export type SharedStoragePolicy =
+  | "declared"
+  | "acl"
+  | ((req: { appId: AppId; name: string; access: "r" | "rw"; declared: boolean; acl: unknown }) =>
+      | boolean
+      | "r"
+      | "rw"
+      | Promise<boolean | "r" | "rw">);
+
+export interface HostPolicy {
+  defaultMethodAccess?: "host-only" | "open";
+  defaultEventAccess?: "open" | "host-only";
+  defaultWaitableEventAccess?: "host-only" | "open";
+  wildcardSource?: boolean;
+  maxTimeoutMs?: number;
+  callTimeoutMs?: number;
+  readyTimeoutMs?: number;
+  /** Live instances above this are hibernated, least recently used first (docs/design/04 §SDK.8.4). */
+  maxLiveInstances?: number;
+  /** Hidden page for this long: hibernate every background instance that is not keepAlive. */
+  hiddenHibernateMs?: number;
+  suspendTimeoutMs?: number;
+  canCall?: (caller: Source, target: Target, method: string) => boolean;
+  canSubscribe?: (subscriber: Source, source: Source | AppId, event: string) => boolean;
+  /** May the host start or wake this app because something called it or sent it a wakeOn event? */
+  onDemand?: (appId: AppId, instanceId?: InstanceId) => boolean;
+  /** Second mount of an app whose manifest says instances.multiple: false. */
+  singleInstance?: "reuse" | "reject";
+  sharedStorage?: SharedStoragePolicy;
+  storageQuota?: { app?: number; shared?: number };
+}
+
+export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand">> {
+  canCall?: HostPolicy["canCall"];
+  canSubscribe?: HostPolicy["canSubscribe"];
+  onDemand?: HostPolicy["onDemand"];
+}
+
+const MiB = 2 ** 20;
+
+/** Defaults of docs/design/04 §SDK.3.1, with fewer live instances on small devices. */
+export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): ResolvedPolicy {
+  const small = deviceMemory !== undefined && deviceMemory <= 4;
+  const resolved: ResolvedPolicy = {
+    defaultMethodAccess: policy.defaultMethodAccess ?? "host-only",
+    defaultEventAccess: policy.defaultEventAccess ?? "open",
+    defaultWaitableEventAccess: policy.defaultWaitableEventAccess ?? "host-only",
+    wildcardSource: policy.wildcardSource ?? true,
+    maxTimeoutMs: policy.maxTimeoutMs ?? 120_000,
+    callTimeoutMs: policy.callTimeoutMs ?? 30_000,
+    readyTimeoutMs: policy.readyTimeoutMs ?? 15_000,
+    maxLiveInstances: policy.maxLiveInstances ?? (small ? 3 : 8),
+    hiddenHibernateMs: policy.hiddenHibernateMs ?? 10 * 60_000,
+    suspendTimeoutMs: policy.suspendTimeoutMs ?? 3_000,
+    singleInstance: policy.singleInstance ?? "reuse",
+    sharedStorage: policy.sharedStorage ?? "acl",
+    storageQuota: { app: policy.storageQuota?.app ?? 100 * MiB, shared: policy.storageQuota?.shared ?? 500 * MiB },
+  };
+  if (policy.canCall) resolved.canCall = policy.canCall;
+  if (policy.canSubscribe) resolved.canSubscribe = policy.canSubscribe;
+  if (policy.onDemand) resolved.onDemand = policy.onDemand;
+  if (resolved.maxLiveInstances < 1) throw new RangeError("maxLiveInstances must be at least 1");
+  if (resolved.callTimeoutMs > resolved.maxTimeoutMs) resolved.callTimeoutMs = resolved.maxTimeoutMs;
+  return resolved;
+}
+
+/** The part of the policy the router enforces. */
+export function routerPolicy(p: ResolvedPolicy): RouterPolicy {
+  const r: RouterPolicy = {
+    defaultMethodAccess: p.defaultMethodAccess,
+    defaultEventAccess: p.defaultEventAccess,
+    defaultWaitableEventAccess: p.defaultWaitableEventAccess,
+    wildcardSource: p.wildcardSource,
+    maxTimeoutMs: p.maxTimeoutMs,
+    callTimeoutMs: p.callTimeoutMs,
+  };
+  if (p.canCall) r.canCall = p.canCall;
+  if (p.canSubscribe) r.canSubscribe = p.canSubscribe;
+  return r;
+}

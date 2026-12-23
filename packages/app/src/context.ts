@@ -1,0 +1,47 @@
+import type { JsonValue } from "./deps.js";
+
+/** docs/design/04 §SDK.4.1 */
+export interface AppContext {
+  appId: string;
+  instanceId: string;
+  version: string;
+  params: Record<string, JsonValue>;
+  route: string;
+  host: { name: string; sdkVersion: string; origin: string; capabilities: string[] };
+  locale?: string;
+  theme?: { mode: "light" | "dark"; tokens?: Record<string, string> };
+  /** Diagnostics the manifest asked for (docs/design/04 §SDK.7.5). */
+  diagnostics: { errors: boolean; console: boolean };
+}
+
+function str(v: unknown, fallback: string): string {
+  return typeof v === "string" ? v : fallback;
+}
+
+/** Read the context the host sent, tolerating missing fields. */
+export function readContext(
+  raw: Record<string, unknown>,
+  ids: { appId: string; instanceId: string },
+  host: { origin: string; caps: string[] },
+): AppContext {
+  const h = (raw.host ?? {}) as Record<string, unknown>;
+  const d = raw.diagnostics;
+  const diag =
+    d === false
+      ? { errors: false, console: false }
+      : d && typeof d === "object"
+        ? { errors: (d as { errors?: boolean }).errors !== false, console: (d as { console?: boolean }).console === true }
+        : { errors: true, console: false };
+  const ctx: AppContext = {
+    appId: str(raw.appId, ids.appId),
+    instanceId: str(raw.instanceId, ids.instanceId),
+    version: str(raw.version, ""),
+    params: (raw.params && typeof raw.params === "object" ? raw.params : {}) as Record<string, JsonValue>,
+    route: str(raw.route, "/"),
+    host: { name: str(h.name, ""), sdkVersion: str(h.sdkVersion, ""), origin: host.origin, capabilities: host.caps },
+    diagnostics: diag,
+  };
+  if (typeof raw.locale === "string") ctx.locale = raw.locale;
+  if (raw.theme && typeof raw.theme === "object") ctx.theme = raw.theme as AppContext["theme"] & object;
+  return ctx;
+}
