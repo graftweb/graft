@@ -32,6 +32,10 @@ It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at th
 
 ### On Cloudflare Workers
 
+For a repository of its own (Workers Builds, a "Deploy to Cloudflare" button), copy `templates/runtime-cloudflare/`: it depends on `@graftweb/runtime` for the site and the Worker, so upgrading is a version bump; its README lists the zone settings (wildcard DNS record, ECH off, no HTML rewriting).
+
+In this repository:
+
 The public runtime origin runs this way: `packages/runtime/deploy/cloudflare/` is a Worker with static assets. The Worker maps every path outside `/__graft/` to the loader page and sets the headers itself; the assets are `dist/site`.
 
 1. In the Cloudflare dashboard: the zone of your domain, and a **proxied wildcard DNS record** `*` (any target, for example `AAAA 100::`), which the Worker route needs. Universal SSL covers `*.<domain>`.

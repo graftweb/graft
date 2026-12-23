@@ -1,0 +1,26 @@
+// A Graft runtime origin: https://<key>.<your domain>/ for every app (docs: @graftweb/runtime's README).
+// Change the two marked places, then deploy (Workers Builds runs "npm run build" and "npx wrangler deploy").
+{
+  "name": "graft-runtime",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // Written by "npm run build" from @graftweb/runtime.
+    "directory": "./public",
+    "binding": "ASSETS",
+    // The Worker maps every path outside /__graft/ to the loader page and sets the headers itself.
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  // (1) Your domain: a zone in this Cloudflare account, with a proxied wildcard DNS record "*" (for example AAAA 100::).
+  //     Use a domain that is not the site of any host page (not a subdomain of your app's domain).
+  "routes": [{ "pattern": "*.runtime.example.com/*", "zone_name": "runtime.example.com" }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // (2) Who may embed apps: "*" for a public runtime origin, else your host origins separated by spaces
+    //     ("https://erp.example.com https://admin.example.com"). Set RUNTIME_HOSTS for the build to the same list.
+    "FRAME_ANCESTORS": "*"
+  }
+}
