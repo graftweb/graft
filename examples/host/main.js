@@ -17,7 +17,8 @@ const orders = new Map([
 const host = await createHost({
   name: "Graft host demo",
   locale: navigator.language,
-  runtime: { origin: "http://{app}.localhost:8788" },
+  // ?runtime=<origin template> embeds another runtime origin, such as the public one (https://{app}.graftrun.top).
+  runtime: { origin: new URLSearchParams(location.search).get("runtime") ?? "http://{app}.localhost:8788" },
   debug: true,
 });
 $("status").textContent = "ready";

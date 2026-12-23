@@ -5,7 +5,8 @@ import type { AppInstance } from "../../host/src/index.js";
 
 const host = await createHost({
   name: "e2e host",
-  runtime: { origin: location.protocol + "//{app}." + location.host },
+  // ?runtime=<origin template> runs against another runtime origin, such as a deployed one.
+  runtime: { origin: new URLSearchParams(location.search).get("runtime") ?? location.protocol + "//{app}." + location.host },
   storage: "memory",
   debug: true,
 });

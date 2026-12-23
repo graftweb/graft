@@ -24,7 +24,8 @@ async function open(page: Page) {
     page.on("response", (r) => { if (r.request().isNavigationRequest() || r.status() >= 400) console.log("res", r.status(), r.fromServiceWorker() ? "sw" : "net", r.url()); });
     page.on("console", (m) => console.log("console", m.text()));
   }
-  await page.goto("/full");
+  const rt = process.env.GRAFT_E2E_RUNTIME;
+  await page.goto("/full" + (rt ? "?runtime=" + encodeURIComponent(rt) : ""));
   await expect(page).toHaveTitle("ready", { timeout: 15_000 });
 }
 
