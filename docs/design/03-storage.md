@@ -596,14 +596,14 @@ type FsResponse =
 - **D4 跨 App 临时授权**（把文件或目录借给另一个 App）：已实现为 Host 内置方法 `graft.fs.share` / `graft.fs.borrow` / `graft.fs.revokeShare`：
   ```ts
   // 出借方 A
-  const lease = await app.storage.share(dirOrFile, { to: "com.acme.b", access: "r" | "rw", ttlMs?: 600_000 });
+  const lease = await app.storage.share(dirOrFile, { to: "com.acme.b", access: "r" | "rw", ttlMs?: 600_000, persistAcrossNavigation?: false });
   // lease: { id, domain, path, kind, access, from, to, expiresAt }，可结构化克隆，A 经方法调用或事件交给 B
   await lease.revoke();                       // 或 app.storage.revokeShare(lease.id)
   // 借入方 B
   const f = await app.storage.borrow(lease);  // File | Directory，绑定 B 自己的会话
   (await app.storage.session()).onLeaseRevoked((id) => { /* 借期结束 */ });
   ```
-  - Host 检查：A 对该域持有至少所借的权限（只能以域授权出借，借来的不能转借）、目标 App 已安装、节点存在、`policy.shareStorage?(req)` 不拒绝（默认允许：数据是 A 的）。租约只在内存中、不写 ACL；A 撤销、到期（`ttlMs`，最长 7 天）或 A 出借时的会话结束（文档消失）即失效。B 的所有实例（包括之后连接的）都得到它。
+  - Host 检查：A 对该域持有至少所借的权限（只能以域授权出借，借来的不能转借）、目标 App 已安装、节点存在、`policy.shareStorage?(req)` 不拒绝（默认允许：数据是 A 的）。租约只在内存中、不写 ACL；A 撤销、到期（`ttlMs`，最长 7 天）或 A 出借时的会话结束（文档消失）即失效；`{ persistAcrossNavigation: true }` 时按实例计：A 整页导航后重新连接即保留，A 的实例离开超过 10 s 才失效。B 的所有实例（包括之后连接的）都得到它。
   - 引擎按“路径租约”授权：只允许租约路径本身（文件）或其子树（目录）；`move/copy` 两端、`batch` 每个操作都要在授权内；`estimate`、`lock` 需要域授权。撤销时 B 收到 `{ notice: "lease-revoked" }`，经该租约打开的句柄、读流、写流被关闭（写流丢弃）。
   - 变更通知：借入方单独投递，记录按租约路径过滤，看不到域内其他路径。
 - **D5 运行域 SW 直接提供存储文件 URL**：作为可选能力 `"storage": { "serve": true }`，默认关闭（避免存储路径被 App 内任意第三方脚本引用的意外暴露）；对媒体类 App 收益大。依赖 SW 获得数据面端口（02 §3.4 附加 port），与 01 的按需拉取同期（后续阶段）。

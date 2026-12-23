@@ -164,8 +164,14 @@ interface LeaseEntry {
   lease: Lease;
   /** The lending instance: the lease ends with its session. */
   grantor: string;
+  /** Survives the lending instance's navigations: ends only if it does not reconnect in time. */
+  persistAcrossNavigation: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  orphanTimer?: ReturnType<typeof setTimeout>;
 }
+
+/** How long a lease kept across a navigation waits for its lender to come back. */
+const RECONNECT_MS = 10_000;
 
 const MAX_LEASE_MS = 7 * 24 * 3600 * 1000;
 
@@ -320,6 +326,13 @@ export class StorageService {
     const leases = new Map<string, LeaseGrant>();
     for (const e of this.#leases.values()) if (e.lease.to === caller.appId) leases.set(e.lease.id, grantOf(e.lease));
     this.#sessions.set(caller.instanceId, { source: caller, grants, leases });
+    // The lender is back (a new document of the same instance): its kept leases stay.
+    for (const e of this.#leases.values()) {
+      if (e.grantor === caller.instanceId && e.orphanTimer) {
+        clearTimeout(e.orphanTimer);
+        delete e.orphanTimer;
+      }
+    }
     this.engine.attach(ch.port1, { id: caller.instanceId, source: caller, grants, leases: [...leases.values()] });
     const result: ConnectResult = {
       port: ch.port2,
@@ -384,7 +397,14 @@ export class StorageService {
   /** Ends an instance's session (its document went away: docs/design/02 §3.3). */
   async disconnect(instanceId: string, reason = "disconnected"): Promise<void> {
     this.#sessions.delete(instanceId);
-    for (const [id, e] of [...this.#leases]) if (e.grantor === instanceId) await this.revokeLease(id);
+    for (const [id, e] of [...this.#leases]) {
+      if (e.grantor !== instanceId) continue;
+      if (e.persistAcrossNavigation) {
+        e.orphanTimer ??= setTimeout(() => void this.revokeLease(id), RECONNECT_MS);
+      } else {
+        await this.revokeLease(id);
+      }
+    }
     await this.engine.detach(instanceId, reason);
   }
 
@@ -393,7 +413,14 @@ export class StorageService {
    * holds to another app, read-only or read-write, until it revokes it, the lease expires or
    * the lending document goes away.
    */
-  async share(caller: Source, target: { domain: DomainId; path: string }, to: string, access: Access, ttlMs?: number | null): Promise<Lease> {
+  async share(
+    caller: Source,
+    target: { domain: DomainId; path: string },
+    to: string,
+    access: Access,
+    ttlMs?: number | null,
+    persistAcrossNavigation = false,
+  ): Promise<Lease> {
     if (caller.kind !== "app") throw storageError("E_STORAGE_INVALID", "the host has every domain already: it lends nothing");
     const session = this.#sessions.get(caller.instanceId);
     const domain = target?.domain;
@@ -414,7 +441,7 @@ export class StorageService {
     }
     const id = "lease-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
     const lease: Lease = { id, domain, path, kind: info.kind, access, from: caller.appId, to, expiresAt: ttl === null ? null : Date.now() + ttl };
-    const entry: LeaseEntry = { lease, grantor: caller.instanceId };
+    const entry: LeaseEntry = { lease, grantor: caller.instanceId, persistAcrossNavigation: persistAcrossNavigation === true };
     if (ttl !== null) entry.timer = setTimeout(() => void this.revokeLease(id), ttl);
     this.#leases.set(id, entry);
     const grant = grantOf(lease);
@@ -446,6 +473,7 @@ export class StorageService {
     if (by && by.kind === "app" && by.appId !== e.lease.from) throw storageError("E_STORAGE_DENIED", "only the lending app revokes a lease");
     this.#leases.delete(leaseId);
     if (e.timer) clearTimeout(e.timer);
+    if (e.orphanTimer) clearTimeout(e.orphanTimer);
     for (const [sid, s] of this.#sessions) {
       if (!s.leases.delete(leaseId)) continue;
       await this.engine.removeLease(sid, leaseId);
@@ -504,8 +532,8 @@ export class StorageService {
       "graft.fs.share",
       (...args: unknown[]) => {
         const ctx = args[args.length - 1] as CallContext;
-        const o = (args[2] ?? {}) as { access?: Access; ttlMs?: number | null };
-        return this.share(ctx.caller, args[0] as { domain: DomainId; path: string }, args[1] as string, o.access ?? "r", o.ttlMs);
+        const o = (args[2] ?? {}) as { access?: Access; ttlMs?: number | null; persistAcrossNavigation?: boolean };
+        return this.share(ctx.caller, args[0] as { domain: DomainId; path: string }, args[1] as string, o.access ?? "r", o.ttlMs, o.persistAcrossNavigation === true);
       },
       { allow: "*" },
     );

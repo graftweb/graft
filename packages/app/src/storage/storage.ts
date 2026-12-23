@@ -28,7 +28,7 @@ export interface StorageSessionOptions {
   /** Delivers changes of a domain (the graft.fs.change event, or the host's change hub). */
   watch?: WatchSource;
   /** graft.fs.share / graft.fs.borrow / graft.fs.revokeShare (docs/design/03 §3.13 D4). */
-  share?: (target: { domain: DomainId; path: string }, to: string, options: { access: Access; ttlMs: number | null }) => Promise<Lease>;
+  share?: (target: { domain: DomainId; path: string }, to: string, options: { access: Access; ttlMs: number | null; persistAcrossNavigation: boolean }) => Promise<Lease>;
   borrow?: (leaseId: string) => Promise<Lease>;
   revokeShare?: (leaseId: string) => Promise<void>;
 }
@@ -225,13 +225,18 @@ export class StorageSession implements StorageContext {
 
   /**
    * Lends a file or directory to another app until revoked, expired (`ttlMs`) or this
-   * document goes away (docs/design/03 §3.13 D4). Hand the lease to the other app; it opens
+   * document goes away (docs/design/03 §3.13 D4); with `persistAcrossNavigation`, until this
+   * instance has been gone for 10 s instead. Hand the lease to the other app; it opens
    * it with borrow(lease).
    */
-  async share(node: File | Directory, options: { to: string; access?: Access; ttlMs?: number }): Promise<LeaseHandle> {
+  async share(node: File | Directory, options: { to: string; access?: Access; ttlMs?: number; persistAcrossNavigation?: boolean }): Promise<LeaseHandle> {
     if (!this.#o.share) throw storageError("E_STORAGE_UNSUPPORTED", "this session cannot lend storage");
     await this.client();
-    const lease = await this.#o.share({ domain: node.domain, path: node.path }, options.to, { access: options.access ?? "r", ttlMs: options.ttlMs ?? null });
+    const lease = await this.#o.share({ domain: node.domain, path: node.path }, options.to, {
+      access: options.access ?? "r",
+      ttlMs: options.ttlMs ?? null,
+      persistAcrossNavigation: options.persistAcrossNavigation ?? false,
+    });
     const revoke = this.#o.revokeShare;
     return Object.assign(lease, { revoke: () => (revoke ? revoke(lease.id) : Promise.resolve()) });
   }
