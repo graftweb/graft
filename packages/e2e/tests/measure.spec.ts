@@ -30,9 +30,10 @@ async function timeMount(page: Page, appId: string) {
 }
 
 test("load timings and cache costs", async ({ page, browserName }) => {
-  await page.goto("/");
+  const rt = process.env.GRAFT_E2E_RUNTIME;
+  await page.goto("/" + (rt ? "?runtime=" + encodeURIComponent(rt) : ""));
   await expect(page).toHaveTitle("ready");
-  const out: Record<string, unknown> = { browser: browserName, version: page.context().browser()?.version() };
+  const out: Record<string, unknown> = { browser: browserName, version: page.context().browser()?.version(), runtime: rt ?? "local" };
 
   await page.evaluate((f) => graftTest.install(f), app("com.measure.small"));
   const cold = await timeMount(page, "com.measure.small");
