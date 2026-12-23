@@ -1,7 +1,6 @@
 import { GraftError, isGraftError } from "@graft/protocol";
 import { GraftApp, type AppOptions } from "./app.js";
 import type { ConnectEndpoint, CreateAppStorage } from "./deps.js";
-import { createStandaloneEndpoint } from "./standalone.js";
 
 export interface ConnectOptions {
   /** Handshake timeout (default 10 000 ms). */
@@ -47,13 +46,15 @@ async function open(opts: ConnectOptions, deps: ConnectDeps): Promise<GraftApp> 
   try {
     if (!embedded) {
       throw new GraftError("E_TARGET_UNAVAILABLE", "not inside a Graft host", {
-        hint: "Open the app through host.mount(), or pass { fallback: \"standalone\" } to run it on its own.",
+        hint: "Mount it with host.mount(), or connect({ fallback: \"standalone\" }).",
       });
     }
     const endpoint = await deps.connectEndpoint({ timeoutMs: opts.timeoutMs ?? 10_000 });
     return new GraftApp(endpoint, appOpts);
   } catch (e) {
     if (opts.fallback === "standalone" && (isGraftError(e, "E_TARGET_UNAVAILABLE") || isGraftError(e, "E_TIMEOUT"))) {
+      // Loaded only when used: apps in a host never pay for it.
+      const { createStandaloneEndpoint } = await import("./standalone.js");
       return new GraftApp(createStandaloneEndpoint(), { ...appOpts, autoRoute: false });
     }
     throw e;

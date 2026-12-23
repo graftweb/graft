@@ -1,5 +1,18 @@
 # @graft/host
 
-Graft host SDK: install, load and talk to sandboxed apps, and serve their storage.
+The host SDK: install app packages, run them in sandboxed iframes on a runtime origin, route methods and events, store the apps' data.
 
-See the [design](../../docs/design/README.md).
+```ts
+import { createHost } from "@graft/host";
+
+const host = await createHost({ name: "Acme ERP", runtime: { origin: "https://{app}.graftrun.example" } });
+await host.apps.install({ files: { "graft.json": manifest, "index.html": html } });
+host.expose("erp.getOrder", (id: string, ctx) => db.get(id));
+const inst = host.mount("com.acme.report", document.getElementById("slot")!, { params: { orderId: "42" } });
+await inst.ready;
+host.emit("erp.orderChanged", { id: "42" });
+```
+
+- `@graft/host/element`: `defineGraftElement(host)` registers `<graft-app app-id="…">`.
+- `@graft/host/storage-worker`: the storage engine as a worker (`createHost({ storageWorker })`).
+- Guide: [getting started](../../docs/guide/getting-started-host.md), [security model](../../docs/guide/security.md), [the runtime origin](../../docs/guide/runtime-origin.md).

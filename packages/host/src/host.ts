@@ -16,7 +16,7 @@ import {
   type InstanceId,
   type JsonValue,
   type Logger,
-  type MethodContext,
+  type CallContext,
   type MethodImpl,
   type OnOptions,
   type PackageSource,
@@ -286,7 +286,7 @@ export class GraftHost {
     let excess = live.length - this.policy.maxLiveInstances;
     if (excess <= 0) return;
     const candidates = live
-      .filter((i) => i !== keep && !i.keepAlive && this.#manifests.get(i.appId)?.manifest.hibernate !== false)
+      .filter((i) => i !== keep && !i.keepAlive)
       .filter((i) => !i.frame || !this.#dom.isVisible(i.frame))
       .sort((a, b) => a.lastActive - b.lastActive);
     for (const inst of candidates) {
@@ -421,6 +421,15 @@ export class GraftHost {
     return out;
   }
 
+  /**
+   * Declare a host event: who may subscribe (default every app), and whether it is awaited or
+   * cancelable, which capability descriptions show (docs/design/02 §6.4).
+   */
+  declareEvent(name: string, opts: { allow?: "*" | "host" | string[]; await?: boolean; cancelable?: boolean; description?: string }): void {
+    this.#assertAlive();
+    this.#router.defineEvent(name, opts);
+  }
+
   on(event: string, fn: EventHandler, opts?: OnOptions): Subscription {
     this.#assertAlive();
     return this.#router.on(event, fn, opts);
@@ -551,21 +560,21 @@ export class GraftHost {
   // —— built-in methods the app SDK calls (graft.app.*) ——
 
   #exposeBuiltins(): void {
-    const own = (ctx: MethodContext): AppInstance => {
+    const own = (ctx: CallContext): AppInstance => {
       const c = ctx.caller;
       const inst = c.kind === "app" ? this.#instances.get(c.instanceId) : undefined;
       if (!inst) throw new GraftError("E_TARGET_UNAVAILABLE", "the caller is not an instance of this host");
       return inst;
     };
-    const lastCtx = (args: unknown[]): MethodContext => args[args.length - 1] as MethodContext;
+    const lastCtx = (args: unknown[]): CallContext => args[args.length - 1] as CallContext;
     const builtins: Record<string, (...args: any[]) => unknown> = {
-      "graft.app.route": (route: unknown, ctx: MethodContext) => {
+      "graft.app.route": (route: unknown, ctx: CallContext) => {
         if (typeof route === "string") own(ctx).reportRoute(route);
       },
-      "graft.app.title": (title: unknown, ctx: MethodContext) => {
+      "graft.app.title": (title: unknown, ctx: CallContext) => {
         if (typeof title === "string") own(ctx).reportTitle(title.slice(0, 500));
       },
-      "graft.app.diag": (entries: unknown, ctx: MethodContext) => {
+      "graft.app.diag": (entries: unknown, ctx: CallContext) => {
         const inst = own(ctx);
         if (!Array.isArray(entries)) return;
         for (const e of entries.slice(0, 20) as DiagEntry[]) {

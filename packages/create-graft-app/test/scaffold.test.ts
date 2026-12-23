@@ -8,7 +8,7 @@ import { checkPackage } from "@graft/pack";
 import { checkPath } from "@graft/pack/node";
 import graft from "../../vite-plugin/src/index.js";
 import { main } from "../src/cli.js";
-import { appIdFor, scaffold } from "../src/index.js";
+import { VERSION, appIdFor, scaffold } from "../src/index.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -39,7 +39,7 @@ describe("create-graft-app", () => {
     expect(r.files).toEqual(expect.arrayContaining(["graft.dev.ts", "index.html", "public/graft.json", "src/main.ts", "vite.config.ts", ".gitignore"]));
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
     expect(pkg.name).toBe("orders-app");
-    expect(pkg.dependencies["@graft/app"]).toBe("^0.0.0");
+    expect(pkg.dependencies["@graft/app"]).toBe("^" + VERSION);
     await build({ root: dir, configFile: false, logLevel: "silent", build: { target: "es2022" }, plugins: [graft()] });
     const built = await checkPackage(new Uint8Array(await readFile(join(dir, "app.orders-app-0.1.0.graft"))));
     expect(built.ok).toBe(true);

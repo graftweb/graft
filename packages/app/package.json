@@ -2,12 +2,23 @@
   "name": "@graft/app",
   "version": "0.0.0",
   "description": "Graft app SDK: connect to the host, expose and call methods, events, storage",
+  "keywords": [
+    "graft",
+    "sandbox",
+    "iframe",
+    "rpc",
+    "micro-frontends",
+    "plugins",
+    "ai"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/app"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/app#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -31,5 +42,8 @@
   },
   "dependencies": {
     "@graft/protocol": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Acme ERP · Graft demo</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "@graft/protocol": "../../packages/protocol/dist/index.js",
+        "@graft/host": "../../packages/host/dist/index.js",
+        "@graft/app/storage": "../../packages/app/dist/storage/index.js",
+        "@graft/pack": "../../packages/pack/dist/index.js"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <h1>Acme ERP</h1>
+    <span id="status">starting…</span>
+  </header>
+  <main>
+    <section class="orders">
+      <h2>Orders</h2>
+      <table>
+        <thead><tr><th>#</th><th>Customer</th><th>Total</th><th>Due</th><th></th></tr></thead>
+        <tbody id="orders"></tbody>
+      </table>
+      <p id="notice"></p>
+      <h2>Apps</h2>
+      <div id="published" class="frame"></div>
+    </section>
+    <section class="assistant">
+      <h2>Assistant</h2>
+      <label for="ask">Ask for an app</label>
+      <textarea id="ask" rows="2">A board of overdue invoices that keeps overdue orders from being deleted</textarea>
+      <button id="generate">Generate</button>
+      <details>
+        <summary>What the assistant knows about this host</summary>
+        <pre id="capabilities"></pre>
+      </details>
+      <label for="code">index.html</label>
+      <textarea id="code" rows="10" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="check">Check</button>
+        <button id="preview">Preview draft</button>
+        <button id="publish" disabled>Publish</button>
+      </div>
+      <ol id="log"></ol>
+      <h3>Preview</h3>
+      <div id="draft" class="frame"></div>
+    </section>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

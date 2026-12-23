@@ -71,3 +71,40 @@ test("hibernate and resume reopen the app directly", async ({ page }) => {
   expect(r.src).not.toContain("/__graft/init");
   expect(await page.evaluate((id) => fullTest.call(id, "s.ping"), m.id)).toBe("pong");
 });
+
+test("the SDK's storage chunk loads only for apps that use storage", async ({ page }) => {
+  const sdkFiles = new Map<string, Set<string>>();
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (!u.pathname.startsWith("/__graft/sdk/")) return;
+    const key = u.hostname.split(".")[0]!;
+    if (!sdkFiles.has(key)) sdkFiles.set(key, new Set());
+    sdkFiles.get(key)!.add(u.pathname.slice("/__graft/sdk/".length));
+  });
+  await open(page);
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.plain", "1.0.0", "const app = await connect(); app.expose('p.ok', () => 1); app.ready();"));
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.store", "1.0.0", [
+    "const app = await connect();",
+    "const dir = await app.storage.app();",
+    "await dir.file('a.txt').writeText('x');",
+    "app.expose('s.read', () => dir.file('a.txt').readText());",
+    "app.ready();",
+  ].join("\n")));
+  const plain = await page.evaluate(() => fullTest.mount("com.e2e.plain"));
+  const store = await page.evaluate(() => fullTest.mount("com.e2e.store"));
+  expect(await page.evaluate((id) => fullTest.call(id, "s.read"), store.id)).toBe("x");
+  expect(await page.evaluate((id) => fullTest.call(id, "p.ok"), plain.id)).toBe(1);
+  const origins = [...sdkFiles.keys()];
+  expect(origins.length).toBe(2);
+  const [a, b] = origins.map((k) => [...sdkFiles.get(k)!]);
+  const withStorage = a!.some((n) => n.startsWith("chunks/storage-")) ? a! : b!;
+  const without = withStorage === a ? b! : a!;
+  expect(withStorage.some((n) => n.startsWith("chunks/storage-"))).toBe(true);
+  expect(without.some((n) => n.startsWith("chunks/storage-"))).toBe(false);
+  expect(without).toContain("app.js");
+  const headers = await page.frameLocator("#" + plain.frameId).locator("body").evaluate(async () => {
+    const r = await fetch("/__graft/sdk/app.js");
+    return { status: r.status, type: r.headers.get("content-type"), corp: r.headers.get("cross-origin-resource-policy") };
+  });
+  expect(headers).toEqual({ status: 200, type: "text/javascript; charset=utf-8", corp: "cross-origin" });
+});

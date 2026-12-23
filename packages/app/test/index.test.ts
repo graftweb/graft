@@ -2,5 +2,5 @@ import { expect, test } from "vitest";
 import { VERSION } from "../src/index.js";
 
 test("package loads", () => {
-  expect(VERSION).toBe("0.0.0");
+  expect(VERSION).toMatch(/^\d+\.\d+\.\d+/); // 0.0.0 in the repository; a release sets it
 });
