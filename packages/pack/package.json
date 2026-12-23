@@ -2,12 +2,21 @@
   "name": "@graft/pack",
   "version": "0.0.0",
   "description": "Build and check Graft app packages (.graft): in the browser, in Node, and from the command line",
+  "keywords": [
+    "graft",
+    "package",
+    "zip",
+    "cli",
+    "manifest"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/pack"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/pack#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -28,10 +37,16 @@
     "dist"
   ],
   "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@graft/protocol": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

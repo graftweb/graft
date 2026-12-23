@@ -2,12 +2,20 @@
   "name": "@graft/runtime",
   "version": "0.0.0",
   "description": "Graft runtime origin: loader page and service worker that serve app packages",
+  "keywords": [
+    "graft",
+    "service-worker",
+    "runtime",
+    "sandbox"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/runtime"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/runtime#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -31,5 +39,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.24.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

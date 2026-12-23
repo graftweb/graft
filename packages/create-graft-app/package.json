@@ -2,12 +2,20 @@
   "name": "create-graft-app",
   "version": "0.0.0",
   "description": "Start a Graft app: npm create graft-app my-app",
+  "keywords": [
+    "graft",
+    "create",
+    "template",
+    "scaffold"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/create-graft-app"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/create-graft-app#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -24,6 +32,9 @@
     "dist",
     "templates"
   ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   }
