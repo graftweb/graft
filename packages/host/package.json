@@ -19,6 +19,10 @@
     "./storage-worker": {
       "types": "./dist/storage/worker-entry.d.ts",
       "default": "./dist/storage/worker-entry.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
     }
   },
   "files": [
