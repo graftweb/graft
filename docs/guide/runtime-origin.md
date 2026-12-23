@@ -10,7 +10,13 @@ createHost({ runtime: { origin: "https://{app}.graftrun.example", originSalt: "<
 
 ## The public runtime origin
 
-A shared public runtime origin, which any host may embed, is planned; its domain will be announced here. Browsers partition the storage and service workers of embedded frames by the embedding site, so hosts sharing one runtime origin do not see each other's apps.
+The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge (it is being activated). Any host may embed it:
+
+```ts
+createHost({ runtime: { origin: "https://{app}.graftrun.top" } });
+```
+
+Browsers partition the storage and service workers of embedded frames by the embedding site, so hosts sharing it do not see each other's apps; set an `originSalt` of your own so your apps' host names differ from other deployments'. Self-host when you need your own domain, a fixed list of host origins in `frame-ancestors`, or a runtime version of your choosing.
 
 ## Self-hosting
 

@@ -26,6 +26,7 @@ export type {
   HostDomain,
   HostStorage as StorageServiceHost,
   ManifestStorage,
+  ShareRequest,
   SharedStorageRequest,
   StoragePolicy,
   StorageQuotaPolicy,
