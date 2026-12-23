@@ -318,6 +318,8 @@ fetch(event):
 
 **早期错误捕获**（diagnostics.early，默认 false）：SW 在 HTML 响应的 <head> 起始处插入 <script src="/__graft/early.js"></script>。它是同源外部脚本，CSP 含 script-src 'self' 即可放行，不需要 hash；只有 App 的策略只认 nonce 或使用 'strict-dynamic'（'self' 被忽略）时才需额外处理——此时 SW 给插入的标签加上该文档 CSP 中的 nonce（SW 生成 HTML 响应时可读到自己写入的 CSP），做不到时跳过注入并在诊断中说明。early.js 缓冲 error / unhandledrejection / 资源加载失败 / connect 之前的 console.error，用窗口级消息 postMessage({graft:"diag",...}, hostOrigin) 发给 Host（02 §3.1：窗口级消息只有 hello 与 diag；Host 只接受来自已知实例窗口 + 源的 diag，仅作诊断，不建立 Channel）；App SDK connect 后接管并补发缓冲。diagnostics.errors / console 由 App SDK 在 connect 后捕获（04 §SDK.7.5），不改写 HTML。early 是唯一会改写 App HTML 的地方，因此默认关闭；不做通用的 HTML 重写降级（v1 也不做 importMap 注入）。
 
+实现：early.js 约 1.3 KB，缓冲最多 200 条、每 200 ms 合并为一条 diag 消息，目标源取 location.ancestorOrigins[0]（须在 env.json 的 hostOrigins 中）或唯一的 hostOrigin；30 秒后或 App SDK 调用 globalThis.__graftEarly.stop()（返回尚未发送的条目）后停止。SW 改写 HTML 时读取字节而不是 Blob.text()：WebKit 的 worker 脚本读不了 Cache 中 Blob 的切片（NotFoundError），作为响应体返回则没有问题。
+
 **SW 生命周期**：sw.js 是 Graft 运行时代码，与 App 版本无关；install 时 skipWaiting，activate 时 clients.claim 并迁移或丢弃旧格式缓存（缓存名带格式版本 graft-v1-*，缓存可重建，丢弃即可）。禁用 navigationPreload（从不需要网络）。浏览器在导航时（至多每 24 小时）检查 sw.js 更新，运行时升级因此自然生效。
 
 ### 5.5 热启动与"直达"

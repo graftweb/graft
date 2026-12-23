@@ -672,11 +672,40 @@ sequenceDiagram
 
 ### SDK.8.7 需要建立的基准（实现阶段）
 
+已实现为 `packages/e2e/bench/`（`npm run bench`），结果见 §SDK.8.8；20 个 App、Worker 路由与“共享站点 vs 每 App 一站点”的对比尚未覆盖。
+
+
 1. 冷/温启动各阶段耗时（Performance marks：`graft:frame-created`、`init-loaded`、`package-ready`、`sw-active`、`app-connected`、`app-ready`），SDK 内置并通过 `instance.timings` 暴露。
 2. N=1/5/10/20 个典型 App 的进程数与内存（共享站点 vs 每 App 一站点；Chrome/Firefox/Safari）。
 3. 调用往返 p50/p99：Host↔App、App↔App（主线程路由 vs Worker 路由），空闲与 Host 主线程繁忙两种情况。
 4. 事件链（可等待事件，k 个订阅者跨 m 个 App）的总延迟。
 5. 存储吞吐：1 KB×10k 小文件、100 MB 大文件读写，OPFS vs IDB。
+
+### SDK.8.8 实测
+
+环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。
+
+启动（毫秒，到 `instance.ready`，3 次的中位数；括号内为 `instance.timings` 的阶段）：
+
+| 情形 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 冷（首次：init 页、推包、SW 安装） | 94（loaderConnected 32，appConnected 90） | 121（30，117） | 149（40，126） |
+| 同 App 第二个实例（SW 已激活、包已缓存） | 29 | 43 | 78 |
+| 终止后再打开（温） | 39 | 46 | 69 |
+
+内存（所有浏览器进程的 PSS 之和，MiB；最小 App）：
+
+| App 数 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 0（仅 Host 页面） | 166 | 369 | 413 |
+| 1 | 194（+29） | 378（+10） | 491（+78） |
+| 5 | 273（每 App 21） | 408（每 App 8） | 519（每 App 21） |
+| 10 | 374（每 App 21） | 403（每 App 3） | 557（每 App 14） |
+
+结论：
+
+- 最小 App 的冷启动约 0.1–0.15 s，低于 §SDK.8.2 的估计下限（0.2 s）：估计里的 App 自身解析执行（50–500 ms）在最小 App 上几乎为 0；真实 App 的总时延主要取决于它自己的代码。温启动与第二实例 30–80 ms。
+- 测试中每个 `<key>.localhost` 是独立站点，Chromium 为每个 App 起一个渲染进程，约 20 MiB/App（对应 §SDK.8.1 的“每 App 一站点”模式）；Firefox 把它们放在少数进程里，约 3–10 MiB/App；WebKit 首个 App 额外起一个 WebContent 进程（+78 MiB），之后约 7 MiB/App。默认部署（同站子域）下 Chromium 的每 App 成本应接近 Firefox 的量级；`maxLiveInstances = 8` 的默认值在三引擎上都留有余量。
 
 ## SDK.9 对其他章节的接口依赖
 

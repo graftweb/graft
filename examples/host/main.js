@@ -21,6 +21,8 @@ const host = await createHost({
   debug: true,
 });
 $("status").textContent = "ready";
+// For the end-to-end tests, which drive this page (packages/e2e/tests/examples.spec.ts).
+globalThis.graftDemo = { host };
 
 // Host methods: every installed app may call them (docs/design/04 §SDK.4.3).
 host.expose("demo.listOrders", (query = {}) => [...orders.values()].filter((o) => !query.overdue || o.overdue));

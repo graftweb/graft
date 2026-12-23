@@ -6,7 +6,8 @@
   "description": "End-to-end tests of Graft in Chromium, Firefox and WebKit",
   "scripts": {
     "test": "playwright test",
-    "serve": "node server.mjs"
+    "serve": "node server.mjs",
+    "bench": "playwright test -c bench/playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.49.1",
