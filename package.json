@@ -19,7 +19,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "npm test -w @graft/e2e"
+    "test:e2e": "npm test -w @graft/e2e",
+    "bench": "npm run bench -w @graft/e2e"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
