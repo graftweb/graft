@@ -1,0 +1,19 @@
+{
+  "name": "graft-runtime-origin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A Graft runtime origin on Cloudflare Workers: https://<key>.<your domain>/",
+  "scripts": {
+    "build": "node scripts/copy-site.mjs",
+    "deploy": "npm run build && wrangler deploy",
+    "dev": "npm run build && wrangler dev",
+    "smoke": "node node_modules/@graftweb/runtime/deploy/cloudflare/smoke.mjs"
+  },
+  "dependencies": {
+    "@graftweb/runtime": "^0.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
