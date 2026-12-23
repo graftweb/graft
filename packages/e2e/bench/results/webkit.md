@@ -32,12 +32,12 @@ PortStream host → app: 268435456 bytes in 149 ms (1802 MB/s)
 
 | segments | p50 | p99 |
 | --- | --- | --- |
-| 1 segments | 1 | 12 |
+| 1 segments | 0 | 1 |
 | 2 segments | 1 | 2 |
-| 5 segments | 2 | 7 |
-| 10 segments | 3 | 8 |
+| 5 segments | 2 | 9 |
+| 10 segments | 4 | 10 |
 
-10 000 fire-and-forget events to 10 apps: emit loop 306 ms on the host, all delivered after 1147 ms (each app: 10000 events over 463 ms)
+10 000 fire-and-forget events to 10 apps: emit loop 154 ms on the host, all delivered after 490 ms (each app: 10000 events over 8 ms)
 
 ### Storage
 

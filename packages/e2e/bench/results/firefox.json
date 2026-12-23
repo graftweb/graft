@@ -210,46 +210,46 @@
     "1 segments": {
       "n": 50,
       "p50": 0,
-      "p99": 5,
-      "p999": 5,
-      "max": 5,
-      "mean": 0.64,
+      "p99": 1,
+      "p999": 1,
+      "max": 1,
+      "mean": 0.4,
       "over10ms": 0,
       "payloadN": 1
     },
     "2 segments": {
       "n": 50,
       "p50": 1,
-      "p99": 2,
-      "p999": 2,
-      "max": 2,
+      "p99": 3,
+      "p999": 3,
+      "max": 3,
       "mean": 0.72,
       "over10ms": 0,
       "payloadN": 2
     },
     "5 segments": {
       "n": 50,
-      "p50": 1,
-      "p99": 3,
-      "p999": 3,
-      "max": 3,
-      "mean": 1.46,
+      "p50": 2,
+      "p99": 8,
+      "p999": 8,
+      "max": 8,
+      "mean": 1.72,
       "over10ms": 0,
       "payloadN": 5
     },
     "10 segments": {
       "n": 50,
       "p50": 3,
-      "p99": 13,
-      "p999": 13,
-      "max": 13,
-      "mean": 4.12,
-      "over10ms": 3,
+      "p99": 6,
+      "p999": 6,
+      "max": 6,
+      "mean": 2.94,
+      "over10ms": 0,
       "payloadN": 10
     }
   },
   "fireAndForget10k": {
-    "hostEmitMs": 1126,
+    "hostEmitMs": 151,
     "subscribers": 10,
     "deliveredPerApp": [
       10000,
@@ -263,8 +263,8 @@
       10000,
       10000
     ],
-    "lastDeliveredAfterMs": 12596,
-    "appSpanMsP50": 11211
+    "lastDeliveredAfterMs": 934,
+    "appSpanMsP50": 573
   },
   "storage": {
     "page": {

@@ -502,7 +502,7 @@ Host 主线程繁忙（长任务、渲染）时延迟会被放大：Router 与 H
 
 ### 9.3 优化点
 
-1. **批处理**：同一任务内产生的多条小消息（≤ 16 KiB）在微任务末尾合并为一条 batch，接收方一次任务处理。对事件风暴、启动时的大量 reg/sub 收益明显（postMessage 固定开销与接收方任务调度占主导）。
+1. **批处理**：同一任务内产生的控制消息（reg、sub、interest、cancel 等）与 Host 投递的 fire-and-forget 事件（无转移对象时）在微任务末尾合并为 batch（每批至多 256 条），接收方一次任务处理。对事件风暴、启动时的大量 reg/sub 收益明显（postMessage 固定开销与接收方任务调度占主导，实测见 §9.6）。带用户数据的请求与应答即时发送，以便不可克隆的值同步报 E_SERIALIZE。
 2. **按需转发**：无订阅者的事件零消息（§6.5）；本地可满足的可等待事件零消息。
 3. **信封与正文分离（Router 不碰正文）**：Router 只需信封（t、id、to、m、from）。转发调用时，把正文 a 放在单独的字段中原样转发——结构化克隆无法避免 Host 侧反序列化，但可选地由调用方 SDK 把大正文预先编码为 ArrayBuffer（如 MessagePack/CBOR）并转移，Host 只转移不解析。阈值（例如 > 256 KiB）以上自动启用，作为 v1.1 优化，需实测克隆与编码的成本差。
 4. **Router 移入 Worker（备选）**：把 ChannelManager 握手之后的 port 全部转移给 Host 内的一个 Dedicated Worker 运行 Router，Host 主线程只处理 Host 自己的方法。优点：Host UI 长任务不阻塞 App 间通信；缺点：Host 方法调用多一跳（同进程，约 50 µs），实现复杂度上升。Router 设计为纯逻辑、无 DOM 依赖，以便后续迁移。
@@ -548,8 +548,9 @@ Host 主线程繁忙（长任务、渲染）时延迟会被放大：Router 与 H
 
 | 事件 | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| 可等待事件，1 / 2 / 5 / 10 段（p50 ms） | 0.2 / 0.3 / 0.7 / 1.7 | 0 / 1 / 1 / 3 | 1 / 1 / 2 / 3 |
-| 1 万个 fire-and-forget 事件发给 10 个 App：Host 发出循环 / 全部送达（ms） | 1323 / 1330 | 1126 / 12596 | 306 / 1147 |
+| 可等待事件，1 / 2 / 5 / 10 段（p50 ms） | 0.2 / 0.4 / 0.8 / 1.8 | 0 / 1 / 2 / 3 | 0 / 1 / 2 / 4 |
+| 1 万个 fire-and-forget 事件发给 10 个 App：Host 发出循环 / 全部送达（ms） | 71 / 159 | 151 / 934 | 154 / 490 |
+| （批处理之前） | 1323 / 1330 | 1126 / 12596 | 306 / 1147 |
 
 结论：
 
@@ -557,7 +558,7 @@ Host 主线程繁忙（长任务、渲染）时延迟会被放大：Router 与 H
 - Host 长任务只影响撞上它的调用（每次最多等一个长任务，约 50 ms），p50 不变、均值增加 0.1–0.6 ms；只有 Host 频繁出现长任务时才值得做 §9.3 的“Router 移入 Worker”。
 - 转移在 Chromium 上比克隆快约 3 倍，在 Firefox 上约 2 倍（跨进程仍有一次拷贝），WebKit 中 iframe 与 Host 同进程，转移与大小无关（64 MiB 3 ms）——与 §9.2 一致。
 - PortStream 在 Chromium/WebKit 达 1.5–1.8 GB/s，Firefox 约 0.4 GB/s。
-- **fire-and-forget 事件没有批处理**：每个事件对每个订阅实例一条 `ev` 消息（Link 只批处理控制消息），Host 发出循环约 0.03–0.13 ms/事件；Firefox 中 10 个 App 各收 1 万条要 12.6 s，接收端成为瓶颈。改进项：把小 `ev`/`emit` 纳入 §9.3 第 1 条的微任务批处理（或按目标实例合并 sids 之外再合并多个事件），预期 Firefox 上降一个数量级。
+- **fire-and-forget 事件批处理**：最初每个事件对每个订阅实例一条 `ev` 消息，Firefox 中 10 个 App 各收 1 万条要 12.6 s。现在 Host 投递的 fire-and-forget `ev`（无转移对象时）走 §9.3 第 1 条的微任务批处理，一阵事件到每个文档只需几条消息（每批至多 256 条）；不可克隆的那一条在 flush 时单独丢弃并记日志，其余照常送达。App 侧 fire-and-forget 处理器同步调用、共享一个不会中止的 signal，不再为每条事件建 AbortController 与 Promise。结果：全部送达 Chromium 1330 → 159 ms、Firefox 12.6 s → 0.93 s、WebKit 1147 → 490 ms。App 发出的 fire-and-forget `emit` 仍即时发送，以保留同步的 E_SERIALIZE。
 
 ## 10. 需考虑的问题与风险
 
