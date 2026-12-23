@@ -481,7 +481,7 @@ PortStream 的 MessagePort 经 Host 转发时是**端点移动**而不是中转�
 
 ## 9. 性能与资源分析
 
-以下数值为量级估计，依据是 Chromium 中 postMessage 的实现方式（跨进程经 Mojo IPC，同进程走任务队列）和公开的基准经验；实现阶段用 §9.5 的基准套件实测替换。
+以下数值为量级估计，依据是 Chromium 中 postMessage 的实现方式（跨进程经 Mojo IPC，同进程走任务队列）和公开的基准经验；实现阶段用 §9.5 的基准套件实测替换；实测见 §9.6。
 
 ### 9.1 单条消息开销
 
@@ -517,12 +517,47 @@ Host 主线程繁忙（长任务、渲染）时延迟会被放大：Router 与 H
 
 ### 9.5 基准套件（实现阶段）
 
+已实现为 `packages/e2e/bench/`（`npm run bench`），结果见 §9.6；尚未覆盖：预编码、100 订阅者扇出、PortStream 窗口 1/16 与峰值内存、批处理开/关（事件消息目前没有批处理，见 §9.6）。
+
+
 - 调用往返：Host↔App、App→Host→App，空载与 Host 主线程有 50 ms 长任务时的 p50/p99；
 - 克隆 vs 转移 vs 预编码：1 KiB–100 MiB；
 - 事件：fire-and-forget 扇出 1/10/100 订阅者；可等待事件 1–10 段；
 - 流：1 GiB 文件经 PortStream 的吞吐与峰值内存，窗口 1/4/16；
 - 批处理开/关下 10k 条小事件的总耗时；
 - 三大浏览器（Chromium、Firefox、Safari）分别测量。
+
+### 9.6 实测
+
+环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。
+
+| 路径（ms，p50 / p99） | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| Host → App 空调用往返 | 0.1 / 0.4 | 0 / 2 | 0 / 1 |
+| App → Host | 0.1 / 0.6 | 0 / 2 | 0 / 2 |
+| App → Host → App | 0.2 / 0.7 | 1 / 2 | 1 / 2 |
+| 同上，Host 主线程每 100 ms 一个 50 ms 长任务：均值 / 最大 | 0.23 / 51（Host→App）；0.57 / 52（App→Host→App） | 0.63 / 54；1.18 / 55 | 0.59 / 52；1.19 / 57 |
+
+| App → Host 参数（ms p50：克隆 / 转移） | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 64 KiB | 0.9 / 0.2 | 1 / 1 | 0 / 0 |
+| 1 MiB | 3.4 / 1.4 | 5 / 3 | 1 / 1 |
+| 16 MiB | 48 / 15 | 94 / 54 | 22 / 2 |
+| 64 MiB | 163 / 62 | 324 / 163 | 84 / 3 |
+| PortStream 256 MiB Host → App | 1525 MB/s | 409 MB/s | 1802 MB/s |
+
+| 事件 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 可等待事件，1 / 2 / 5 / 10 段（p50 ms） | 0.2 / 0.3 / 0.7 / 1.7 | 0 / 1 / 1 / 3 | 1 / 1 / 2 / 3 |
+| 1 万个 fire-and-forget 事件发给 10 个 App：Host 发出循环 / 全部送达（ms） | 1323 / 1330 | 1126 / 12596 | 306 / 1147 |
+
+结论：
+
+- §9.1 的量级成立：跨进程空调用往返 0.1–0.3 ms，经 Host 转发约翻倍，可等待事件每段约 0.15–0.3 ms 线性增长。
+- Host 长任务只影响撞上它的调用（每次最多等一个长任务，约 50 ms），p50 不变、均值增加 0.1–0.6 ms；只有 Host 频繁出现长任务时才值得做 §9.3 的“Router 移入 Worker”。
+- 转移在 Chromium 上比克隆快约 3 倍，在 Firefox 上约 2 倍（跨进程仍有一次拷贝），WebKit 中 iframe 与 Host 同进程，转移与大小无关（64 MiB 3 ms）——与 §9.2 一致。
+- PortStream 在 Chromium/WebKit 达 1.5–1.8 GB/s，Firefox 约 0.4 GB/s。
+- **fire-and-forget 事件没有批处理**：每个事件对每个订阅实例一条 `ev` 消息（Link 只批处理控制消息），Host 发出循环约 0.03–0.13 ms/事件；Firefox 中 10 个 App 各收 1 万条要 12.6 s，接收端成为瓶颈。改进项：把小 `ev`/`emit` 纳入 §9.3 第 1 条的微任务批处理（或按目标实例合并 sids 之外再合并多个事件），预期 Firefox 上降一个数量级。
 
 ## 10. 需考虑的问题与风险
 

@@ -35,6 +35,19 @@ async function storageBundle(entry) {
 }
 const storageBundles = { "/storage.js": storageBundle("./src/storage-page.ts"), "/storage-worker.js": storageBundle("./src/storage-worker.ts") };
 
+// The benchmark pages (bench/bench.spec.ts): a real createHost, and the app it installs.
+const benchAlias = {
+  ...storageAlias,
+  "@graft/host": here("../host/src/index.ts"),
+  "@graft/app": here("../app/src/index.ts"),
+};
+async function benchBundle(entry) {
+  const r = await build({ entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, alias: benchAlias });
+  return r.outputFiles[0].contents;
+}
+let benchBundles = null;
+const benchFiles = () => (benchBundles ??= { "/bench.js": benchBundle("./bench/host.ts"), "/bench-app.js": benchBundle("./bench/app.ts") });
+
 const loaderHeaders = {
   "content-security-policy": "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors " + hostOrigin,
   "cross-origin-embedder-policy": "require-corp",
@@ -91,6 +104,8 @@ async function host(_req, res, url) {
   const page = p.match(/^(.*)\/page\.js$/);
   if (page && (page[1] || "/") in pages) return js(pages[page[1] || "/"]);
   if (p === "/storage.html") return html("storage", "/storage.js");
+  if (p === "/bench.html") return html("bench", "/bench.js");
+  if (p === "/bench.js" || p === "/bench-app.js") return js(benchFiles()[p]);
   // The repository's examples and built packages, as examples/README.md serves them; the demo host's runtime
   // origin (http://{app}.localhost:8788) is pointed at this server.
   if (p.startsWith("/examples/") || /^\/packages\/[a-z]+\/dist\//.test(p)) return repoFile(res, p);
