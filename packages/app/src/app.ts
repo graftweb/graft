@@ -25,7 +25,6 @@ import type {
   MethodImpl,
   Unsubscribe,
 } from "./deps.js";
-import { installDiagnostics } from "./diagnostics.js";
 import { Lifecycle, type NavigateHook, type ResumeHook, type SuspendHook, type UpdateHook } from "./lifecycle.js";
 
 export interface AppOptions {
@@ -66,6 +65,7 @@ export class GraftApp {
   #storage: AppStorage | undefined;
   #storageLoad: Promise<AppStorage> | undefined;
   #offs: Unsubscribe[] = [];
+  #closed = false;
 
   constructor(endpoint: AppEndpoint, opts: AppOptions = {}) {
     this.#ep = endpoint;
@@ -231,6 +231,7 @@ export class GraftApp {
 
   /** Disconnect this document (tests, or an app embedding the SDK twice). */
   close(): void {
+    this.#closed = true;
     for (const off of this.#offs) off();
     this.#offs = [];
     this.#ep.close();
@@ -247,41 +248,29 @@ export class GraftApp {
     const cons = o === undefined ? base.console : o === false ? false : o === true ? base.console : (o.console ?? base.console);
     if (!errors && !cons) return;
     const target = this.#opts.window ?? (typeof window === "undefined" ? undefined : window);
-    this.#offs.push(
-      installDiagnostics({
-        errors,
-        console: cons,
-        send: (items) => this.#notify("graft.app.diag", items),
-        ...(target ? { target } : {}),
-      }),
-    );
+    // A chunk of its own, loaded right after connect; errors before that are early.js's.
+    void import("./diagnostics.js").then(({ installDiagnostics }) => {
+      if (this.#closed) return;
+      this.#offs.push(
+        installDiagnostics({
+          errors,
+          console: cons,
+          send: (items) => this.#notify("graft.app.diag", items),
+          ...(target ? { target } : {}),
+        }),
+      );
+    });
   }
 
-  /** SPA route changes: wrap pushState/replaceState and listen to popstate/hashchange. */
+  /** SPA route changes (route.ts, loaded at ready()). */
   #watchRoute(): void {
     const w = this.#opts.window ?? (typeof window === "undefined" ? undefined : window);
     if (!w || !w.history || !w.location) return;
-    const report = () => this.reportRoute(w.location.pathname + w.location.search + w.location.hash);
-    const h = w.history;
-    const push = h.pushState;
-    const replace = h.replaceState;
-    h.pushState = function (this: History, ...args: Parameters<History["pushState"]>) {
-      push.apply(this, args);
-      report();
-    };
-    h.replaceState = function (this: History, ...args: Parameters<History["replaceState"]>) {
-      replace.apply(this, args);
-      report();
-    };
-    w.addEventListener("popstate", report);
-    w.addEventListener("hashchange", report);
-    this.#offs.push(() => {
-      h.pushState = push;
-      h.replaceState = replace;
-      w.removeEventListener("popstate", report);
-      w.removeEventListener("hashchange", report);
+    void import("./route.js").then(({ watchRoute }) => {
+      if (this.#closed) return;
+      this.#route = undefined;
+      this.#offs.push(watchRoute(w, (route) => this.reportRoute(route)));
     });
-    this.#route = undefined;
-    report();
   }
+
 }
