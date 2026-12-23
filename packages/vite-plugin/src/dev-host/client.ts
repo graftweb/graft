@@ -3,7 +3,7 @@
  * through a real router; stub host methods, a message log, and forms to call the
  * app's methods and emit host events. Runs in the browser.
  */
-import * as host from "@graft/host";
+import { VERSION, createStorageService } from "@graft/host";
 import { createRouter, type ChannelEvent } from "@graft/host/rpc";
 
 export interface DevStubs {
@@ -47,7 +47,7 @@ function summary(data: unknown): string {
   return parts.join(" ");
 }
 
-export function startDevHost(options: { manifest: Record<string, unknown>; stubs: DevStubs }): void {
+export async function startDevHost(options: { manifest: Record<string, unknown>; stubs: DevStubs }): Promise<void> {
   const { manifest, stubs } = options;
   const appId = String(manifest.id);
   const version = String(manifest.version ?? "0.0.0");
@@ -90,18 +90,17 @@ export function startDevHost(options: { manifest: Record<string, unknown>; stubs
     });
   }
 
-  // Storage: an in-memory service when this build of @graft/host has one.
-  const createStorageService = (host as Record<string, unknown>).createStorageService as ((o: Record<string, unknown>) => unknown) | undefined;
-  const memoryBackend = (host as Record<string, unknown>).memoryBackend as (() => unknown) | undefined;
-  if (createStorageService && memoryBackend) {
-    try {
-      createStorageService({ backend: memoryBackend(), router, resolveApp: () => ({ storage: manifest.storage }) });
-      write("note", "storage: in memory (lost on reload)");
-    } catch (e) {
-      write("err", "storage unavailable: " + String(e));
-    }
-  } else {
-    write("note", "storage: not available in this build of the dev host");
+  // Storage in memory: the app's domains (and the shared ones it declares) live as long as this page.
+  try {
+    await createStorageService({
+      backend: "memory",
+      router,
+      broadcast: null,
+      resolveApp: () => (manifest.storage ? { storage: manifest.storage as never } : {}),
+    });
+    write("note", "storage: in memory (lost when this page reloads)");
+  } catch (e) {
+    write("err", "storage unavailable: " + String(e));
   }
 
   router.onChannel(INSTANCE, (e: ChannelEvent) => {
@@ -117,7 +116,7 @@ export function startDevHost(options: { manifest: Record<string, unknown>; stubs
     version,
     params: {},
     route: entry,
-    host: { name: "Graft dev host", sdkVersion: host.VERSION },
+    host: { name: "Graft dev host", sdkVersion: VERSION },
     diagnostics: manifest.diagnostics ?? { errors: true, console: false },
     ...stubs.context,
   });

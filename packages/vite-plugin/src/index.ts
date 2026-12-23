@@ -98,7 +98,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         return [
           `import { startDevHost } from ${JSON.stringify(client)};`,
           stubs ? `import * as stubs from ${JSON.stringify(stubs)};` : "const stubs = {};",
-          `startDevHost({ manifest: ${JSON.stringify(resolved.manifest)}, stubs: stubs.default ?? stubs });`,
+          `await startDevHost({ manifest: ${JSON.stringify(resolved.manifest)}, stubs: stubs.default ?? stubs });`,
           "",
         ].join("\n");
       }
