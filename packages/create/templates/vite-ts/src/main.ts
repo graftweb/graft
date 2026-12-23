@@ -1,4 +1,4 @@
-import { connect } from "@graft/app";
+import { connect } from "@graftweb/app";
 
 // "standalone": opened outside a host (vite without /__graft/dev), run with a local stand-in.
 const app = await connect({ fallback: "standalone" });

@@ -2,7 +2,7 @@
  * Building and checking packages: the same import a host runs on install
  * (docs/design/01 §2.1–2.3), then the normalized files written as a ZIP.
  */
-import { MANIFEST_FILE, type ManifestIssue, type PackageIndex } from "@graft/protocol";
+import { MANIFEST_FILE, type ManifestIssue, type PackageIndex } from "@graftweb/protocol";
 import { importPackage, type ImportOptions, type PackageSource } from "./import.js";
 import { writeZip } from "./zip.js";
 

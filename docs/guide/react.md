@@ -1,9 +1,9 @@
 # React and `<graft-app>`
 
-## Host: @graft/react/host
+## Host: @graftweb/react/host
 
 ```tsx
-import { GraftHostProvider, GraftApp, useHostMethod, useInstance } from "@graft/react/host";
+import { GraftHostProvider, GraftApp, useHostMethod, useInstance } from "@graftweb/react/host";
 
 export function Erp() {
   return (
@@ -32,10 +32,10 @@ function HostMethods() {
 
 `<GraftHostProvider>` creates the host once (or takes `host={…}`) and disposes it on unmount. `<GraftApp>` keeps one instance through React StrictMode's double mount and through quick remounts. Other hooks: `useGraftHost()`, `useInstance(appIdOrInstanceId)` → `{ instance, state }`, `useInstanceState(instance)`, `useHostEvent(name, fn, opts)`.
 
-## App: @graft/react/app
+## App: @graftweb/react/app
 
 ```tsx
-import { GraftProvider, useGraftMethod, useGraftEvent, useRemote, useStorageFile, useGraftRouteSync } from "@graft/react/app";
+import { GraftProvider, useGraftMethod, useGraftEvent, useRemote, useStorageFile, useGraftRouteSync } from "@graftweb/react/app";
 import { Erp } from "./contract";
 
 createRoot(root).render(
@@ -57,15 +57,15 @@ function App() {
 
 `<GraftProvider>` connects, renders its children, then calls `app.ready()` — after the children's effects, so methods and subscriptions they register are in place. `useGraft()` gives the app, `useGraftContext()` its context (re-rendering on change). `useGraftRouteSync(location, navigate)` works with any router: it reports the location and calls `navigate` when the host asks.
 
-`react` is a peer dependency; so are `@graft/host` (for `/host`) and `@graft/app` (for `/app`).
+`react` is a peer dependency; so are `@graftweb/host` (for `/host`) and `@graftweb/app` (for `/app`).
 
 ## Without a framework: <graft-app>
 
 ```html
 <graft-app app-id="com.acme.report" route="/orders" params='{"orderId":"42"}' keep-alive style="height:600px"></graft-app>
 <script type="module">
-  import { createHost } from "@graft/host";
-  import { defineGraftElement } from "@graft/host/element";
+  import { createHost } from "@graftweb/host";
+  import { defineGraftElement } from "@graftweb/host/element";
   defineGraftElement(await createHost({ runtime: { origin: "https://{app}.graftrun.example" } }));
   document.querySelector("graft-app").addEventListener("graft-state", (e) => console.log(e.detail.state));
 </script>

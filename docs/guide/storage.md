@@ -68,4 +68,4 @@ await host.storage.domains();                            // every domain, with i
 const acl = await host.storage.domain("shared:acme.crm/contacts").getAcl();
 ```
 
-Errors are `E_STORAGE_*` with the POSIX name in `detail.errno` (`E_STORAGE_NOT_FOUND` / `ENOENT`, …). Code written against `node:fs/promises` can use `@graft/app-fs`.
+Errors are `E_STORAGE_*` with the POSIX name in `detail.errno` (`E_STORAGE_NOT_FOUND` / `ENOENT`, …). Code written against `node:fs/promises` can use `@graftweb/app-fs`.

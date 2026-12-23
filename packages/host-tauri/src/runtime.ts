@@ -1,6 +1,6 @@
-import { GraftError } from "@graft/protocol";
-import { allowFor, originKey, safeRoute, sandboxFor } from "@graft/host";
-import type { FrameOptions, FrameSpec, RuntimeProvider } from "@graft/host";
+import { GraftError } from "@graftweb/protocol";
+import { allowFor, originKey, safeRoute, sandboxFor } from "@graftweb/host";
+import type { FrameOptions, FrameSpec, RuntimeProvider } from "@graftweb/host";
 import { asError, cmd, tauriInvoke, type Invoke } from "./invoke.js";
 
 export interface TauriRuntimeOptions {

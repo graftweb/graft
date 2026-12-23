@@ -2,12 +2,12 @@
  * A debugging panel for Graft hosts: instances and their timings, channels and calls in flight, subscriptions and
  * interest, the message log, storage domains and leases, the apps' errors, and the capability description.
  * It reads the host (host.diagnostics(), inspect(), trace(), storage, describe()) and changes nothing but what its
- * buttons do. Load it on demand: it is not part of @graft/host.
+ * buttons do. Load it on demand: it is not part of @graftweb/host.
  *
- *   const { mountDevtools } = await import("@graft/devtools");
+ *   const { mountDevtools } = await import("@graftweb/devtools");
  *   mountDevtools(host);            // Ctrl+Shift+G opens and closes it
  */
-import type { AppInstance, GraftHost, TraceEntry } from "@graft/host";
+import type { AppInstance, GraftHost, TraceEntry } from "@graftweb/host";
 
 export interface DevtoolsOptions {
   /** Render inside this element instead of a floating panel. */

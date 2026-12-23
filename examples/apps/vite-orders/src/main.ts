@@ -1,4 +1,4 @@
-import { connect } from "@graft/app";
+import { connect } from "@graftweb/app";
 import { Demo, Orders, type Order } from "./contract.js";
 
 const app = await connect({ fallback: "standalone" });

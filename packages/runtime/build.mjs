@@ -7,7 +7,7 @@ import { COMMON, RULES, loaderHeaders } from "./deploy/headers.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const out = here("./dist/site/");
-const alias = { "@graft/protocol": here("../protocol/src/index.ts") };
+const alias = { "@graftweb/protocol": here("../protocol/src/index.ts") };
 
 async function bundle(entry) {
   const r = await build({

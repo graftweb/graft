@@ -17,8 +17,8 @@ export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings }
 export type { HostPolicy, SharedStoragePolicy } from "./policy.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";
-export { defineContract, event, isGraftError, method, transfer } from "@graft/protocol";
-export type { Contract, GraftErrorCode, ImplOf, RemoteOf, Transfer } from "@graft/protocol";
+export { defineContract, event, isGraftError, method, transfer } from "@graftweb/protocol";
+export type { Contract, GraftErrorCode, ImplOf, RemoteOf, Transfer } from "@graftweb/protocol";
 export type {
   AppId,
   CallOptions,

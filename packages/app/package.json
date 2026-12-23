@@ -1,5 +1,5 @@
 {
-  "name": "@graft/app",
+  "name": "@graftweb/app",
   "version": "0.0.0",
   "description": "Graft app SDK: connect to the host, expose and call methods, events, storage",
   "keywords": [
@@ -41,7 +41,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@graft/protocol": "0.0.0"
+    "@graftweb/protocol": "0.0.0"
   },
   "publishConfig": {
     "access": "public"

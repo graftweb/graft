@@ -1,5 +1,5 @@
-import { BOOT_METHODS, GraftError } from "@graft/protocol";
-import type { BootErrorReport, BootPlan, BootReady, Source } from "@graft/protocol";
+import { BOOT_METHODS, GraftError } from "@graftweb/protocol";
+import type { BootErrorReport, BootPlan, BootReady, Source } from "@graftweb/protocol";
 import type { Registry } from "../registry/registry.js";
 import { buildCsp } from "./csp.js";
 import type { RuntimeProvider } from "./provider.js";

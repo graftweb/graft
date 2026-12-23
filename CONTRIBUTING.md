@@ -4,18 +4,18 @@
 
 | Path | What |
 |---|---|
-| `packages/protocol` | `@graft/protocol`: wire messages, manifest types and JSON Schema, error codes, names, contract helpers. No runtime dependencies. |
-| `packages/app` | `@graft/app`: the app SDK. |
-| `packages/app-fs` | `@graft/app-fs`: a `node:fs/promises`-style subset over app storage. |
-| `packages/sqlite` | `@graft/sqlite`: SQLite (the official sqlite-wasm build) on app storage. |
-| `packages/host` | `@graft/host`: the host SDK (registry, runtime providers, channels and router, storage service and worker). |
-| `packages/pack` | `@graft/pack`: building and checking packages (the host's own import), the `graft` command. |
-| `packages/vite-plugin` | `@graft/vite-plugin`: graft.json, the simulated host at `/__graft/dev`, a `.graft` after build. |
-| `packages/create-graft-app` | `create-graft-app`: app templates (vanilla, vite-ts). |
-| `packages/runtime` | `@graft/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
-| `packages/react` | `@graft/react`: React bindings, `@graft/react/host` and `@graft/react/app`. |
-| `packages/vue` | `@graft/vue`: Vue bindings, `@graft/vue/host` and `@graft/vue/app`. |
-| `packages/svelte` | `@graft/svelte`: Svelte bindings (an action, stores), `@graft/svelte/host` and `@graft/svelte/app`. |
+| `packages/protocol` | `@graftweb/protocol`: wire messages, manifest types and JSON Schema, error codes, names, contract helpers. No runtime dependencies. |
+| `packages/app` | `@graftweb/app`: the app SDK. |
+| `packages/app-fs` | `@graftweb/app-fs`: a `node:fs/promises`-style subset over app storage. |
+| `packages/sqlite` | `@graftweb/sqlite`: SQLite (the official sqlite-wasm build) on app storage. |
+| `packages/host` | `@graftweb/host`: the host SDK (registry, runtime providers, channels and router, storage service and worker). |
+| `packages/pack` | `@graftweb/pack`: building and checking packages (the host's own import), the `graft` command. |
+| `packages/vite-plugin` | `@graftweb/vite-plugin`: graft.json, the simulated host at `/__graft/dev`, a `.graft` after build. |
+| `packages/create` | `@graftweb/create`: app templates (vanilla, vite-ts). |
+| `packages/runtime` | `@graftweb/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
+| `packages/react` | `@graftweb/react`: React bindings, `@graftweb/react/host` and `@graftweb/react/app`. |
+| `packages/vue` | `@graftweb/vue`: Vue bindings, `@graftweb/vue/host` and `@graftweb/vue/app`. |
+| `packages/svelte` | `@graftweb/svelte`: Svelte bindings (an action, stores), `@graftweb/svelte/host` and `@graftweb/svelte/app`. |
 | `docs/design` | The design. Implementation follows it; a change of behavior changes the design in the same pull request. |
 
 ## Commands

@@ -14,7 +14,7 @@ import {
   type Subscription,
   type WatchFilter,
   type WriteOptions,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 import { StorageClient, type CallOpts, type SessionInit } from "./client.js";
 import { Directory, File, type StorageContext } from "./objects.js";
 

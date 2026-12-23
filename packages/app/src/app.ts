@@ -9,8 +9,8 @@ import type {
   SubscribeOptions,
   Subscription,
   Target,
-} from "@graft/protocol";
-import { GraftError } from "@graft/protocol";
+} from "@graftweb/protocol";
+import { GraftError } from "@graftweb/protocol";
 import { readContext, type AppContext } from "./context.js";
 import type { AppStorage } from "./storage/index.js";
 import type {
@@ -175,7 +175,7 @@ export class GraftApp {
     if (!this.#storageLoad) {
       const loader = this.#opts.loadStorage;
       if (!loader) {
-        return Promise.reject(new GraftError("E_STORAGE_UNSUPPORTED", "this build of @graft/app has no storage client"));
+        return Promise.reject(new GraftError("E_STORAGE_UNSUPPORTED", "this build of @graftweb/app has no storage client"));
       }
       this.#storageLoad = loader().then((create) => (this.#storage = create(this.#ep)));
       this.#storageLoad.catch(() => (this.#storageLoad = undefined));

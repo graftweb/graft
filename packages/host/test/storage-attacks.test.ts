@@ -1,9 +1,9 @@
 // A malicious app against the storage: raw data-plane requests, lease escapes, quota tricks
 // and resource exhaustion (docs/design/03 §3.3, §3.12).
 import { afterEach, describe, expect, test } from "vitest";
-import { createAppStorage } from "@graft/app/storage";
-import type { File } from "@graft/app/storage";
-import type { FsRequest } from "@graft/protocol";
+import { createAppStorage } from "@graftweb/app/storage";
+import type { File } from "@graftweb/app/storage";
+import type { FsRequest } from "@graftweb/protocol";
 import { memoryBackend } from "../src/storage/backends.js";
 import { StorageService } from "../src/storage/service.js";
 import { harness, type Harness } from "./rpc-harness.js";

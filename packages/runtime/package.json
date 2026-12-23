@@ -1,5 +1,5 @@
 {
-  "name": "@graft/runtime",
+  "name": "@graftweb/runtime",
   "version": "0.0.0",
   "description": "Graft runtime origin: loader page and service worker that serve app packages",
   "keywords": [
@@ -33,14 +33,18 @@
   },
   "files": [
     "dist",
-    "deploy"
+    "deploy/nginx.conf.example",
+    "deploy/headers.mjs",
+    "deploy/cloudflare/worker.js",
+    "deploy/cloudflare/wrangler.jsonc",
+    "deploy/cloudflare/smoke.mjs"
   ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node build.mjs"
   },
   "dependencies": {
-    "@graft/protocol": "0.0.0"
+    "@graftweb/protocol": "0.0.0"
   },
   "devDependencies": {
     "esbuild": "^0.24.0"

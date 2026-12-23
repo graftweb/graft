@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Router } from "../src/rpc/router.js";
 import type { StorageRouter } from "../src/storage/service.js";
-import type { StorageEndpoint } from "@graft/app/storage";
+import type { StorageEndpoint } from "@graftweb/app/storage";
 import type { Endpoint } from "../../app/src/rpc/endpoint.js";
 
 // The storage service and the app storage are written against small interfaces; the real

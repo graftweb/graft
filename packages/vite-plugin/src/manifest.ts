@@ -1,7 +1,7 @@
 /** Finding, generating and checking the app's graft.json. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateManifest, type ManifestIssue } from "@graft/protocol";
+import { validateManifest, type ManifestIssue } from "@graftweb/protocol";
 
 export interface ResolvedAppManifest {
   manifest: Record<string, unknown>;

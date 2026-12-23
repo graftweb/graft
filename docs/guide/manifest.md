@@ -1,6 +1,6 @@
 # graft.json
 
-The manifest says how the host and the runtime origin treat an app; it says nothing about the app's logic. Only `graft`, `id` and `version` are required. The JSON Schema is `https://graft.dev/schema/graft.v1.json` (exported as `manifestSchema` by `@graft/protocol`); put it in `$schema` and editors complete and check the fields.
+The manifest says how the host and the runtime origin treat an app; it says nothing about the app's logic. Only `graft`, `id` and `version` are required. The JSON Schema is `https://graft.dev/schema/graft.v1.json` (exported as `manifestSchema` by `@graftweb/protocol`); put it in `$schema` and editors complete and check the fields.
 
 A manifest **asks**; the host **decides**. Permissions, CSP additions, shared storage and exports are granted (or not) at install, and only the grant counts afterwards.
 
@@ -74,4 +74,4 @@ The app is served at the root of its origin, so absolute paths (`/assets/app.js`
 
 ## Checking
 
-`host.apps.validate(source)`, `checkPackage(files)` from `@graft/pack` and `graft check <dir>` run the same checks as install. Each issue has a `severity`, a `path` (such as `routes.fallback`), a `code`, a `message` and usually a `hint`. Unknown fields are kept and reported as warnings.
+`host.apps.validate(source)`, `checkPackage(files)` from `@graftweb/pack` and `graft check <dir>` run the same checks as install. Each issue has a `severity`, a `path` (such as `routes.fallback`), a `code`, a `message` and usually a `hint`. Unknown fields are kept and reported as warnings.

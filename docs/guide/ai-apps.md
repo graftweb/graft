@@ -6,7 +6,7 @@ Graft is built for hosts whose assistant writes apps: a user of an ERP asks for 
 
 ```ts
 const prompt = [
-  llmsTxt,                                                               // @graft/app ships llms.txt: the SDK in one page
+  llmsTxt,                                                               // @graftweb/app ships llms.txt: the SDK in one page
   host.describeForAI({ forApp: "com.acme.overdue-board" }),             // what that app could call and subscribe to
 ].join("\n\n");
 ```

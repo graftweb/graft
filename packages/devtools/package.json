@@ -1,5 +1,5 @@
 {
-  "name": "@graft/devtools",
+  "name": "@graftweb/devtools",
   "version": "0.0.0",
   "description": "A debugging panel for Graft hosts: instances, calls, subscriptions, messages, storage, errors",
   "keywords": [
@@ -33,7 +33,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "peerDependencies": {
-    "@graft/host": "0.0.0"
+    "@graftweb/host": "0.0.0"
   },
   "publishConfig": {
     "access": "public"

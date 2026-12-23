@@ -1,6 +1,6 @@
 # Getting started: app
 
-An app is a static web app with a `graft.json`. It runs in an iframe on the runtime origin and talks to its host with `@graft/app`.
+An app is a static web app with a `graft.json`. It runs in an iframe on the runtime origin and talks to its host with `@graftweb/app`.
 
 ## Without a build step
 
@@ -28,12 +28,12 @@ Two files:
 </script>
 ```
 
-Pack it with `npx -p @graft/pack graft pack . -o todo.graft`, check it with `npx -p @graft/pack graft check .`, or give the host the files directly (`host.apps.install({ files })`). `npm create graft-app my-app -- --template vanilla` creates this layout.
+Pack it with `npx -p @graftweb/pack graft pack . -o todo.graft`, check it with `npx -p @graftweb/pack graft check .`, or give the host the files directly (`host.apps.install({ files })`). `npm create @graftweb my-app -- --template vanilla` creates this layout.
 
 ## With Vite
 
 ```sh
-npm create graft-app my-app        # Vite + TypeScript + @graft/vite-plugin
+npm create @graftweb my-app        # Vite + TypeScript + @graftweb/vite-plugin
 cd my-app && npm install
 npm run dev                         # the app in a simulated host at /__graft/dev
 npm run build                       # dist/ and <id>-<version>.graft
@@ -44,13 +44,13 @@ Or add it to a project:
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import graft from "@graft/vite-plugin";
+import graft from "@graftweb/vite-plugin";
 export default defineConfig({ plugins: [graft()], build: { target: "es2022" } });
 ```
 
 ```ts
 // src/main.ts
-import { connect } from "@graft/app";
+import { connect } from "@graftweb/app";
 const app = await connect({ fallback: "standalone" });
 ```
 

@@ -1,5 +1,5 @@
-import { MANIFEST_FILE, validateManifest } from "@graft/protocol";
-import type { FileEntry, Hash, ManifestIssue, PackageIndex, PackageProvenance, ResolvedManifest } from "@graft/protocol";
+import { MANIFEST_FILE, validateManifest } from "@graftweb/protocol";
+import type { FileEntry, Hash, ManifestIssue, PackageIndex, PackageProvenance, ResolvedManifest } from "@graftweb/protocol";
 import { canonicalJSON, sha256Hex } from "./hash.js";
 import { contentTypeOf } from "./mime.js";
 import { normalizePackagePath } from "./path.js";

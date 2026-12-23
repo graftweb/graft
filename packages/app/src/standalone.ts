@@ -1,4 +1,4 @@
-import { GraftError, type Contract, type EmitResult, type EventContext, type EventHandler, type Subscription, type Target } from "@graft/protocol";
+import { GraftError, type Contract, type EmitResult, type EventContext, type EventHandler, type Subscription, type Target } from "@graftweb/protocol";
 import type { AppEndpoint, CallScope, MethodImpl, Unsubscribe } from "./deps.js";
 import { makeRemote } from "./remote.js";
 

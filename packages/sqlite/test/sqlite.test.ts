@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "vitest";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
-import { StorageSession, type File } from "@graft/app/storage";
-import { memoryBackend } from "@graft/host";
-import { StorageService } from "@graft/host/internal";
+import { StorageSession, type File } from "@graftweb/app/storage";
+import { memoryBackend } from "@graftweb/host";
+import { StorageService } from "@graftweb/host/internal";
 import { openDatabase } from "../src/index.js";
 
 let service: StorageService | undefined;

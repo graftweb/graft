@@ -1,5 +1,5 @@
 // Adapters from the registry and runtime of docs/design/01 to the interfaces the SDK facade programs against (host/src/deps.ts).
-import { GraftError } from "@graft/protocol";
+import { GraftError } from "@graftweb/protocol";
 import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime } from "../deps.js";
 import type { InstalledApp, Registry } from "../registry/registry.js";
 import { buildCsp } from "./csp.js";

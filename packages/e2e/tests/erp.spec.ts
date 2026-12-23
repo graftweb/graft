@@ -1,4 +1,4 @@
-// examples/erp as an end-to-end scenario: an app generated in the page, packed and checked with @graft/pack,
+// examples/erp as an end-to-end scenario: an app generated in the page, packed and checked with @graftweb/pack,
 // previewed as a draft with read access to a shared domain, vetoing a delete, then published.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";

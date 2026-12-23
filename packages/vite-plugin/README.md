@@ -1,9 +1,9 @@
-# @graft/vite-plugin
+# @graftweb/vite-plugin
 
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import graft from "@graft/vite-plugin";
+import graft from "@graftweb/vite-plugin";
 
 export default defineConfig({ plugins: [graft()] });
 ```

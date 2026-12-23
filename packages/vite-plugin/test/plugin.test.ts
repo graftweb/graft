@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { build, createServer, type ViteDevServer } from "vite";
-import { checkPackage } from "@graft/pack";
+import { checkPackage } from "@graftweb/pack";
 import graft, { appIdFromPackageName } from "../src/index.js";
 
 let dir: string | undefined;

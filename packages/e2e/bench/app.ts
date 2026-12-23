@@ -1,5 +1,5 @@
 // The app of the benchmarks: methods the bench host page drives (bench/bench.spec.ts).
-import { connect, transfer } from "@graft/app";
+import { connect, transfer } from "@graftweb/app";
 
 const app = await connect();
 const now = () => performance.now();
@@ -80,7 +80,7 @@ app.expose("bench.peekTicks", () => ({ ticks, ms: Math.round((lastTick - firstTi
 app.expose(
   "bench.storageSmall",
   async (n: number, size: number) => {
-    const root = (await app.storage.app()) as import("@graft/app").Directory;
+    const root = (await app.storage.app()) as import("@graftweb/app").Directory;
     const dir = root.dir("small-" + n + "-" + Date.now());
     await dir.create();
     const data = new Uint8Array(size).fill(7);
@@ -118,7 +118,7 @@ app.expose(
 app.expose(
   "bench.storageLarge",
   async (mib: number) => {
-    const root = (await app.storage.app()) as import("@graft/app").Directory;
+    const root = (await app.storage.app()) as import("@graftweb/app").Directory;
     const f = root.file("large.bin");
     let t = now();
     const ws = await f.writeStream({ sizeHint: mib << 20 });

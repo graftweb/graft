@@ -1,5 +1,5 @@
-import { isTransferred, type Source, type SubscribeOptions, type Subscription } from "@graft/protocol";
-import type { StorageEndpoint } from "@graft/app/storage";
+import { isTransferred, type Source, type SubscribeOptions, type Subscription } from "@graftweb/protocol";
+import type { StorageEndpoint } from "@graftweb/app/storage";
 import type { StorageRouter } from "../src/storage/service.js";
 
 type Sub = { source: Source; name: string; handler: (p: unknown, ev: unknown) => unknown; filter: unknown };

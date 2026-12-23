@@ -1,7 +1,7 @@
 {
-  "name": "create-graft-app",
+  "name": "@graftweb/create",
   "version": "0.0.0",
-  "description": "Start a Graft app: npm create graft-app my-app",
+  "description": "Start a Graft app: npm create @graftweb my-app",
   "keywords": [
     "graft",
     "create",
@@ -12,9 +12,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
-    "directory": "packages/create-graft-app"
+    "directory": "packages/create"
   },
-  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/create-graft-app#readme",
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/create#readme",
   "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
@@ -26,7 +26,7 @@
     }
   },
   "bin": {
-    "create-graft-app": "dist/cli.js"
+    "graftweb-create": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -37,5 +37,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,4 +1,4 @@
-import type { Access, ChangeRecord, DomainId, LeaseGrant } from "@graft/protocol";
+import type { Access, ChangeRecord, DomainId, LeaseGrant } from "@graftweb/protocol";
 import type { BackendInfo, DomainAcl, DomainInfo } from "./backend.js";
 import type { FsEngine, PortLike, SessionSpec } from "./engine.js";
 

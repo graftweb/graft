@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { get, writable } from "svelte/store";
 import { describe, expect, test } from "vitest";
-import type { GraftHost } from "@graft/host";
-import type { GraftApp as GraftAppType } from "@graft/app";
+import type { GraftHost } from "@graftweb/host";
+import type { GraftApp as GraftAppType } from "@graftweb/app";
 import { GraftApp } from "../../app/src/app.js";
 import { createStandaloneEndpoint } from "../../app/src/standalone.js";
 import { FakeHost, type FakeInstance } from "../../host/test/fake-host.js";

@@ -22,7 +22,7 @@ dirs="$(node -e 'import("./scripts/release/packages.mjs").then(m => console.log(
 for d in $dirs; do
   (cd "packages/$d" && npm pack --pack-destination "$out" >/dev/null)
 done
-# npm names scoped tarballs graft-<name>-<version>.tgz and create-graft-app create-graft-app-<version>.tgz.
+# npm names scoped tarballs graftweb-<name>-<version>.tgz.
 
 # The runtime origin's static site, for deployment (docs/guide/runtime-origin.md).
 tar -czf "$out/graft-runtime-site-$version.tgz" -C packages/runtime/dist site

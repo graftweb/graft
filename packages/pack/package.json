@@ -1,5 +1,5 @@
 {
-  "name": "@graft/pack",
+  "name": "@graftweb/pack",
   "version": "0.0.0",
   "description": "Build and check Graft app packages (.graft): in the browser, in Node, and from the command line",
   "keywords": [
@@ -44,7 +44,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@graft/protocol": "0.0.0"
+    "@graftweb/protocol": "0.0.0"
   },
   "publishConfig": {
     "access": "public"

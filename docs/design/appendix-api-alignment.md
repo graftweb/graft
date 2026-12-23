@@ -13,7 +13,7 @@
 | 带选项调用（动态）| `app.with(opts).call(target, method, ...args)` |
 | 带选项调用（契约）| `app.remote(target, C).m.with(opts)(...args)`（返回同签名函数；不用 `.call` 以免与 Function.prototype.call 冲突）|
 | CallOptions | `signal, timeoutMs, transfer, waitForProviderMs, retry` |
-| 零拷贝标记 | `transfer(value, list?)`（`@graft/protocol` 导出）+ 契约 `Transfer<T>` 自动收集 |
+| 零拷贝标记 | `transfer(value, list?)`（`@graftweb/protocol` 导出）+ 契约 `Transfer<T>` 自动收集 |
 | 处理函数 | `(…args, ctx)`，`ctx = { caller: Source, signal, deadline }` |
 | expose 选项 | `allow, check, concurrency, instances: "primary" \| "any", transferResult` |
 | 宿主按需启动 | 清单 `activation / wakeOn` + `policy.onDemand?(appId)`；不启动时 `E_TARGET_UNAVAILABLE`（休眠则 `E_HIBERNATED`）|

@@ -1,4 +1,4 @@
-import { StorageSession, type Directory } from "@graft/app/storage";
+import { StorageSession, type Directory } from "@graftweb/app/storage";
 import {
   DEFAULT_LIMITS,
   HOST_SOURCE,
@@ -18,7 +18,7 @@ import {
   type Source,
   type Subscription,
   type WatchFilter,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 import type { BackendInfo, DomainAcl, DomainInfo, StorageBackend } from "./backend.js";
 import { detectBackend, type BackendSpec } from "./backends.js";
 import { casOnDirectory, contentStore, type ContentStore } from "./cas.js";
@@ -90,7 +90,7 @@ export interface StorageServiceOptions {
   backend?: StorageBackend | BackendSpec;
   /**
    * Run the engine in this storage worker (docs/design/03 §3.2): OPFS random access needs it.
-   * The worker runs "@graft/host/storage-worker"; `backend` must then be a BackendSpec.
+   * The worker runs "@graftweb/host/storage-worker"; `backend` must then be a BackendSpec.
    */
   worker?: Worker;
   router?: StorageRouter;

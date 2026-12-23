@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { createAppStorage } from "@graft/app/storage";
+import { createAppStorage } from "@graftweb/app/storage";
 import { memoryBackend } from "../src/storage/backends.js";
 import { StorageService } from "../src/storage/service.js";
 import { harness, sleep, type Harness } from "./rpc-harness.js";

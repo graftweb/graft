@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { BOOT_METHODS } from "@graft/protocol";
-import type { Source } from "@graft/protocol";
+import { BOOT_METHODS } from "@graftweb/protocol";
+import type { Source } from "@graftweb/protocol";
 import { createRegistry, memoryContentStore, requestedGrant } from "../src/registry/index.js";
 import { RUNTIME_VERSION, buildCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
 
@@ -60,7 +60,7 @@ describe("loader service", () => {
 
   test("plan, blobs, ready", async () => {
     const { svc, registry, runtime, hints, ready } = await setup();
-    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graft/protocol").BootPlan;
+    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graftweb/protocol").BootPlan;
     expect(plan).toMatchObject({ appId: "com.acme.app", version: "1.0.0", entry: "/index.html", env: { hostOrigins: ["https://erp.example"] } });
     expect(plan.policy.csp).toContain("https://api.acme.com");
     expect(plan.policy.corp).toBe(false);

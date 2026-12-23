@@ -9,11 +9,11 @@
     "check": "graft check dist"
   },
   "dependencies": {
-    "@graft/app": "^{{graftVersion}}"
+    "@graftweb/app": "^{{graftVersion}}"
   },
   "devDependencies": {
-    "@graft/pack": "^{{graftVersion}}",
-    "@graft/vite-plugin": "^{{graftVersion}}",
+    "@graftweb/pack": "^{{graftVersion}}",
+    "@graftweb/vite-plugin": "^{{graftVersion}}",
     "typescript": "^5.6.0",
     "vite": "^6.0.0"
   }

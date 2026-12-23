@@ -1,5 +1,5 @@
 /**
- * Vue bindings for the app side (docs/design/04 §SDK.6.3), the counterpart of @graft/react/app.
+ * Vue bindings for the app side (docs/design/04 §SDK.6.3), the counterpart of @graftweb/react/app.
  */
 import {
   defineComponent,
@@ -17,8 +17,8 @@ import {
   type SlotsType,
   type VNode,
 } from "vue";
-import { connect, type AppContext, type ConnectOptions, type EventContext, type ExposeOptions, type GraftApp, type Target } from "@graft/app";
-import type { Contract, RemoteOf, SubscribeOptions } from "@graft/protocol";
+import { connect, type AppContext, type ConnectOptions, type EventContext, type ExposeOptions, type GraftApp, type Target } from "@graftweb/app";
+import type { Contract, RemoteOf, SubscribeOptions } from "@graftweb/protocol";
 
 export const GRAFT_APP: InjectionKey<GraftApp> = Symbol("graft.app");
 

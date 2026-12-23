@@ -4,8 +4,8 @@
  */
 import { getContext, setContext } from "svelte";
 import { readable, type Readable } from "svelte/store";
-import type { AppContext, EventContext, ExposeOptions, GraftApp, Target } from "@graft/app";
-import type { Contract, RemoteOf, SubscribeOptions } from "@graft/protocol";
+import type { AppContext, EventContext, ExposeOptions, GraftApp, Target } from "@graftweb/app";
+import type { Contract, RemoteOf, SubscribeOptions } from "@graftweb/protocol";
 import { untilDestroyed } from "./lifetime.js";
 
 export const GRAFT_APP = Symbol("graft.app");

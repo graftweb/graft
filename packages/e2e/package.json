@@ -1,5 +1,5 @@
 {
-  "name": "@graft/e2e",
+  "name": "@graftweb/e2e",
   "version": "0.0.0",
   "private": true,
   "type": "module",

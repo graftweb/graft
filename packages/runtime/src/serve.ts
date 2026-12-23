@@ -1,4 +1,4 @@
-import type { BootPolicy } from "@graft/protocol";
+import type { BootPolicy } from "@graftweb/protocol";
 import type { RuntimeFile, RuntimeIndex } from "./shared.js";
 
 export type ByteRange = { start: number; end: number };

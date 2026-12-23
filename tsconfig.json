@@ -4,37 +4,37 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@graft/protocol": [
+      "@graftweb/protocol": [
         "packages/protocol/src/index.ts"
       ],
-      "@graft/protocol/*": [
+      "@graftweb/protocol/*": [
         "packages/protocol/src/*"
       ],
-      "@graft/app": [
+      "@graftweb/app": [
         "packages/app/src/index.ts"
       ],
-      "@graft/app/*": [
+      "@graftweb/app/*": [
         "packages/app/src/*"
       ],
-      "@graft/app-fs": [
+      "@graftweb/app-fs": [
         "packages/app-fs/src/index.ts"
       ],
-      "@graft/sqlite": [
+      "@graftweb/sqlite": [
         "packages/sqlite/src/index.ts"
       ],
-      "@graft/host": [
+      "@graftweb/host": [
         "packages/host/src/index.ts"
       ],
-      "@graft/host/*": [
+      "@graftweb/host/*": [
         "packages/host/src/*"
       ],
-      "@graft/pack": [
+      "@graftweb/pack": [
         "packages/pack/src/index.ts"
       ],
-      "@graft/pack/*": [
+      "@graftweb/pack/*": [
         "packages/pack/src/*"
       ],
-      "@graft/react/*": [
+      "@graftweb/react/*": [
         "packages/react/src/*"
       ]
     },

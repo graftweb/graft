@@ -34,7 +34,7 @@ A method that throws reaches the caller as a `GraftError` with code `E_REMOTE` a
 Define methods and events once; the side that implements them and the side that calls them share the types.
 
 ```ts
-import { defineContract, method, event, transfer, type Transfer } from "@graft/app";
+import { defineContract, method, event, transfer, type Transfer } from "@graftweb/app";
 
 export const Erp = defineContract("erp", {
   methods: {

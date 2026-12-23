@@ -1,8 +1,8 @@
 // An ERP-style host (examples/README.md): orders it owns, a shared storage domain of invoices for apps,
 // a cancelable event before deleting an order, and an assistant that generates an app, packs and checks it
-// in the browser (@graft/pack), previews it as a draft and publishes it.
-import { createHost } from "@graft/host";
-import { packFiles, formatIssues } from "@graft/pack";
+// in the browser (@graftweb/pack), previews it as a draft and publishes it.
+import { createHost } from "@graftweb/host";
+import { packFiles, formatIssues } from "@graftweb/pack";
 
 const $ = (id) => document.getElementById(id);
 const log = (...parts) => {
@@ -186,6 +186,6 @@ $("publish").onclick = async () => {
 
 // The debugging panel, loaded on demand (Ctrl+Shift+G once loaded).
 let devtools;
-$("devtools").onclick = async () => (devtools ??= (await import("@graft/devtools")).mountDevtools(host)).toggle();
+$("devtools").onclick = async () => (devtools ??= (await import("@graftweb/devtools")).mountDevtools(host)).toggle();
 
 $("status").textContent = "ready";

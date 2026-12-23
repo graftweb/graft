@@ -1,4 +1,4 @@
-# @graft/app
+# @graftweb/app
 
 > The SDK of a Graft app: a complete web app that runs sandboxed inside a host page (an iframe on a runtime origin of its own) and talks to the host and to other apps through methods and events. Its data lives in the host's storage. Design: https://github.com/webpodjs/graft/tree/main/docs/design
 
@@ -11,13 +11,13 @@ graft.json at the package root:
 index.html (no build step; the runtime origin serves the SDK):
 
     <script type="module">
-      import { connect } from "/__graft/sdk/app.js";   // or: import { connect } from "@graft/app" with a bundler
+      import { connect } from "/__graft/sdk/app.js";   // or: import { connect } from "@graftweb/app" with a bundler
       const app = await connect({ fallback: "standalone" });
       app.expose("todo.count", () => 3);
       app.ready();
     </script>
 
-Package it: `npx graft pack <dir>` (@graft/pack), or `vite build` with @graft/vite-plugin. Check it: `npx graft check <dir|file.graft>`.
+Package it: `npx graft pack <dir>` (@graftweb/pack), or `vite build` with @graftweb/vite-plugin. Check it: `npx graft check <dir|file.graft>`.
 
 ## Connect
 

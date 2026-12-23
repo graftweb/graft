@@ -1,4 +1,4 @@
-import { defineContract, event, method } from "@graft/app";
+import { defineContract, event, method } from "@graftweb/app";
 
 export interface Order {
   id: string;

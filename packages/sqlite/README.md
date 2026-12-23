@@ -1,12 +1,12 @@
-# @graft/sqlite
+# @graftweb/sqlite
 
 SQLite on Graft app storage (docs/design/03 §3.5.3), with the official `@sqlite.org/sqlite-wasm` build
 as a peer dependency.
 
 ```js
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
-import { connect } from "@graft/app";
-import { openDatabase } from "@graft/sqlite";
+import { connect } from "@graftweb/app";
+import { openDatabase } from "@graftweb/sqlite";
 
 const app = await connect();
 const sqlite3 = await sqlite3InitModule();
