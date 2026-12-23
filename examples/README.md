@@ -6,6 +6,7 @@ A host page and two apps that exercise the SDKs end to end (docs/design/04 §SDK
 |---|---|
 | `host/` | A host page: installs the apps, mounts them, exposes host methods, emits events, hibernates and resumes instances, shows diagnostics. Plain ES modules, no build. |
 | `apps/vanilla-notes/` | The minimal app: `graft.json` + `index.html`, the SDK from the runtime origin (`/__graft/sdk/app.js`), no build. Calls a host method, keeps notes in its private storage domain, saves a snapshot on suspend. |
+| `tauri/` | Graft apps in a Tauri 2 application: a custom protocol serves the packages, one origin per app, no service worker (docs/design/01 §10.2.1). See its README. |
 | `apps/vite-orders/` | A built app (Vite + TypeScript): a typed contract shared with the host, a method other apps may call (`allow: "*"`), a cancelable event, route reporting. |
 
 ## Run
