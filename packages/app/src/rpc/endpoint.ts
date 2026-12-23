@@ -6,10 +6,13 @@
 import {
   GraftError,
   Link,
+  assertName,
+  assertPattern,
   collectTransferables,
   fromWireError,
   isContract,
   isTransferred,
+  matchPattern,
   toWireError,
   unwrapTransfers,
   withPorts,
@@ -116,7 +119,7 @@ const CANCEL = Symbol("graft.cancel");
 /** The signal of deliveries nothing can abort. */
 const NEVER = new AbortController().signal;
 const notCancelable = (): never => {
-  throw new GraftError("E_ABORTED", "a fire-and-forget event cannot be cancelled");
+  throw new GraftError("E_ABORTED", "not cancelable");
 };
 type CancelMark = Cancellation & { [CANCEL]: true };
 
@@ -141,18 +144,6 @@ function allows(list: AccessList, caller: Source): boolean {
   const id = caller.appId;
   return list.some((p) => p === "*" || p === id || (p.endsWith(".*") && !id.includes("--") && id.startsWith(p.slice(0, -1))));
 }
-
-// Names (docs/design/02 §4.4), checked here with one pattern; the host checks them again.
-const NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/i;
-function assertName(name: string, what: string, reservedOk = false, pattern = false): void {
-  const base = pattern && name.endsWith(".*") ? name.slice(0, -2) : name;
-  if (typeof name !== "string" || name.length > 128 || !NAME.test(base)) {
-    throw new GraftError("E_INVALID_NAME", `invalid ${what}: ${name}`, { hint: "Dot-separated segments of letters, digits and '-', each starting with a letter; at most 128 characters." });
-  }
-  if (!reservedOk && (base === "graft" || base.startsWith("graft."))) throw new GraftError("E_RESERVED", `${what} '${name}' is in the reserved graft namespace`);
-}
-const assertPattern = (p: string) => assertName(p, "event pattern", true, true);
-const matchPattern = (p: string, name: string) => (p.endsWith(".*") ? name.startsWith(p.slice(0, -1)) : p === name);
 
 /** The fields of o that are set. */
 function pick<T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> {
@@ -766,7 +757,7 @@ export class Endpoint {
       case "bye":
         // The host closed this channel (instance terminated or replaced).
         this.link.close();
-        this.fail(new GraftError("E_DISCONNECTED", "the host closed the channel"));
+        this.fail(new GraftError("E_DISCONNECTED", "channel closed"));
         break;
       default:
         break;
