@@ -202,15 +202,16 @@ describe("GraftApp", () => {
 
   test("storage loads its client on first use", async () => {
     const ep = new FakeEndpoint();
-    const create = vi.fn<CreateAppStorage>(() => ({
+    const fake = {
       app: async () => "root",
       shared: async (n: string) => "shared:" + n,
       batch: async () => [],
-      lock: async (_n, fn) => fn(),
+      lock: async (_n: string, fn: (l: null) => unknown) => fn(null),
       estimate: async () => ({}),
       persistent: false,
-    }));
-    const app = new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false, loadStorage: async () => create });
+    };
+    const create = vi.fn(() => fake as unknown as ReturnType<CreateAppStorage>);
+    const app = new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false, loadStorage: async () => create as unknown as CreateAppStorage });
     expect(create).not.toHaveBeenCalled();
     expect(app.storage.persistent).toBe(true);
     await expect(app.storage.app()).resolves.toBe("root");

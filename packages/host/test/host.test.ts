@@ -15,8 +15,7 @@ import {
   type RegistryEvent,
   type Router,
   type RouterOptions,
-  type Runtime,
-} from "../src/deps.js";
+  type Runtime, type HostStorage } from "../src/deps.js";
 import { createHostWith, type GraftHost } from "../src/host.js";
 import { defineContract, method } from "@graft/protocol";
 
@@ -182,7 +181,7 @@ async function setup(apps: InstalledApp[], policy = {}) {
       },
       registry: registry as unknown as Registry,
       runtime,
-      storage: { usage: async () => ({}) },
+      storage: { usage: async () => ({}) } as unknown as HostStorage,
       dom,
     },
   );
