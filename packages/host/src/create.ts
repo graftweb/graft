@@ -45,7 +45,7 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
   registry = createRegistry({ store: (await service.storage.system("packages")) as unknown as ContentStore });
   const runtime = graftRuntime({
     registry,
-    provider: (options.runtime.provider as RuntimeProvider | undefined) ?? swRuntime(runtimeOptions(options.runtime)),
+    provider: (options.runtime?.provider as RuntimeProvider | undefined) ?? swRuntime(runtimeOptions(options.runtime ?? {})),
   });
   runtime.bind(router, dom);
 
@@ -55,14 +55,21 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
       return router;
     },
     registry: facadeRegistry(registry, (appId, o) => (o.purgeRuntime ? runtime.purge(appId) : Promise.resolve())),
-    runtime: capRuntime(runtime, options.runtime),
+    runtime: capRuntime(runtime, options.runtime ?? {}),
     storage: service.storage,
     dom,
   });
 }
 
-function runtimeOptions(r: CreateHostOptions["runtime"]): { origin: string; originSalt?: string } {
-  return r.originSalt === undefined ? { origin: r.origin } : { origin: r.origin, originSalt: r.originSalt };
+/**
+ * The public runtime origin (docs/guide/runtime-origin.md). It runs the latest runtime; hosts and runtime agree
+ * through the handshake's protocol version range (E_PROTOCOL_VERSION when they cannot). Self-host to pin a version.
+ */
+export const DEFAULT_RUNTIME_ORIGIN = "https://{app}.graftrun.top";
+
+function runtimeOptions(r: NonNullable<CreateHostOptions["runtime"]>): { origin: string; originSalt?: string } {
+  const origin = r.origin ?? DEFAULT_RUNTIME_ORIGIN;
+  return r.originSalt === undefined ? { origin } : { origin, originSalt: r.originSalt };
 }
 
 /** options.storage: a backend, or what to probe for (docs/design/03 §3.4.2). */

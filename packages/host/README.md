@@ -5,7 +5,7 @@ The host SDK: install app packages, run them in sandboxed iframes on a runtime o
 ```ts
 import { createHost } from "@graft/host";
 
-const host = await createHost({ name: "Acme ERP", runtime: { origin: "https://{app}.graftrun.example" } });
+const host = await createHost({ name: "Acme ERP" });   // apps run on the public runtime origin, https://{app}.graftrun.top
 await host.apps.install({ files: { "graft.json": manifest, "index.html": html } });
 host.expose("erp.getOrder", (id: string, ctx) => db.get(id));
 const inst = host.mount("com.acme.report", document.getElementById("slot")!, { params: { orderId: "42" } });

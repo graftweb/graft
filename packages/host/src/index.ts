@@ -1,5 +1,5 @@
 export { VERSION } from "./version.js";
-export { createHost } from "./create.js";
+export { DEFAULT_RUNTIME_ORIGIN, createHost } from "./create.js";
 export { GraftHost } from "./host.js";
 export type {
   AppRegistry,

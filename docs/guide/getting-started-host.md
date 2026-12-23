@@ -16,8 +16,8 @@ You also need a **runtime origin**: where apps run. Use the public one, `https:/
 import { createHost } from "@graft/host";
 
 const host = await createHost({
-  name: "Acme ERP",                                  // apps see it as app.context.host.name
-  runtime: { origin: "https://{app}.graftrun.top" },    // the public runtime origin; {app} becomes a key derived from the app id
+  name: "Acme ERP", // apps see it as app.context.host.name
+  // runtime: { origin: "https://{app}.graftrun.top" } is the default: the public runtime origin
 });
 ```
 
@@ -25,7 +25,7 @@ const host = await createHost({
 
 | Option | |
 |---|---|
-| `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own |
+| `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own. Default: the public `https://{app}.graftrun.top` |
 | `runtime.originSalt` | a fixed random string of your deployment, so origins cannot be predicted from app ids |
 | `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend |
 | `storageWorker` | a `Worker` running `@graft/host/storage-worker`; needed for OPFS random access |

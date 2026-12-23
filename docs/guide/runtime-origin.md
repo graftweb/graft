@@ -10,11 +10,7 @@ createHost({ runtime: { origin: "https://{app}.graftrun.example", originSalt: "<
 
 ## The public runtime origin
 
-The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge (it is being activated). Any host may embed it:
-
-```ts
-createHost({ runtime: { origin: "https://{app}.graftrun.top" } });
-```
+The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge (it is being activated), and the default of `createHost` (`DEFAULT_RUNTIME_ORIGIN`): a host that sets no `runtime.origin` uses it. It runs the latest runtime; hosts and the runtime agree through the handshake's protocol version range, and a host too old or too new for it gets `E_PROTOCOL_VERSION`. To pin a runtime version, self-host.
 
 Browsers partition the storage and service workers of embedded frames by the embedding site, so hosts sharing it do not see each other's apps; set an `originSalt` of your own so your apps' host names differ from other deployments'. Self-host when you need your own domain, a fixed list of host origins in `frame-ancestors`, or a runtime version of your choosing.
 
