@@ -130,6 +130,8 @@ export interface RouterOptions {
   interestAckMs?: number;
   /** The host page's origin as told in welcomes; default location.origin. */
   hostOrigin?: string;
+  /** How long a loader hello waits to learn whether the app document it would replace is still there, default 250 ms. */
+  loaderGateMs?: number;
   /** Offer graft.describe to apps (default true). */
   describe?: boolean;
   /** The host's name in capability descriptions. */
@@ -349,6 +351,10 @@ class Channel {
   rateCount = 0;
   synced = false;
   closed = false;
+  /** The app called ready(). */
+  appReady = false;
+  /** Pongs received (liveness checks). */
+  pongs = 0;
   /** Streams this channel's calls carry to or from the host. */
   readonly streams = new StreamSet();
 
@@ -542,6 +548,36 @@ export class Router {
 
   private hello(inst: Instance, event: MessageEvent): void {
     const hello = event.data as HelloMessage;
+    const live = inst.main;
+    if (hello.role === "loader" && live && !live.closed && live.role === "app" && live.appReady) {
+      // A loader comes with a new document. An app document that is still there asking to be
+      // a loader would get the loader's methods (graft.boot.*): refuse it while it answers.
+      void this.alive(live, this.options.loaderGateMs ?? 250).then((alive) => {
+        if (!alive || live.closed || inst.main !== live) return this.welcome(inst, event, hello);
+        this.logger.warn?.(`instance ${inst.id}: a loader hello from a live app document was refused`);
+        const refusal: WelcomeMessage = {
+          graft: "welcome", v: PROTOCOL_RANGE[1], instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [] }, docSeq: inst.docSeq,
+          error: { code: "E_ACCESS_DENIED", message: "a live app document cannot become a loader" },
+        };
+        (event.source as unknown as { postMessage(m: unknown, origin: string): void }).postMessage(refusal, event.origin);
+      });
+      return;
+    }
+    this.welcome(inst, event, hello);
+  }
+
+  /** Whether the document of ch answers a ping within ms. */
+  private alive(ch: Channel, ms: number): Promise<boolean> {
+    const before = ch.pongs;
+    ch.link.send({ t: "ping" });
+    ch.link.flush();
+    return new Promise((resolve) => {
+      const t = setTimeout(() => resolve(ch.pongs > before), ms);
+      timerUnref(t);
+    });
+  }
+
+  private welcome(inst: Instance, event: MessageEvent, hello: HelloMessage): void {
     const target = event.source as unknown as { postMessage(m: unknown, origin: string, transfer?: Transferable[]): void };
     const version = negotiateVersion(hello.v);
     const base = { graft: "welcome" as const, instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [CAPS.batch] }, docSeq: inst.docSeq + 1 };
@@ -729,10 +765,12 @@ export class Router {
         ch.link.send({ t: "pong" });
         return;
       case "pong":
+        ch.pongs++;
         return;
       case "bye":
         return this.closeChannel(ch, "bye");
       case "appready":
+        ch.appReady = true;
         if (!ch.aux) this.fire({ type: "ready", instanceId: ch.inst.id, docSeq: ch.docSeq });
         return;
       default:

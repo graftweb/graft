@@ -33,7 +33,9 @@ describe("facade adapters", () => {
 
     const exposed = new Map<string, (...a: unknown[]) => unknown>();
     const attached: string[] = [];
+    const channel: ((e: unknown) => void)[] = [];
     const router = {
+      onChannel: (_id: string, fn: (e: unknown) => void) => { channel.push(fn); return () => undefined; },
       expose: (n: string, fn: (...a: unknown[]) => unknown) => { exposed.set(n, fn); return () => undefined; },
       attach: (i: { instanceId: string }) => {
         attached.push(i.instanceId);
@@ -59,5 +61,15 @@ describe("facade adapters", () => {
     const p2 = await rt.plan(app as never, { instanceId: "i2", version: "1.0.0", route: "/x" });
     expect(p2.direct).toBe(true);
     expect(p2.src).toBe(p1.origin + "/x");
+
+    // Once an app document of the instance connected, its loader methods are closed: an app cannot call
+    // graft.boot.* by claiming to be a loader; a new loader document (self-healing) opens them again.
+    const ctx = { caller: { kind: "app", appId: "com.acme.f", instanceId: "i2" } };
+    await exposed.get(BOOT_METHODS.begin)!({}, ctx);
+    for (const fn of channel) fn({ type: "connected", instanceId: "i2", role: "app", docSeq: 2 });
+    await expect(exposed.get(BOOT_METHODS.begin)!({}, ctx)).rejects.toMatchObject({ code: "E_ACCESS_DENIED" });
+    await expect(exposed.get(BOOT_METHODS.blobs)!([], ctx)).rejects.toMatchObject({ code: "E_ACCESS_DENIED" });
+    for (const fn of channel) fn({ type: "connected", instanceId: "i2", role: "loader", docSeq: 3 });
+    await expect(exposed.get(BOOT_METHODS.begin)!({}, ctx)).resolves.toMatchObject({ appId: "com.acme.f" });
   });
 });

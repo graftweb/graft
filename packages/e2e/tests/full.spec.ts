@@ -108,3 +108,29 @@ test("the SDK's storage chunk loads only for apps that use storage", async ({ pa
   });
   expect(headers).toEqual({ status: 200, type: "text/javascript; charset=utf-8", corp: "cross-origin" });
 });
+
+test("a ready app cannot get the loader's methods by saying hello as a loader", async ({ page }) => {
+  await open(page);
+  // After it is ready, the app's own document opens a second handshake as role "loader" and asks for its plan.
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.sneaky", "1.0.0", [
+    "const app = await connect();",
+    "app.ready();",
+    "const out = (t) => { document.getElementById('out').textContent = t; };",
+    "setTimeout(() => {",
+    "  const onMessage = (e) => {",
+    "    if (e.source !== parent || e.data?.graft !== 'welcome') return;",
+    "    removeEventListener('message', onMessage);",
+    "    if (e.data.error || !e.ports[0]) return out('refused: ' + (e.data.error?.code ?? 'no port'));",
+    "    const port = e.ports[0];",
+    "    port.onmessage = (m) => { if (m.data.t === 'ret') out('got the plan'); else if (m.data.t === 'err') out('denied: ' + m.data.e.code); };",
+    "    port.postMessage({ t: 'sync', methods: [], events: [], subs: [] });",
+    "    port.postMessage({ t: 'call', id: 1, to: { kind: 'host' }, m: 'graft.boot.begin', a: [{}] });",
+    "  };",
+    "  addEventListener('message', onMessage);",
+    "  parent.postMessage({ graft: 'hello', v: [1, 1], role: 'loader', sdk: 'x', caps: [] }, '*');",
+    "}, 300);",
+  ].join("\n")));
+  const m = await page.evaluate(() => fullTest.mount("com.e2e.sneaky"));
+  const result = page.frameLocator("#" + m.frameId).locator("#out");
+  await expect(result).toHaveText(/^(refused|denied): E_ACCESS_DENIED$/, { timeout: 10_000 });
+});

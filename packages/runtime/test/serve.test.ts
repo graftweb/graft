@@ -39,10 +39,19 @@ describe("fileHeaders", () => {
     expect(html.get("etag")).toBe('"' + "a".repeat(64) + '"');
     const asset = fileHeaders(i, "/assets/x.js", { h: "d", s: 1, t: "text/javascript" });
     expect(asset.get("cache-control")).toBe("max-age=60");
-    expect(asset.get("content-security-policy")).toBeNull();
+    expect(asset.get("content-security-policy")).toBe("frame-ancestors 'none'");
     const coi = idx({ policy: { csp: "x", corp: true, coep: "credentialless" } });
     const h2 = fileHeaders(coi, "/index.html", coi.files["/index.html"]!);
     expect([h2.get("cross-origin-resource-policy"), h2.get("cross-origin-embedder-policy")]).toEqual(["cross-origin", "credentialless"]);
+  });
+
+  test("every document type gets the app's CSP; everything else frame-ancestors", () => {
+    const i = idx({ env: { hostOrigins: ["https://erp.example"], appId: "a", version: "1", contentHash: "c", runtimeVersion: "0" } });
+    const csp = (t: string) => fileHeaders(i, "/x", { h: "d", s: 1, t }).get("content-security-policy");
+    for (const t of ["image/svg+xml; charset=utf-8", "application/xhtml+xml", "text/xml", "application/xml", "application/atom+xml"]) expect([t, csp(t)]).toEqual([t, "default-src 'self'"]);
+    for (const t of ["text/javascript; charset=utf-8", "image/png", "application/json", "text/plain"]) expect([t, csp(t)]).toEqual([t, "frame-ancestors https://erp.example"]);
+    const none = idx({ env: { hostOrigins: [], appId: "a", version: "1", contentHash: "c", runtimeVersion: "0" } });
+    expect(fileHeaders(none, "/x.js", { h: "d", s: 1, t: "text/javascript" }).get("content-security-policy")).toBe("frame-ancestors 'none'");
   });
 
   test("cache keys of an index", () => {
