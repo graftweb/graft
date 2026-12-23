@@ -1,0 +1,92 @@
+// createHost's assembly (router, registry on storage, runtime with its loader service, facade) in process.
+import { afterEach, describe, expect, test } from "vitest";
+import { assembleHost, capPlan } from "../src/create.js";
+import type { GraftHost } from "../src/host.js";
+import { FakeWindow, fakeDom, silent, until } from "./facade-harness.js";
+
+const enc = new TextEncoder();
+const manifest = (id: string, version = "0.1.0") => enc.encode(JSON.stringify({ graft: 1, id, name: id, version, entry: "/index.html" }));
+const files = (id: string, version?: string) => ({ "graft.json": manifest(id, version), "index.html": enc.encode("<!doctype html><title>x</title>") });
+
+let hosts: GraftHost[] = [];
+afterEach(async () => {
+  for (const h of hosts) await h.dispose();
+  hosts = [];
+});
+
+async function setup() {
+  const win = new FakeWindow();
+  const dom = fakeDom(win);
+  const host = await assembleHost(
+    { runtime: { origin: "https://{app}.run.example" }, storage: "memory", name: "ERP", logger: silent },
+    { window: win, dom, heartbeatMs: 0 },
+  );
+  hosts.push(host);
+  return { host, dom };
+}
+
+describe("assembled host", () => {
+  test("install, list, mount through the runtime provider, connect, call", async () => {
+    const { host, dom } = await setup();
+    const report = await host.apps.validate({ files: files("com.acme.report") });
+    expect(report.ok).toBe(true);
+    const installed = await host.apps.install({ files: files("com.acme.report") });
+    expect(installed).toMatchObject({ appId: "com.acme.report", activeVersion: "0.1.0" });
+    expect((await host.apps.list()).map((a) => a.appId)).toEqual(["com.acme.report"]);
+
+    host.expose("erp.ping", () => "pong");
+    const inst = host.mount("com.acme.report", "box", { route: "/orders" });
+    await until(() => dom.frames.length === 1);
+    const frame = dom.frames[0]!;
+    // First load: no delivery hint yet, so the frame goes through the loader page.
+    expect(frame.plan.src).toMatch(/^https:\/\/[a-z2-7]{26}\.run\.example\/__graft\/init\?to=%2Forders$/);
+    expect(frame.plan.sandbox).toContain("allow-scripts");
+    const app = await frame.open();
+    app.ready();
+    await inst.ready;
+    await expect(app.call("host", "erp.ping")).resolves.toBe("pong");
+  });
+
+  test("an update installed while running reaches the instance", async () => {
+    const { host, dom } = await setup();
+    await host.apps.install({ files: files("com.acme.report", "0.1.0") });
+    const inst = host.mount("com.acme.report", "box");
+    await until(() => dom.frames.length === 1);
+    const app = await dom.frames[0]!.open();
+    const versions: string[] = [];
+    app.onUpdate(({ version }) => void versions.push(version));
+    app.ready();
+    await inst.ready;
+    await host.apps.install({ files: files("com.acme.report", "0.2.0") });
+    await until(() => versions.length === 1);
+    expect(versions).toEqual(["0.2.0"]);
+  });
+
+  test("uninstall ends the app's instances", async () => {
+    const { host, dom } = await setup();
+    await host.apps.install({ files: files("com.acme.report") });
+    const inst = host.mount("com.acme.report", "box");
+    await until(() => dom.frames.length === 1);
+    await host.apps.uninstall("com.acme.report");
+    expect(inst.state).toBe("terminated");
+    expect(dom.frames).toHaveLength(0);
+    expect(await host.apps.list()).toEqual([]);
+  });
+
+  test("an app that is not installed crashes its instance", async () => {
+    const { host } = await setup();
+    const inst = host.mount("com.acme.nope", "box");
+    await expect(inst.ready).rejects.toMatchObject({ code: "E_NOT_FOUND_APP" });
+  });
+});
+
+describe("runtime caps", () => {
+  const plan = { src: "s", origin: "o", name: "n", direct: true, sandbox: "allow-scripts allow-same-origin allow-popups", allow: "clipboard-write; fullscreen 'self'" };
+  test("sandbox and allow are capped by what the host lists", () => {
+    expect(capPlan(plan, { sandbox: "allow-scripts allow-same-origin", allow: "fullscreen" })).toMatchObject({
+      sandbox: "allow-scripts allow-same-origin",
+      allow: "fullscreen 'self'",
+    });
+    expect(capPlan(plan, {})).toEqual(plan);
+  });
+});
