@@ -1,0 +1,714 @@
+# 04 · SDK API 与资源/性能分析
+
+> 返回 [设计总览](README.md)
+
+> 本章覆盖：Host SDK 与 App SDK 的完整 API 面、TypeScript 类型化契约、npm 包划分与体积预算、框架绑定、AI 生成 App 的友好性，以及资源与性能分析。
+> 加载/运行域（01）、通信线协议（02）、存储后端（03）的内部细节分属各章；本章从 API 视角把它们串起来，对各章的依赖汇总在 §SDK.9。
+
+## SDK.1 设计原则
+
+1. **开箱即用，零配置可跑**：`createHost({ runtimeOrigin })` + `host.mount(appId, el)` 即可运行一个 App；App 侧 `await connect()` 一行连上。默认值覆盖 90% 场景（存储后端自动探测 OPFS→IndexedDB→内存，默认超时、默认沙盒属性）。
+2. **一种心智模型贯穿两侧**：Host 与 App 都是"端点（Endpoint）"，都有 `expose / call / on / emit`；差别只在 Host 额外拥有注册表、实例管理与存储后端。跨 App 调用和调用 Host 使用同一 API，目标用 `"host"` 或 appId 表示。
+3. **类型即契约**：方法与事件以 TS 类型定义一次，Host 与 App 共享（`@graft/protocol` 只提供工具类型，契约包由使用者定义）；运行时 schema 可选，不强制引入 zod 等依赖。
+4. **安全默认**：调用者身份只来自 Host（App 不能自报）；未声明允许名单的方法默认仅 Host 可调（见 §SDK.4.3 推荐）；SDK 不提供绕过 Host 的直连，除非 Host 显式开启并在建立时绑定身份（§SDK.8.5）。
+5. **无框架、无运行时依赖、可摇树**：核心包纯 ESM、无依赖；框架绑定是独立薄包。
+6. **对 AI 友好**：API 名称常规、少重载、错误信息可直接指导修复；清单有 JSON Schema；有不需要构建的最小模板（§SDK.7）。
+
+## SDK.2 npm 包划分与体积预算
+
+| 包 | 内容 | 运行于 | 体积预算（min+gzip） |
+|---|---|---|---|
+| `@graft/protocol` | 线协议消息类型与编解码、错误码、契约工具类型（`defineContract`、`Transfer<T>`）、清单类型与 JSON Schema | 两侧共享 | ≤ 3 KB（类型为主；JSON Schema 单独入口 `@graft/protocol/manifest.schema.json`） |
+| `@graft/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graft/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载 | App iframe | 核心 ≤ 5 KB；`/storage` ≤ 6 KB |
+| `@graft/app-fs`（可选） | `fs.promises` 子集适配、SQLite-wasm VFS（03 §3.5.3） | App iframe | ≤ 4 KB |
+| `@graft/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端 | Host 页面 | ≤ 20 KB（不含存储后端） |
+| `@graft/host/storage` | 存储服务（Storage Worker、FsEngine）与内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `memoryBackend()`（03 §3.4） | Host（Worker） | ≤ 15 KB（Worker 内，不占 Host 主包） |
+| `@graft/host-tauri` | `tauriBackend({ root })` 与 `ProtocolRuntimeProvider`（01 §10.2） | Host（Tauri） | — |
+| `@graft/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
+| `@graft/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graft/react/host`、`@graft/react/app`） | 两侧 | 各 ≤ 2 KB |
+| `@graft/vue` · `@graft/svelte`（后续） | 同上 | 两侧 | 各 ≤ 2 KB |
+| `@graft/pack` | 打包/校验库 + CLI `graft`（`graft pack / check / dev`）；纯 JS，可在浏览器、Node、WebPod 中运行 | 构建期 | 不进入运行时 |
+| `@graft/vite-plugin` | App 开发：生成/校验 `graft.json`、dev 时用模拟 Host 运行、`build` 后产出 `.graft` 包 | 构建期 | — |
+| `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-react / vite-vue） | 构建期 | — |
+
+依据与说明：
+- App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）等同类库表明 RPC 核心 3–5 KB 可行；加上事件链、ACL 元数据，核心 5 KB 可行；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
+- Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graft/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
+- `/__graft/init` 页必须是固定路径（catch-all 与 `init?to=` 都指向它），版本化的是它引用的脚本 `/__graft/init-<ver>.js`，可长缓存（`Cache-Control: immutable`）；`sw.js` 路径固定（SW 的身份与更新检查按脚本 URL；作用域靠 `Service-Worker-Allowed`），用 `importScripts` 拉版本化实现（01 §3.4）。
+- **App SDK 的提供方式有两种**：(a) App 构建时 bundle 进去（版本由 App 锁定）；(b) 运行域提供 `/__graft/sdk/app.js`，App 用 `<script type="module">import { connect } from "/__graft/sdk/app.js"`（无构建场景、AI 生成小程序首选）。线协议带版本区间并做能力协商（02 §3.1 的 hello `v:[min,max]` + `caps`），两者可共存。
+
+## SDK.3 Host SDK
+
+### SDK.3.1 创建
+
+```ts
+import { createHost } from "@graft/host";
+import { webObjectBackend } from "@graft/host/storage";
+
+const host = await createHost({
+  runtime: {
+    origin: "https://{app}.run.example.com",   // 运行域（可用公共运行域或自建）；{app} 替换为 01 §3.2 的 key（appId 加盐哈希）
+    // 或 origin: "https://run.example.com"  单源路径模式：仅限全部 App 可信的开发场景（01 §3.3 方案 D），生产禁用
+    originSalt: "…",                         // 可选：{app} 替换为 appId 加盐哈希的 key（01 §3.2），不暴露原始 appId
+    provider: undefined,                     // 可选 RuntimeProvider（01 §10）：默认 SwRuntimeProvider；Tauri 用 ProtocolRuntimeProvider；开发用 DevRuntimeProvider
+    sandbox: "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads", // 默认值，可收紧
+    allow: "",                               // iframe allow 的 Host 上限；实际 allow = Grant 批准的清单 permissions.browser ∩ 此上限（01 §4）。默认空，敏感能力（如 clipboard-read）须经清单申请 + Grant
+  },
+  storage: webObjectBackend(),      // 省略则自动探测：webObject(OPFS) → idb → memory（03 §3.4.2）；Tauri：tauriBackend({ root })
+  // 注册表与包存于 host.storage.system("packages")（01 §8、03 §3.3.4），随存储后端走；测试用 memoryBackend()
+  policy: {
+    defaultMethodAccess: "host-only", // 未声明 allow 的 App 方法：仅 Host 可调（推荐默认）
+    maxLiveInstances: 8,              // 超出时按 LRU 休眠（§SDK.8.4）
+    callTimeoutMs: 30_000,
+    readyTimeoutMs: 15_000,
+    sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
+    storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
+  },
+  debug: false,                     // 开发模式：ACL 拒绝返回 E_ACCESS_DENIED + hint；生产统一 E_NOT_FOUND_METHOD（防探测）
+  logger: console,                  // 或 { debug, info, warn, error }
+});
+```
+
+`createHost` 返回 `Promise<GraftHost>`：它要打开注册表、探测存储后端、检查运行域可达（可选 `preflight: true`：探测运行域可用性，如 SW 是否可注册，不可用时报 `E_RUNTIME_UNSUPPORTED`）。
+
+### SDK.3.2 GraftHost 接口
+
+```ts
+interface GraftHost extends Endpoint<"host"> {
+  readonly apps: AppRegistry;          // 安装/查询/卸载
+  readonly instances: ReadonlyMap<InstanceId, AppInstance>;
+  readonly storage: HostStorage;       // Host 直接访问任意存储域（信任域）
+
+  /** 启动 App 并挂载到容器；返回的实例在 ready 前即可监听事件 */
+  mount(appId: AppId, container: HTMLElement, opts?: MountOptions): AppInstance;
+  /** 启动但不挂载（后台 App，如定时任务、服务型 App）；iframe 放在 Host 管理的隐藏容器中 */
+  launch(appId: AppId, opts?: LaunchOptions): AppInstance;
+  /** 按 App 预热：为指定 App 推包并激活其运行域 SW（每 App 一源，无法做通用空闲池；01 §11）。省略参数 = 最近使用的若干 App */
+  prewarm(appIds?: AppId[]): Promise<void>;
+
+  /** 全局事件：installed / uninstalled / updated / instance(created|ready|crashed|exited|hibernated) */
+  onLifecycle<K extends keyof HostLifecycleEvents>(type: K, fn: (e: HostLifecycleEvents[K]) => void): Unsubscribe;
+  diagnostics(): HostDiagnostics;      // 实例、通道、订阅表、未完成调用、存储使用量快照
+  dispose(): Promise<void>;
+}
+
+interface MountOptions extends LaunchOptions {
+  /** iframe 的 className / style / title（无障碍），默认 100% 填满容器 */
+  frame?: { className?: string; style?: Partial<CSSStyleDeclaration>; title?: string };
+  /** 首次加载时显示的占位（默认无，React 绑定提供 fallback prop） */
+  placeholder?: HTMLElement;
+}
+
+interface LaunchOptions {
+  instanceId?: string;           // 指定则可复用（同 id 的实例已存在时返回它）；默认随机
+                                 // 清单 instances.multiple: false 时，再次 mount/launch 返回已有实例（容器不同则 moveTo）；Host 策略可改为抛 E_SINGLE_INSTANCE
+  prefetchOnly?: boolean;        // 只把包推到运行域并激活 SW，不创建可见实例（预取，01）
+  version?: string;              // 默认 registry 中的 active 版本
+  route?: string;                // 初始路由，例 "/orders/42"（SPA 由清单决定如何映射，01）
+  params?: Record<string, JsonValue>; // 启动参数，App 侧 app.context.params
+  keepAlive?: boolean;           // 不参与 LRU 休眠
+  signal?: AbortSignal;          // 中止启动 = terminate
+}
+```
+
+### SDK.3.3 应用注册表
+
+```ts
+interface AppRegistry {
+  /** 安装或更新。source：.graft 包字节 / 文件映射 / URL（Host 自己 fetch，Graft 不要求服务器但允许） */
+  install(source: PackageSource, opts?: InstallOptions): Promise<InstalledApp>;
+  list(): Promise<InstalledApp[]>;
+  get(appId: AppId): Promise<InstalledApp | undefined>;
+  uninstall(appId: AppId, opts?: { deleteStorage?: boolean; purgeRuntime?: boolean }): Promise<void>; // 默认保留 app:<id> 存储域；purgeRuntime 清运行域缓存（01）
+  export(appId: AppId, version?: string): Promise<Blob>;          // 重新打包为 .graft（分发/备份）
+  setActiveVersion(appId: AppId, version: string): Promise<void>; // 回滚
+  publish(draftId: AppId, opts?: { deleteDraft?: boolean }): Promise<InstalledApp>; // 草稿内容成为基础 appId 的新 active 版本（不重传字节），默认删除草稿
+  versions(appId: AppId): Promise<InstalledVersion[]>;
+  /** 仅校验不安装：返回结构化问题列表（供 AI 修复循环） */
+  validate(source: PackageSource): Promise<ValidationResult>;
+}
+
+type PackageSource =
+  | ArrayBuffer | Uint8Array | Blob                     // .graft（zip）字节
+  | { files: Record<string, string | Uint8Array | Blob> } // 文件映射（AI/WebPod 直接产物，免打包）
+  | { url: string }
+  | { directory: FileSystemDirectoryHandle };           // 从 OPFS/WebPod 工作区目录安装
+
+interface InstallOptions {
+  activate?: boolean;     // 默认 true：安装后成为 active 版本；false 用于"预发布/灰度"
+  draft?: boolean;        // 安装为草稿：派生 appId "<appId>--draft-<n>"（独立源、独立 Grant、独立私有域，01 §3.2）；同一草稿重复 install 覆盖其内容
+  keepVersions?: number;  // 保留历史版本数，默认 3
+  trust?: TrustLevel;     // "untrusted"（默认）| "trusted"；影响默认 sandbox 与可申请的能力
+  grant?: Partial<Grant>; // 预先批准清单申请的权限（uses/storage.shared/exports），否则走 policy 审批回调（01）
+  provenance?: PackageProvenance; // 来源记录（如 "ai-generated" + 会话 id），便于审计（01 PackageIndex）
+}
+
+interface InstalledApp {
+  appId: AppId; name: string; activeVersion: string;
+  manifest: GraftManifest;     // 解析后的 graft.json（01 定义 schema）
+  contentHash: string;         // 包内容哈希（01），用于缓存与实例复用判断
+  installedAt: number; size: number;
+}
+```
+
+注意：注册表里存的是**包数据**（Host 侧存储，03 后端或专用 IDB store），安装不触网；把包送到运行域是 01 在加载时完成的。安装时做：解包 → 校验清单（JSON Schema + 语义检查，如入口文件存在、方法名合法）→ 计算哈希 → 写入注册表 → 触发 `installed / updated` 事件；正在运行的旧版本实例收到 `graft.lifecycle.update`（App 侧 `app.onUpdate`），是否及何时重载由清单 `update`（`"reload" | "prompt" | "next-launch"`）与 Host 策略决定（01 §8.1）。
+
+### SDK.3.4 实例（AppInstance）与生命周期
+
+```ts
+type InstanceState =
+  | "loading"     // iframe 已建，init 页加载、包传输、SW 注册（01）
+  | "booting"     // 已重定向到 App 首页，等待 App 调用 connect()/ready()
+  | "ready"       // 握手完成、App 声明 ready，可调用
+  | "hibernated"  // iframe 已销毁，保留实例记录与快照，可 resume（§SDK.8.4）
+  | "crashed"     // 超时未 ready、通道断开、渲染进程崩溃（iframe 失联）
+  | "terminated"; // 主动结束，终态
+
+interface AppInstance {
+  readonly id: InstanceId; readonly appId: AppId; readonly version: string;
+  readonly state: InstanceState;
+  readonly frame: HTMLIFrameElement | null;  // hibernated/terminated 时为 null
+  readonly ready: Promise<void>;             // 进入 ready 即 resolve；crashed/terminated 则 reject（GraftError）
+
+  /** 以实例为目标的远程代理（调用 App 暴露的方法），类型来自契约 */
+  remote<C extends Contract>(contract?: C): RemoteOf<C>;
+  call(method: string, ...args: unknown[]): Promise<unknown>;     // 动态调用
+  emit(event: string, payload?: unknown, opts?: EmitOptions): Promise<EmitResult> | void;
+  on(event: string, fn: Handler): Unsubscribe;                    // 只听该实例发出的事件
+
+  on(type: "state", fn: (s: InstanceState, prev: InstanceState) => void): Unsubscribe;
+  on(type: "error", fn: (e: AppRuntimeError) => void): Unsubscribe;   // App 未捕获异常、console.error（可选转发，§SDK.7.5）
+  on(type: "navigate", fn: (route: string) => void): Unsubscribe;     // App 路由变化（SPA，可用于 Host 地址栏同步）
+  on(type: "title", fn: (title: string) => void): Unsubscribe;
+
+  navigate(route: string): Promise<void>;      // 请 App 切换路由（App 未处理时，按清单 SPA 规则整页导航）
+  reload(opts?: { version?: string }): Promise<void>;  // 同实例 id 重载，可切换版本
+  hibernate(): Promise<void>;
+  resume(container?: HTMLElement): Promise<void>;
+  /** 移到另一个容器。注意：移动 iframe DOM 会导致 iframe 重新加载（浏览器行为），SDK 会在需要时做"休眠-恢复"，
+   *  或在支持 moveBefore()（Chrome 133+ 的状态保持移动）时原地移动 */
+  moveTo(container: HTMLElement): Promise<void>;
+  terminate(reason?: string): Promise<void>;
+}
+```
+
+状态迁移：
+
+```
+loading ──(01 加载完成, 重定向)──▶ booting ──(App connect+ready)──▶ ready
+   │                                 │                               │  ▲
+   └──── 超时/错误 ─────────────────▶ crashed ◀── 通道断开/心跳失败 ──┘  │
+ready ──hibernate()/LRU──▶ hibernated ──resume()/被调用(按需唤醒)──▶ loading
+任一非终态 ──terminate()──▶ terminated
+```
+
+关键行为：
+- **调用在 ready 前排队**：对 loading/booting 实例的 `call` 不报错，排队到 ready（受 `callTimeoutMs` 约束），这样 `host.mount(...).remote().foo()` 可以直接写。
+- **按需唤醒**：对 hibernated 实例的调用/事件触发 `resume`（若 App 清单声明 `wakeOn` 或 Host 策略允许；否则 `GraftError("E_HIBERNATED")`）。
+- **崩溃检测**：通道心跳（空闲时 15 s 一次 ping，02 提供）+ iframe `load` 事件异常 + `ready` 超时。崩溃后不自动重启（避免循环），由 `on("state")` 决定；React 绑定提供 `autoRestart={n}`。
+- **退出**：App 可调 `app.exit()` 请求结束；Host 收到 `exited` 生命周期事件后默认 terminate。
+
+### SDK.3.5 Host 作为端点：注册方法、事件、存储
+
+```ts
+// 注册宿主方法（App 调用 app.call("host", "erp.getOrder", id)）
+host.expose("erp.getOrder", async (id: string, ctx) => {
+  ctx.caller;          // Source：{ kind: "app", appId, instanceId } | { kind: "host" } —— 由 Host 注入，App 无法伪造
+  ctx.callerVersion;   // 调用方 App 的版本（kind 为 "app" 时），需要按版本兼容时使用
+  ctx.signal;          // 调用方取消/超时时 abort
+  return db.orders.get(id);
+}, { allow: ["com.acme.*", "com.acme.report"] }); // 允许名单（通配仅后缀 *），省略 = 所有已安装 App
+
+// 一次注册一组（配合契约，见 §SDK.5）
+host.expose(ErpContract, { getOrder, listOrders }, { allow: "*" });
+
+// Host 发事件到 App（按需转发：只有订阅了的实例会收到）
+host.emit("erp.orderChanged", { id: "42" });
+// 可等待、可取消事件：链式经过各订阅者，返回最终 payload 或 cancelled
+const r = await host.emit("erp.beforeDelete", { id: "42" }, { await: true, cancelable: true });
+if (r.cancelled) showToast(r.reason);
+
+// Host 订阅任意 App 的事件（含来源信息）
+host.on("report.generated", (payload, ctx) => { ctx.source.appId; });
+
+// 存储（Host 是信任域，可访问任意域）
+const dir = await host.storage.domain("app:com.acme.report").root();
+const shared = await host.storage.domain("shared:acme.erp/invoices").root();
+await host.storage.usage(); // 各域占用，配合 navigator.storage.estimate()
+```
+
+### SDK.3.6 错误与诊断
+
+所有 SDK 抛出的错误都是 `GraftError`（`@graft/protocol` 定义，跨通道可序列化）：
+
+```ts
+class GraftError extends Error {
+  code: GraftErrorCode;      // 稳定字符串，AI/程序可分支
+  detail?: JsonValue;        // 结构化上下文
+  hint?: string;             // 一句修复建议（面向开发者与 AI）
+}
+type GraftErrorCode =
+  // 通信（02 语义）
+  | "E_NOT_FOUND_METHOD" | "E_ACCESS_DENIED" | "E_TIMEOUT" | "E_ABORTED" | "E_DISCONNECTED"
+  | "E_TARGET_UNAVAILABLE" | "E_HIBERNATED" | "E_SERIALIZE" | "E_REMOTE" | "E_RESERVED" | "E_EXISTS"
+  | "E_INVALID_NAME" | "E_BACKPRESSURE" | "E_PROTOCOL" | "E_PROTOCOL_VERSION"
+  // 注册表/加载/实例（Host 本地）
+  | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
+  | "E_RUNTIME_UNSUPPORTED"   // 运行域不可用：detail.reason = "sw-unavailable" | "storage-blocked" | …（01 §9）
+  | "E_SINGLE_INSTANCE"       // 清单 instances.multiple: false 且 Host 策略选择拒绝第二个实例
+  // 存储（03，detail.errno 给 POSIX 名）
+  | "E_STORAGE_NOT_FOUND" | "E_STORAGE_EXISTS" | "E_STORAGE_NOT_DIR" | "E_STORAGE_IS_DIR" | "E_STORAGE_NOT_EMPTY"
+  | "E_STORAGE_INVALID" | "E_STORAGE_DENIED" | "E_STORAGE_BUSY" | "E_STORAGE_CONFLICT" | "E_STORAGE_QUOTA"
+  | "E_STORAGE_CLOSED" | "E_STORAGE_IO" | "E_STORAGE_UNSUPPORTED";
+// 完整码表与含义见附录 §4；E_REMOTE：对方处理函数抛出的普通错误（保留 name/message，stack 仅开发模式）
+```
+
+防探测：生产模式下无权调用与方法不存在统一返回 `E_NOT_FOUND_METHOD`；`createHost({ debug: true })` 时返回 `E_ACCESS_DENIED` 及 hint，例如 "Method 'erp.getOrder' allows ['com.acme.*']; caller is 'org.other.app'. Add the caller to 'allow' when exposing."。
+
+诊断：`host.diagnostics()` 返回快照（实例与状态、每个通道未完成调用数与最老调用年龄、订阅表、每秒消息数/字节数、存储各域用量）；`createHost({ debug: true })` 开启线协议跟踪（`logger.debug` 输出每条消息摘要），并在 `globalThis.__GRAFT__` 暴露 host 供 DevTools 检查。后续可做 DevTools 扩展面板，非首期。
+
+## SDK.4 App SDK
+
+### SDK.4.1 连接与上下文
+
+```ts
+import { connect } from "@graft/app";   // 或 "/__graft/sdk/app.js"
+
+const app = await connect({ timeoutMs: 10_000 }); // 与 Host 握手（02）；在 Graft 之外打开时见下
+app.context;
+// {
+//   appId: "com.acme.report", instanceId: "i_8f3...", version: "1.2.0",
+//   params: { orderId: "42" },        // LaunchOptions.params
+//   route: "/orders/42",
+//   host: { name: "Acme ERP", sdkVersion: "1.0.0", capabilities: ["storage", "events.await", "transfer"] },
+//   locale: "zh-CN", theme: { mode: "dark", tokens?: {...} }   // Host 可选提供，变化时发 "context" 事件
+// }
+
+// 先注册方法/订阅，再声明就绪：Host 在 ready 后才放行排队的调用，避免竞态
+app.expose("report.render", async (orderId: string, ctx) => renderTo(orderId), { allow: ["host"] });
+app.ready();
+```
+
+- `connect()` **幂等**：多次调用返回同一对象（多个库/组件都可以调用）。
+- **在 Graft 之外运行**（直接打开 App 的 dev server）：`connect()` 在超时后抛 `E_TARGET_UNAVAILABLE`；`connect({ fallback: "standalone" })` 则返回一个本地模拟 Host（方法未实现即报错、存储用当前源 OPFS/内存），方便开发与 AI 预览。`@graft/vite-plugin` 的 dev 模式提供完整模拟 Host（§SDK.7.4）。
+- **整页导航后重连**：App 内部的全页跳转（非 SPA）会使通道断开，新页面再次 `connect()` 时 SDK 恢复同一 instanceId 的会话（02/01 负责重新传递端口），已注册的 Host 侧订阅表按新页面重建。
+
+### SDK.4.2 GraftApp 接口
+
+```ts
+interface GraftApp extends Endpoint<AppId> {
+  readonly context: AppContext;
+
+  // —— 方法 ——
+  expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  call(target: Target, method: string, ...args: unknown[]): Promise<unknown>;
+  remote<C extends Contract>(target: Target, contract?: C): RemoteOf<C>;
+  /** 带调用选项的视图：app.with({ timeoutMs, signal }).call(target, method, ...args) */
+  with(opts: CallOptions): Pick<GraftApp, "call" | "remote" | "emit">;
+  requestPort(opts: { purpose: string }): Promise<MessagePort>;  // 附加 port（Worker/SW 直连 Host，02 §3.4）
+
+  // —— 事件 ——
+  on(event: string, fn: Handler, opts?: { from?: "host" | AppId | "*" | Array<"host" | AppId>; priority?: number }): Subscription;
+  once(event: string, opts?): Promise<unknown>;
+  emit(event: string, payload?: unknown, opts?: EmitOptions): Promise<EmitResult> | void;
+  declareEvent(name: string, opts: { allow?: AccessList; await?: boolean; cancelable?: boolean }): void;
+  onState(fn: (s: "connecting" | "ready" | "disconnected") => void): Unsubscribe;
+
+  // —— 存储（03 的面向对象 API 入口） ——
+  readonly storage: {                          // 完整语义见 03 §3.5
+    app(): Promise<Directory>;                 // app:<appId> 私有域根目录
+    shared(name: string): Promise<Directory>;  // shared:<name>；须在清单声明，经 policy.sharedStorage 授权，否则 E_STORAGE_DENIED
+    batch(fn: (b: BatchBuilder) => void, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<NodeInfo[]>; // 原子批量提交
+    lock<T>(name: string, fn: () => Promise<T>, opts?: { mode?: "exclusive" | "shared"; signal?: AbortSignal; timeoutMs?: number }): Promise<T>;
+    estimate(): Promise<{ domainUsage: number; domainQuota: number; originUsage: number; originQuota: number; persisted: boolean }>;
+    readonly persistent: boolean;              // 后端回退到内存时为 false
+  };
+
+  // —— 生命周期 ——
+  ready(): void;
+  onSuspend(fn: () => void | Promise<void>): Unsubscribe;   // 即将休眠：保存状态（时限 3 s）；封装 Host 事件 graft.lifecycle.suspend
+  onUpdate(fn: (e: { version: string }) => void | false): Unsubscribe; // 新版本已安装（graft.lifecycle.update，可等待可取消：返回 false 推迟重载）
+  onResume(fn: (snapshot?: JsonValue) => void): Unsubscribe;   // graft.lifecycle.resume
+  setSnapshot(data: JsonValue): void;           // 休眠时交给 Host 保存的小状态（≤ 64 KB），resume 时回传
+  setTitle(title: string): void;                // Host 可显示在标签页/窗口标题
+  reportRoute(route: string): void;             // SPA 路由变化（路由适配器会自动调用）
+  exit(): void;
+}
+
+type Target = "host" | AppId | { app: AppId; instance: InstanceId };   // 缺省实例时按 02 §5.4 选主实例
+interface CallOptions { signal?: AbortSignal; timeoutMs?: number; transfer?: Transferable[]; waitForProviderMs?: number; retry?: number }
+interface EmitOptions {
+  await?: boolean; cancelable?: boolean; timeoutMs?: number; transfer?: Transferable[];
+  subscriberTimeoutMs?: number;            // 每段订阅者超时，默认 3000（02 §6.3）
+  onError?: "continue" | "abort";          // 订阅者出错/超时：默认 continue
+}
+type Source = { kind: "host" } | { kind: "app"; appId: AppId; instanceId: InstanceId };  // 线协议同形
+type EmitResult<P = unknown> =
+  | { cancelled: false; payload: P; errors: { by: Source; error: GraftError }[] }
+  | { cancelled: true; payload: P; by: Source; reason?: string; errors: { by: Source; error: GraftError }[] };
+/** on() 返回值：可直接调用以退订；subscribed 在 Host 登记订阅且相关来源收到 interest 后 resolve（02 §6.5） */
+type Subscription = Unsubscribe & { subscribed: Promise<void>; onRevoked(fn: (e: GraftError) => void): void };
+type AccessList = "*" | "host" | Array<"host" | AppId | string /* 后缀通配 "com.acme.*" */>;
+```
+
+事件处理器签名（订阅者在可等待事件中更新 payload / 取消）：
+
+```ts
+app.on("erp.beforeDelete", (payload, ev) => {
+  ev.source;               // { kind: "host" } | { kind: "app", appId, instanceId } —— Host 保证
+  ev.awaitable; ev.cancelable; ev.signal;   // signal：事件超时或发出方中止时 abort
+  // 返回值非 undefined 即新 payload；否则使用（可被原地修改的）payload
+  if (payload.id === "locked") return ev.cancel("记录已锁定");   // 后续订阅者不再收到
+  return { ...payload, checkedBy: app.context.appId };          // 返回值成为下一个订阅者的 payload（返回 undefined = 不修改）
+});
+```
+
+### SDK.4.3 访问控制默认值（安全默认）
+
+| 对象 | 未声明 `allow` 时 | 理由 |
+|---|---|---|
+| Host 暴露的方法 | 所有已安装 App 可调 | Host 是有意提供服务，通常面向全部 App；敏感方法应显式收紧 |
+| App 暴露的方法 | **仅 Host**（及同 appId 的其他实例）；App 可显式 `allow: "*"` 允许任意其他 App 调用，或列出 appId / 后缀通配 | AI 生成的 App 往往不会考虑安全；默认不让别的 App 调用，遗漏时失败于安全一侧，错误 hint 会提示如何开放 |
+| App 声明/发出的事件 | 订阅者：Host + 所有 App（**普通**事件）；**可等待/可取消**事件：仅 Host | 可等待事件允许订阅者改写 payload/取消，等同于"能影响发出者"，默认收紧 |
+| 共享存储域 | 须在清单顶层 `storage.shared` 声明；再经 `policy.sharedStorage`（默认 `"acl"`：按域 ACL） | 细则见 03 |
+
+同时允许在清单里声明（`graft.json` 的 `exports.methods / exports.events`，01 定 schema），清单声明与代码中 `expose` 的 `allow` 取**交集**——清单是 Host 安装时可审阅、可展示给用户的静态权限面，代码不能放宽它。
+
+## SDK.5 类型化契约
+
+目标：一处定义方法与事件，Host 实现、App 调用（或反过来）都有完整类型检查和补全；运行时校验可选。
+
+### SDK.5.1 定义
+
+```ts
+// contracts/erp.ts —— 一个普通 TS 模块，可做成独立 npm 包（@acme/erp-contract），也可直接复制进 App
+import { defineContract, method, event, transfer } from "@graft/protocol";
+
+export const Erp = defineContract("erp", {
+  methods: {
+    getOrder: method<(id: string) => Order>(),
+    exportCsv: method<(query: OrderQuery) => Transfer<ArrayBuffer>>(),  // 返回值声明为零拷贝转移
+    importCsv: method<(data: Transfer<ArrayBuffer>) => { rows: number }>(),
+  },
+  events: {
+    orderChanged: event<{ id: string }>(),
+    beforeDelete: event<{ id: string; reason?: string }>({ await: true, cancelable: true }),
+  },
+});
+```
+
+- `defineContract(namespace, spec)` 返回的对象运行时只携带**名字和标志**（方法名列表、事件的 awaitable/cancelable、可选 schema），类型信息由泛型携带，体积几乎为零。
+- 方法全名 = `namespace.method`（`erp.getOrder`），与无契约的字符串 API 完全互通。
+- 命名校验（与 02 §4.4 一致）：全名须匹配 `/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/i`（camelCase 合法）、≤ 128 字符，否则 `defineContract` 抛 `E_INVALID_NAME`；namespace 为 `graft` 或以 `graft.` 开头时抛 `E_RESERVED`（仅 Host 内置契约例外）。订阅模式只允许末段通配 `ns.*`。
+- `Transfer<T>` 是类型标记：SDK 看到契约里声明了 transfer 的参数/返回值，会自动把其中的 ArrayBuffer/MessagePort/ReadableStream 放入 transfer list（02 负责线上语义）。动态 API 用 `transfer(buf)` 包装值达到同样效果。
+
+### SDK.5.2 使用
+
+```ts
+// Host 实现
+host.expose(Erp, {
+  async getOrder(id, ctx) { return db.get(id); },
+  async exportCsv(q) { const buf = await build(q); return transfer(buf); },
+  async importCsv(data) { return { rows: parse(data) } },
+}, { allow: ["com.acme.*"] });
+
+// App 调用
+const erp = app.remote("host", Erp);
+const order = await erp.getOrder("42");           // 类型：Order
+erp.getOrder(42);                                  // ✗ 编译错误
+app.on(Erp.events.beforeDelete, (p, ev) => ...);  // p 的类型自动推断；ev.cancel 可用（因为 cancelable）
+await app.emit(Erp.events.orderChanged, { id: "1" });
+```
+
+`RemoteOf<C>` 把每个方法映射为 `(...args) => Promise<Awaited<R>>`，并在每个方法上附加 `.with({ signal, timeoutMs })` 以传入调用选项而不污染参数列表：`erp.getOrder.with({ signal, timeoutMs: 5000 })("42")`（`.with()` 返回同签名函数；不用 `.call` 以免与 Function.prototype.call 冲突）。动态调用同构：`app.with({ signal }).call("host", "erp.getOrder", "42")`。选项字段统一为 `CallOptions`：`signal / timeoutMs / transfer / waitForProviderMs / retry`（语义见 02 §5.2）。
+
+### SDK.5.3 可选运行时 schema
+
+```ts
+import * as v from "valibot";            // 或 zod / arktype：任何实现 Standard Schema（standardschema.dev）的库
+export const Erp = defineContract("erp", {
+  methods: { getOrder: method({ args: [v.string()], returns: OrderSchema }) },  // 类型从 schema 推断
+});
+```
+
+- 采用 **Standard Schema** 接口（zod 3.24+、valibot 1.0、arktype 已实现），Graft 不依赖任何 schema 库。
+- 校验位置：**被调用方**校验入参（防御不可信 App）、调用方可选校验返回值（`validateReturns: true`，开发期开启）。Host 暴露给不可信 App 的方法强烈建议带 schema。
+- schema 还可导出为 JSON Schema（库支持时），用于生成给 AI 的 API 描述（§SDK.7.2）。
+
+### SDK.5.4 跨 App 的类型共享
+
+App 之间没有共享的构建过程（AI 各自生成、独立发布）。方案：
+1. 契约是普通 TS 源文件，Host 可以在注册表中"发布契约"（`host.contracts.publish(Erp)` 保存其 `.d.ts` 文本与 JSON Schema），AI 生成新 App 时从 Host 获取并放入工程（如 `graft add-contract erp`，在任何能运行 `@graft/pack` CLI 的环境中执行）。
+2. 运行时自省：`app.call("host", "graft.describe")` 返回 Host 和各 App 暴露的方法名、事件、允许名单（按调用者可见性过滤）及 JSON Schema。这是 AI 动态发现能力的入口，也可以生成文档。
+
+## SDK.6 框架绑定
+
+### SDK.6.1 React（Host 侧）
+
+```tsx
+import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graft/react/host";
+
+<GraftHostProvider options={{ runtime: { origin: "https://{app}.run.example.com" } }} fallback={<Spinner/>}>
+  <GraftApp
+    appId="com.acme.report"
+    params={{ orderId }}            // 变化时：默认发 "context" 事件而不是重载
+    route={route} onRouteChange={setRoute}
+    keepAlive                        // 卸载组件时休眠而非终止（路由切换回来快速恢复）
+    fallback={<Skeleton/>} errorFallback={(err, retry) => <Err onRetry={retry}/>}
+    onReady={inst => ...}
+    style={{ height: 600 }}
+  />
+</GraftHostProvider>
+```
+
+- `<GraftApp>` 在 StrictMode 下的双挂载做了防抖（同一 effect 周期内的 mount→unmount→mount 复用实例），避免启动两次。
+- 组件卸载：默认 `terminate`；`keepAlive` 时 `hibernate`，并按 `instanceId`（默认 = appId + 组件 key）在下次挂载时 resume。
+- `useInstance(appId)` 返回实例与 `state`，`useHostMethod(name, fn, deps)` 在组件生命周期内注册宿主方法。
+
+### SDK.6.2 React（App 侧）
+
+```tsx
+import { GraftProvider, useGraft, useRemote, useGraftEvent, useStorageFile } from "@graft/react/app";
+
+<GraftProvider fallback={<Loading/>} standalone="mock">  {/* connect 完成后才渲染子树，且自动 app.ready() */}
+  <Page/>
+</GraftProvider>
+
+function Page() {
+  const app = useGraft();
+  const erp = useRemote("host", Erp);
+  useGraftEvent(Erp.events.orderChanged, p => refetch(p.id));
+  const [text, save] = useStorageFile("app", "notes.md");   // 读/写 + 变更订阅（封装 03 的 file.watch()）
+}
+```
+
+路由适配：`@graft/react/app/router` 提供 react-router 的 `useGraftRouteSync()`（双向同步 `reportRoute`/`navigate`），vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
+
+### SDK.6.3 其他框架
+
+Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`，首期即可提供，因为它几乎只是 `mount` 的封装。
+
+## SDK.7 AI 生成 App 的友好性
+
+场景：ERP 内的 AI 助手接到"做一个按客户汇总逾期应收的看板"，在浏览器里生成并发布一个 App。为让这条路径成功率高、可迭代：
+
+### SDK.7.1 最小模板（无需构建）
+
+```
+my-app/
+  graft.json
+  index.html
+```
+
+```json
+{
+  "$schema": "https://graft.dev/schema/graft.v1.json",
+  "graft": 1,
+  "id": "com.acme.overdue-board",
+  "name": "逾期应收看板",
+  "version": "0.1.0",
+  "entry": "/index.html",
+  "uses": { "methods": ["erp.listInvoices"] },
+  "storage": { "shared": [{ "name": "acme.erp/invoices", "access": "r" }] }
+}
+```
+
+```html
+<!doctype html><meta charset="utf-8"><title>逾期应收看板</title>
+<div id="root">加载中…</div>
+<script type="module">
+  import { connect } from "/__graft/sdk/app.js";
+  const app = await connect();
+  const rows = await app.call("host", "erp.listInvoices", { overdue: true });
+  document.getElementById("root").textContent = JSON.stringify(rows);
+  app.ready();
+</script>
+```
+
+- 清单字段（以 01 最终 schema 为准）尽量少且有默认值；`$schema` 指向公开 JSON Schema，AI 与编辑器都能校验与补全。
+- 运行域提供 `/__graft/sdk/app.js`，无构建 App 直接 import——这是 AI 生成"小程序"最稳的路径：没有依赖安装、没有构建失败。需要第三方库时，把库文件随包放入（如 `vendor/preact.mjs`，相对路径 import），或在 App 自己的 HTML 中写 importmap。（Host 统一注入 importmap 列为 v2 未决问题，见 §SDK.11。）
+- 也提供构建模板：`create-graft-app --template vite-react`；在 WebPod 中 `npm create graft-app` 可用（node-fast + hostExec，构建在浏览器内完成）。
+
+### SDK.7.2 给 AI 的上下文
+
+- `@graft/app` 随包发布 `llms.txt`（API 速查、10 条规则：先 expose 再 ready、文件存储用 app.storage 而不是 localStorage、方法名命名空间等）与完整 `.d.ts`。
+- Host 运行时可生成"本 Host 能力说明"：`host.describeForAI({ forApp?: appId })` 输出 Markdown（可调用的 Host 方法及其签名/JSON Schema、可订阅事件、可用的共享存储域、其他 App 暴露且允许调用的方法）。ERP 的 AI 助手把它放进提示词即可，无需人工写文档。
+
+### SDK.7.3 应用侧集成示例：用 WebPod 在浏览器内构建并发布
+
+Graft 本身不依赖 WebPod，Host 也不要求跨源隔离。下面是一个**使用 Graft 的应用**自行引入 WebPod（只在需要构建的页面，例如 AI 工作台页面）时的流程；Graft 只参与 `validate / install / mount / publish`。
+
+```mermaid
+sequenceDiagram
+  participant AI as 应用内 AI
+  participant Pod as WebPod (浏览器内)
+  participant H as Graft Host
+  participant R as 运行域 iframe
+  AI->>Pod: 写入 /workspace/app/* （pod.fs）
+  AI->>Pod: pod.spawn("npm",["run","build"])（无构建模板则跳过）
+  Pod-->>AI: exit code + 输出
+  AI->>H: host.apps.validate({ directory | files })
+  H-->>AI: ValidationResult（结构化问题，含 hint）
+  AI->>H: host.apps.install(files, { draft: true })  // 草稿：派生 appId "<appId>--draft-<n>"，独立源与 Grant（01 §3.2）
+  AI->>H: host.mount(draftId, previewEl)
+  H->>R: 加载（01）
+  R-->>H: error / console / unhandledrejection（SDK.7.5）
+  H-->>AI: 运行时诊断 → 修复循环（再次 install 同一草稿，增量推送）
+  AI->>H: host.apps.publish(draftId)  // 经用户同意后：内容作为 appId 的新 active 版本（内容寻址，不重传），草稿删除
+```
+
+- 草稿用派生 appId 而不是"同 appId 的未激活版本"，因为 v1 不支持同一 App 同时运行两个版本（01 §8.2），而预览时正式版可能正在被用户使用。派生 id 的允许名单通配不隐式匹配（`com.acme.*` 不匹配 `com.acme.x--draft-1`），Grant 单独裁决；草稿的私有域 `app:<appId>--draft-<n>` 初始为空（如何用真实数据预览见 §SDK.11）。不需要并行预览时（例如 App 未在使用），也可 `install(source, { activate: false })` 后 `reload({ version })`。
+- `@graft/pack` 是纯 JS 库：可在 Host 页面直接调用（不进 Pod），也可在 Pod 里以 CLI 运行；输入文件映射或目录，输出 `.graft` 字节和 `ValidationResult`。
+- 安装源支持 `{ directory: FileSystemDirectoryHandle }` 与 `{ files }`：Pod 工作区文件经 `pod.fs` 读出后直接安装，不需要中间 zip（zip 仅用于导出/分发）。
+- 若应用希望 AI 在 Pod 里读写某 App 的数据（调试、迁移脚本、测试数据），可由应用代码用 `host.storage.domain(id)`（Host 是信任域）与 pod 的文件 API 自行同步或挂载；Graft 不提供 WebPod 专用包。
+- 版本：AI 每次迭代自动 `0.1.N`；`keepVersions` 保证可回滚；未激活版本可用于预览而不影响正在使用的用户。
+
+### SDK.7.4 开发与预览
+
+`@graft/vite-plugin` dev 模式：在 App 的 dev server 上叠加一个"模拟 Host"页（`/__graft/dev`），用 iframe 加载 App 本身，提供 Host 方法桩（从契约生成，返回 schema 示例数据或由 `graft.dev.ts` 实现）、内存存储、事件面板。WebPod 中跑 `vite dev` 后通过 `pod.net.expose` 预览即可看到该页。
+
+### SDK.7.5 运行时诊断回传
+
+清单 `diagnostics: boolean | { errors?: boolean; console?: boolean; early?: boolean }`（与 01 §2.4、附录一致）：`errors`（默认 true）App SDK 捕获 `error`、`unhandledrejection`；`console`（默认 false）捕获 `console.error/warn`；`early`（默认 false）由 SW 注入 `early.js`，捕获 connect 之前的错误并经窗口级 `diag` 消息上报（01 §5.4、02 §3.1）。`diagnostics: false` 全部关闭，`true` 等于全部默认值。以节流（每秒 ≤ 20 条、单条 ≤ 4 KB）方式作为 `instance.on("error")` 发给 Host。这是 AI"生成—运行—修复"闭环的关键输入。
+
+## SDK.8 资源与性能分析
+
+以下数值为量级估计，依据为 Chromium/Firefox 公开的进程模型文档与常见实测经验（标"估"），实现阶段需用 §SDK.8.7 的基准实测校准。
+
+### SDK.8.1 进程模型与内存
+
+| 浏览器 | 跨站 iframe 的进程 | 对 Graft 的含义 |
+|---|---|---|
+| Chrome/Edge 桌面 | 站点隔离（Site Isolation）：按**站点**（scheme + eTLD+1）分进程；跨站 iframe 为 OOPIF，单独渲染进程。同一站点的多个 iframe（即便子域不同）通常共享一个进程（受进程上限与内存压力调整） | 运行域与 Host 不同站点 ⇒ App 不在 Host 进程中（崩溃/卡顿隔离好）。默认部署（独立站点 + 每 App 子域，`*.run.example.com`，不入 PSL）下各 App 同属一个站点，一般**共享一个**渲染进程；若将来把运行域列入 Public Suffix List，每个子域成为独立站点 ⇒ **每个 App 一个进程** |
+| Chrome Android | 仅对部分站点（登录过、声明 COOP 的站点）做隔离，内存低时退化为共享 | 移动端多数情况下 App iframe 与 Host 可能同进程；不能依赖进程隔离做安全（安全靠同源策略本身，进程隔离是纵深防御） |
+| Firefox（Fission） | 按站点分进程，类似 Chrome | 同上 |
+| Safari | iframe 通常与顶层页同一 WebContent 进程（无完整站点隔离） | 无进程成本，但一个 App 的死循环会卡住 Host；必须依赖休眠和看门狗 |
+
+内存量级（桌面 Chrome，估）：
+
+| 项 | 量级 | 说明 |
+|---|---|---|
+| 新渲染进程基础开销 | 15–40 MB | V8 isolate、Blink 基础结构；同进程追加一个 iframe 只增加文档本身（约 2–10 MB 空页面） |
+| 最小 App（vanilla + App SDK） | 3–8 MB JS 堆 + DOM | |
+| 典型 React/Vue SPA App | 20–60 MB | 框架 + 组件 + 数据 |
+| 重型 App（图表大数据、编辑器） | 100 MB+ | |
+| 运行域 Service Worker | 每个运行域源一个 SW 线程/进程，约 5–15 MB；空闲约 30 s 被浏览器终止 | 子域每 App 一个源 ⇒ 每个活跃 App 一个 SW |
+| Host SDK 自身 | < 1 MB | 注册表索引、订阅表；包数据不常驻（存储中） |
+
+估算：10 个典型 App 同时运行，在默认部署（各 App 同站、共享进程）下约 15–40 MB + 10×(20–60) MB ≈ 250–650 MB（另有每个活跃 App 一个 SW）；若运行域入 PSL（每 App 一站点）再加 10×(15–40) MB 进程开销 ⇒ 约 400–1000 MB。**结论**：
+- 推荐默认 `maxLiveInstances = 8`（桌面）/ `3`（移动，按 `navigator.deviceMemory ≤ 4` 自动调整），其余休眠。
+- 运行域隔离粒度（01 §3.3）：**默认**为与 Host 不同站点的独立运行域、每 App 一个子域、**不入 PSL**。运行域通常不存放数据（App 数据在 Host 侧，03），与 Host 不同站点即可保证 App 影响不到 Host 所在域；各 App 不同源，DOM、存储、SW 由同源策略隔离。附带收益是各 App 共享渲染进程，内存更省。
+- 已知风险（保留说明）：① 同站 Cookie 信道——一个 App 可设置 `Domain=run.example.com` 的 Cookie 被其他 App 读到，可用作 App 间隐蔽信道或 Cookie 投掷；运行域服务器不发、不读 Cookie，Graft 不依赖 Cookie，影响限于 App 自身误用。② 共享进程——同进程的 App 之间理论上存在 Spectre 类侧信道。将来可选的加强项：把运行域列入 PSL（每 App 独立站点、独立进程），代价是进程数与内存上升（见上方估算），仍靠 LRU 休眠与 `maxLiveInstances`（§SDK.8.4）控制。
+
+### SDK.8.2 启动时延拆分
+
+冷启动（首次加载某版本，SW 未注册，估，桌面、运行域静态文件已缓存在 HTTP 缓存）：
+
+| 阶段 | 冷 | 温·直达（提示一致，01 §5.5） | 温·走 init（提示不一致/切换版本） | 说明 |
+|---|---|---|---|---|
+| 1 建 iframe 并导航 | 到 `/__graft/init`：20–100 ms（首次触网 + 新进程 30–80 ms） | 直接到 `<origin>/<route>`：新进程 30–80 ms | 到 `init?to=`：5–20 ms（304）+ 进程 | 新渲染进程创建是主要开销 |
+| 2 加载器握手 | < 2 ms | 无 | < 5 ms（两次往返） | postMessage + MessageChannel |
+| 3 包传输到运行域 | 1 MB 包：写入运行域 Cache 5–30 ms（ArrayBuffer 转移 O(1)） | 0 | 仅缺失部分（have/want） | 内容寻址，哈希相同即跳过 |
+| 4 SW 注册 + 安装 + 激活 | 50–300 ms | 0（SW 被回收时唤醒 20–100 ms） | 0 | 冷启动最大的固定成本之一 |
+| 5 App 首页与资源经 SW | 每请求 1–5 ms；首页 + 10 个资源 ≈ 10–40 ms | 同 | 同（多一次 replace 导航） | |
+| 6 App 解析执行到 `connect`+`ready` | 50–500 ms（框架相关） | 同（V8 代码缓存可降 20–40%） | 同 | |
+| **合计** | **约 0.2–1 s** | **约 0.1–0.6 s** | **约 0.12–0.65 s** | |
+
+可优化点：
+1. **温启动直达**（01 §5.5 已采纳）：Host 记录的 contentHash 提示一致时，iframe 直接 `src=<origin>/<route>`，无需 fragment 或注入；缓存被清由 catch-all 加载器自愈，版本不符由 App SDK hello 携带的 contentHash 发现后走 `init?to=` 增量推送。省去 init 页与一次导航。
+2. **按 App 预热**（`host.prewarm(appIds?)`）：每 App 一源，SW 与缓存属于该源，所以不能做跨 App 的通用空闲 iframe 池；改为在空闲时（`requestIdleCallback`）为"可能马上打开"的 App（最近使用、菜单中可见）推包并激活 SW，必要时 `prefetchOnly` 留一个隐藏 iframe。打开时省去阶段 3、4（推包与 SW 安装），保留隐藏 iframe 时再省阶段 1。
+3. **按 contentHash 去重的传输**：init 页先报告本地已有的哈希集合，Host 只发缺失文件（增量更新时只传改动的文件）。
+4. **按 App 预热**：清单 `preload`（01 §2.4 含义）让 Host 在空闲时为该 App 推包并激活 SW，与 `host.prewarm(appIds)` 相同机制。（SW 内存级预读因 SW 约 30 s 被回收而收益不确定，不采用。）
+5. **App SDK 内联**：无构建模板从运行域取 `/__graft/sdk/app.js`（长缓存、所有 App 共享 HTTP 缓存与 V8 代码缓存——在共享站点模式下）。
+6. **ready 之前排队调用**而不是让调用方轮询（§SDK.3.4）。
+
+### SDK.8.3 消息往返开销
+
+| 场景 | 估计 | 依据/说明 |
+|---|---|---|
+| Host↔App 一次空调用往返（同进程） | 0.05–0.2 ms | postMessage 走任务队列，两次排队 |
+| Host↔App 往返（跨进程 OOPIF） | 0.1–1 ms | IPC 跳转；繁忙主线程时受对方事件循环延迟支配（通常主导项） |
+| App→Host→App 转发 | 约 2× 上值 + Host 处理（ACL 检查 < 0.01 ms） | Host 主线程繁忙会放大延迟 |
+| 结构化克隆 | 约 200 MB/s–1 GB/s（视对象形态；大量小对象慢于大 ArrayBuffer） | 10 KB JSON 级对象 ≈ 0.05–0.2 ms |
+| 转移 ArrayBuffer | O(1)，与大小无关 | 发送方 buffer 被 detach |
+| SharedArrayBuffer | 需双方 cross-origin isolated；跨 agent cluster 不可共享 | 一般不可用，不作为默认路径（02） |
+
+结论与优化：
+- 对交互式调用（每帧 ≤ 几次）完全足够；**高频**场景（如每帧同步光标、批量小事件）需要：
+  - **批处理**：同一微任务内发出的多条消息合并为一帧（02 线协议支持 batch 帧），SDK 自动在 `queueMicrotask` 中刷出。
+  - **按需转发**（需求已定）：无订阅者时不发；订阅表在 Host 聚合并增量通告给各端，发出方本地即可判断是否需要发送——这同时省掉了一次跨进程跳转。
+  - **事件节流选项**：`app.emit(name, p, { coalesce: "latest" })` 同帧内只发最后一个。
+- 大数据：方法参数/返回 > 64 KB 的 ArrayBuffer 建议声明 Transfer；> 8 MB 或未知长度用 ReadableStream（02/03 定义流式跨通道传输，带背压）。
+- **Host 主线程是转发瓶颈**：Host 页面自身重（ERP 大表格）时，App 间转发延迟由 Host 的长任务决定。可选优化：把 Graft 路由器放在 Host 的 **SharedWorker/专用 Worker** 中（MessagePort 可转移到 Worker），转发不再经过 Host 主线程；Host 主线程只处理自己暴露的方法。推荐作为 `createHost({ router: "worker" })` 选项，非默认（增加复杂度与一次 Worker 启动成本约 20–50 ms）。
+
+### SDK.8.4 懒加载、休眠与回收
+
+| 层级 | 做法 | 恢复成本 | 内存 |
+|---|---|---|---|
+| 活跃（visible） | 正常运行 | — | 全量 |
+| 后台（hidden） | 容器不可见（`display:none` 或移出视口）；浏览器对不可见 iframe 会降低渲染与定时器频率 | 0 | 全量 |
+| 休眠（hibernated） | `onSuspend` 回调（≤ 3 s）→ 收集 `setSnapshot` → 移除 iframe；Host 保留实例记录、路由、快照、订阅声明 | 温启动 0.1–0.6 s + App 自身恢复 | ≈ 0（快照 ≤ 64 KB） |
+| 终止 | 清除实例记录 | 冷/温启动 | 0 |
+
+策略：
+- **懒加载**：`mount` 时容器不在视口内可延迟启动（`lazy: "visible"`，IntersectionObserver）。清单 `activation` 取值：`"on-open"`（默认，被 mount/launch 时启动）| `"on-demand"`（另可在被调用方法或收到 `wakeOn` 列出的事件/方法时由 Host 自动启动，受 `policy.onDemand` 约束）。
+- **LRU 休眠**：超出 `maxLiveInstances` 时休眠"最久不可见且未 keepAlive"的实例。
+- **内存压力信号**：`performance.measureUserAgentSpecificMemory()` 要求 Host cross-origin isolated（Chromium），而默认部署推荐 Host 不做 COI（README D17），所以通常**不可用**；主要依靠实例数上限与 `deviceMemory`，COI 部署下再用它按内存回收。`document.visibilitychange` 为 hidden 持续 N 分钟（默认 10）时休眠所有非 keepAlive 后台实例。
+- **休眠期间的订阅**：Host 保留已休眠实例的事件订阅声明；默认**丢弃**发往休眠实例的普通事件（不唤醒），清单 `wakeOn: ["erp.orderChanged"]` 的事件会唤醒并在 ready 后投递。方法调用按 §SDK.3.4 唤醒规则。
+- **看门狗**（Safari 与同进程场景尤其重要）：心跳超时（App 主线程卡死 > 10 s）报告 `unresponsive` 状态事件，Host 可选择 terminate（移除 iframe 在同进程时也能终止其脚本）。
+
+### SDK.8.5 跨 App 调用的直连优化（可选）
+
+需求规定跨 App 调用由 Host 转发、身份由 Host 保证。频繁通信的两个 App 可以由 Host **建立直连 MessageChannel**：Host 检查双方 ACL 后创建通道，把两端分别交给两个 App，并在交付时告知"此端口的对端身份是 X"（身份在建立时由 Host 绑定，之后无法冒充，因为端口只在两者之间）。代价：Host 不再看到每条消息（审计、动态撤销需要 Host 关闭通道）；允许名单只能在建立时检查一次。推荐：首期不做，保留在线协议中（02）的扩展位；实测表明转发成为瓶颈时再启用，且仅对 `trusted` App 或 Host 显式批准的对。
+
+### SDK.8.6 存储相关性能
+
+- 每次文件操作至少一次 Host 往返（0.1–1 ms）+ 后端耗时（OPFS 同步访问句柄在 Worker 中 < 0.1 ms/小读写；IndexedDB 事务 1–5 ms）。列出大目录用分页/异步迭代器，避免一次克隆上万条目。
+- 大文件读写走流 + 分块（建议 1 MB 块），转移 ArrayBuffer 避免复制；写入在 Host 侧用 OPFS 的 `createWritable` 或同步访问句柄（Worker）。
+- 配额：所有 App 的数据都落在 **Host 源**的配额中（这是"存储在宿主侧"的必然结果，也是好处：一个持久化授权 `navigator.storage.persist()` 覆盖所有 App）；Host SDK 提供按域用量统计和每域配额（03 §3.9）。WebKit 对 OPFS 文件按块计费，小文件实际占用可能远大于逻辑大小；03 的后端把 ≤ 64 KiB 的文件内联进 IndexedDB 并优先用 `createWritable` 写入（03 §3.9）。
+
+### SDK.8.7 需要建立的基准（实现阶段）
+
+1. 冷/温启动各阶段耗时（Performance marks：`graft:frame-created`、`init-loaded`、`package-ready`、`sw-active`、`app-connected`、`app-ready`），SDK 内置并通过 `instance.timings` 暴露。
+2. N=1/5/10/20 个典型 App 的进程数与内存（共享站点 vs 每 App 一站点；Chrome/Firefox/Safari）。
+3. 调用往返 p50/p99：Host↔App、App↔App（主线程路由 vs Worker 路由），空闲与 Host 主线程繁忙两种情况。
+4. 事件链（可等待事件，k 个订阅者跨 m 个 App）的总延迟。
+5. 存储吞吐：1 KB×10k 小文件、100 MB 大文件读写，OPFS vs IDB。
+
+## SDK.9 对其他章节的接口依赖
+
+| 章节 | 本章依赖的接口 |
+|---|---|
+| 01 加载/运行域 | 见 01 §14 对照表：`{app}` 占位（替换为 01 §3.2 的 key）、文件映射 + contentHash 与增量传输、清单字段（exports / uses / activation / wakeOn / diagnostics / preload / 顶层 storage）、early.js 早期错误捕获（01 §5.4）、直达（01 §5.5）、`/__graft/sdk/app.js`（01 §3.4） |
+| 02 通信 | (1) 线协议有版本号与能力协商（`capabilities`）；(2) 支持 batch 帧；(3) 心跳 ping/pong；(4) 调用携带超时/取消；(5) 事件订阅表在 Host 聚合并增量下发，使发送方本地判定是否需要发；(6) 错误序列化为 `GraftError` 形态（code/message/detail/hint）；(7) 预留"Host 建立 App 直连通道"的消息类型；(8) 整页导航后以同一 instanceId 恢复会话 |
+| 03 存储 | (1) App 侧入口为 `app.storage.app()` 与 `app.storage.shared(name)`，返回 `Directory` 对象；(2) Host 侧 `host.storage.domain(id).root()` 与 `usage()`；(3) 存储后端接口由 `createHost({ storage })` 注入，SDK 默认按 OPFS→IDB→memory 探测；(4) 共享域须在清单顶层 `storage.shared` 声明，授权经 `policy.sharedStorage`（默认 `"acl"`）；(5) 文件 watch 复用 02 事件 `graft.fs.change`，React 绑定 `useStorageFile` 封装 `file.watch()`；(6) 存储错误码统一 `E_STORAGE_*`（附录 §4） |
+
+## SDK.10 需考虑的问题与风险
+
+1. **API 面过大**：Host SDK 功能多，容易臃肿。对策：核心 `createHost / apps / mount / expose / emit / on` 六个概念放在文档首页，其余为进阶；按需入口拆分体积。
+2. **App SDK 版本与 Host 版本错配**：AI 生成的旧 App 长期存在。对策：线协议版本协商 + 至少支持前一个主版本；`/__graft/sdk/app.js` 随 Host 升级（无构建 App 自动获得新 SDK），bundle 进 App 的 SDK 走协商。
+3. **iframe 移动导致重载**：DOM 中移动 iframe 会重载（标准行为）。对策：`moveTo` 优先 `Element.moveBefore()`（Chromium 133+，保留状态），否则走休眠-恢复，文档明确告知；React 绑定避免因父组件重排移动 iframe（使用稳定 key）。
+4. **StrictMode / HMR 重复启动**：绑定层做去抖与实例复用。
+5. **ready 竞态**：App 在 ready 前收到调用；对策为先排队后放行，`GraftProvider` 自动在首个渲染提交后调用 ready。
+6. **休眠导致状态丢失**：App 未实现 `onSuspend`。对策：默认 keepAlive 对当前可见实例；LRU 仅针对不可见实例；快照 API 简单；清单可声明 `hibernate: false`（受 Host 策略约束）。
+7. **移动端资源**：进程/内存上限低，后台 iframe 可能被系统回收。对策：按 `deviceMemory` 降低 `maxLiveInstances`；把"iframe 被回收"作为 crashed 的一种并可自动恢复。
+8. **AI 生成代码的错误模式**：直接用 localStorage（存到运行域，不在 Host 侧，且被分区）、忘记 ready、方法名冲突、未声明 allow 导致调用失败。对策：`llms.txt` 规则、`validate` 静态检查（如扫描 localStorage 使用给出警告）、清晰的错误 hint。
+9. **调试困难**：跨 iframe 的调用链难追踪。对策：调用携带 traceId，`debug` 模式打印跨端调用链；`diagnostics()` 快照。
+
+## SDK.11 未决问题（附推荐）
+
+| # | 问题 | 推荐 |
+|---|---|---|
+| 1 | 运行域隔离粒度（影响进程数与预热） | 已定：独立站点 + 每 App 子域、不入 PSL（§SDK.8.1）；PSL 为未来可选加强项 |
+| 2 | App 方法未声明 allow 时的默认可见性 | 仅 Host（§SDK.4.3） |
+| 3 | 调用选项的传法：`.with({signal})` 还是尾参 | 已定：`.with()`（remote 方法与 `app.with()` 同构） |
+| 4 | 是否首期提供 Worker 路由（Host 主线程外转发） | 线协议与 API 预留，首期主线程实现，基准后决定 |
+| 5 | 是否首期提供 App 直连通道 | 否，预留扩展位 |
+| 6 | 运行时 schema 标准 | Standard Schema，零依赖 |
+| 7 | 包名 scope（`@graft` 可能已被占用） | 实施前检查 npm 可用性；备选 `@graftjs/*` |
+| 8 | 休眠时普通事件丢弃还是缓存 | 丢弃；仅清单 `wakeOn` 唤醒投递 |
+| 9 | App SDK 获取方式默认 | 无构建模板用运行域提供的 `/__graft/sdk/app.js`；构建型 App bundle 进包 |
+| 10 | 首期框架绑定范围 | React（两侧）+ Web Component（Host）；Vue/Svelte 后续 |
+| 11 | Host 统一注入 importmap（无构建 App 共用常用库） | v1 不做（importmap 须内联在文档中，只能由 SW 改写 HTML 注入，且需把 hash 追加进 CSP）；v2 作为可选 SW 注入评估，与 01 §5.4 的 early.js 注入同一机制 |
+| 12 | 草稿如何用真实数据预览（草稿私有域初始为空） | 推荐：Host 可选把正式版私有域快照复制到草稿域（`host.storage` export/import），或在 Grant 中授予草稿对正式版私有域的只读访问；默认空域，避免草稿误改生产数据 |
