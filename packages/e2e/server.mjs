@@ -38,6 +38,7 @@ const storageBundles = { "/storage.js": storageBundle("./src/storage-page.ts"), 
 // The benchmark pages (bench/bench.spec.ts): a real createHost, and the app it installs.
 const benchAlias = {
   ...storageAlias,
+  "@graft/sqlite": here("../sqlite/src/index.ts"),
   "@graft/host": here("../host/src/index.ts"),
   "@graft/app": here("../app/src/index.ts"),
 };
@@ -46,7 +47,12 @@ async function benchBundle(entry) {
   return r.outputFiles[0].contents;
 }
 let benchBundles = null;
-const benchFiles = () => (benchBundles ??= { "/bench.js": benchBundle("./bench/host.ts"), "/bench-app.js": benchBundle("./bench/app.ts") });
+const benchFiles = () =>
+  (benchBundles ??= {
+    "/bench.js": benchBundle("./bench/host.ts"),
+    "/bench-app.js": benchBundle("./bench/app.ts"),
+    "/sqlite-app.js": benchBundle("./bench/sqlite-app.ts"),
+  });
 
 const loaderHeaders = {
   "content-security-policy": "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors " + hostOrigin,
@@ -106,7 +112,12 @@ async function host(_req, res, url) {
   if (page && (page[1] || "/") in pages) return js(pages[page[1] || "/"]);
   if (p === "/storage.html") return html("storage", "/storage.js");
   if (p === "/bench.html") return html("bench", "/bench.js");
-  if (p === "/bench.js" || p === "/bench-app.js") return js(benchFiles()[p]);
+  if (p === "/bench.js" || p === "/bench-app.js" || p === "/sqlite-app.js") return js(benchFiles()[p]);
+  if (p === "/sqlite3.wasm") {
+    res.writeHead(200, { "content-type": "application/wasm", "cache-control": "no-store" });
+    res.end(await readFile(here("../../node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm")));
+    return;
+  }
   // The repository's examples and built packages, as examples/README.md serves them; the demo host's runtime
   // origin (http://{app}.localhost:8788) is pointed at this server.
   if (p.startsWith("/examples/") || /^\/packages\/[a-z]+\/dist\//.test(p)) return repoFile(res, p);

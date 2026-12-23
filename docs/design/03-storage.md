@@ -372,7 +372,12 @@ storage.persistent;         // 后端是否持久（Memory 回退时为 false）
 为 AI 生成代码与现有库降低门槛：
 
 - `fs.promises` 子集映射到上面的对象 API（已实现：`createFs(directory)`，含 readFile/writeFile/appendFile/readdir(withFileTypes)/stat/lstat/mkdir/rm/rmdir/unlink/rename/copyFile/access/exists/open；错误带 Node 的 `code`/`syscall`/`path`，`cause` 为 GraftError；`rename` 按 Node 语义覆盖目标；权限与链接不支持）；
-- SQLite-wasm VFS 适配（基于 `FileHandle` 随机访问，见 §3.11 性能注意）：后续阶段；
+- **SQLite**（包 `@graft/sqlite`，官方 `@sqlite.org/sqlite-wasm` 为 peer 依赖）：`openDatabase(sqlite3, file, { flushMs?, maxBytes?, readOnly?, snapshotBytes? })` 返回标准 `oo1.DB`，另有 `await db.flush()`、`await db.close()`。
+  - 约束：官方构建的 VFS 方法是同步的，Graft 存储是跨进程异步消息；没有跨源隔离（SAB + Atomics）就不能在 VFS 调用里等待。官方 `opfs` VFS 也因此要求 COOP/COEP，`opfs-sahpool` 则把数据放进 App 自己的运行域（与“数据在 Host 侧”相悖）。所以数据库**整个放在内存**（打开时整文件读入），变更**按序后写**。
+  - **内存上限** `maxBytes`（默认 256 MiB）：打开时文件更大即报 `E_STORAGE_UNSUPPORTED`（`detail: { size, maxBytes }`），运行中写过上限 SQLite 得到 `SQLITE_FULL`。
+  - **持久化滞后**：打开时 ≤ `snapshotBytes`（默认 16 MiB）的库在每次 sync 后整文件原子写入（多个提交合并为一次写，日志不落盘）；更大的库按页写：每个文件两次 sync 之间的写与截断成为一个有序操作（相邻脏页合并为 ≤ 64 KiB 的写，经 rw 句柄写入并 `flush`），回滚日志整文件写在它保护的页之前、删除在之后，所以落盘的总是 SQLite 请求序列的一个前缀，等价于在那一刻断电，由 SQLite 自己的日志恢复。两种方式下，已提交事务落盘的滞后都 ≤ `flushMs`（默认 50 ms）加写入时间；`await db.flush()` 等待落盘。某次写失败后不再写后续操作（否则不再是前缀），下一次 sync 向 SQLite 报 `SQLITE_IOERR`。
+  - 并发：非只读打开持有 rw 句柄，跨标签页独占（另一标签页 `E_STORAGE_BUSY`）；`{ readOnly: true }` 打开快照。
+  - 实测（e2e，Storage Worker，1 万行事务插入，重载页面后查询）：sqlite-wasm 初始化 30–50 ms；整写模式打开 13–24 ms、插入 90–130 ms、flush 13–29 ms、之后 100 个单行事务各 0.1–0.4 ms 且关闭（全部落盘）19–56 ms；按页模式插入 50–77 ms，100 个单行事务的后写在关闭时需 0.7–1.3 s（每个事务约 7–13 ms：日志、页、删除日志三次存储往返）；重载后打开 12–37 ms、查询 1.4–26 ms（Chromium / Firefox / WebKit）。
 - 与 WebPod 的配合不属于 Graft 包，作为应用侧集成示例给出（§3.13 D6）。
 
 ## 3.6 协议（数据面端口）
@@ -440,7 +445,7 @@ type FsResponse =
 | `move`（文件或目录，同域） | 原子、O(1)；跨域 move = copy + delete（非原子，API 文档注明，返回值标注 `atomic:false`） |
 | `remove recursive` | 元数据一个事务内摘除整棵子树（超过 1000 个节点的子树：同一事务里把子树根挂到无路径可达的回收区（父节点号 -1），对外立即消失并发出 `delete`；随后后台每个事务删 500 个节点，域用量随之下降；启动时的 sweep 继续未删完的回收区） |
 | `mkdir recursive` | 一个事务 |
-| `FileHandle` 写 | 非原子（与 POSIX 一致）；`flush()` 后持久；`close()` 时提交 size/mtime/etag |
+| `FileHandle` 写 | 非原子（与 POSIX 一致）；`flush()` 后持久，并像 fsync 一样把 size/mtime/etag 提交到元数据（他处 `stat`/读取随之可见，崩溃后大小不回退）；`close()` 同样提交 |
 
 ### 3.7.2 FileHandle 打开模式与多写者
 

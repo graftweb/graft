@@ -19,6 +19,9 @@
       "@graft/app-fs": [
         "packages/app-fs/src/index.ts"
       ],
+      "@graft/sqlite": [
+        "packages/sqlite/src/index.ts"
+      ],
       "@graft/host": [
         "packages/host/src/index.ts"
       ],
