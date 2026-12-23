@@ -11,7 +11,7 @@
     "smoke": "node node_modules/@graftweb/runtime/deploy/cloudflare/smoke.mjs"
   },
   "dependencies": {
-    "@graftweb/runtime": "^0.1.0"
+    "@graftweb/runtime": "^0.1.1"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
