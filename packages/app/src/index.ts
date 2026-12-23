@@ -15,12 +15,27 @@ export function connect(opts: ConnectOptions = {}): Promise<GraftApp> {
 }
 
 export { GraftApp } from "./app.js";
-export type { AppOptions } from "./app.js";
 export type { ConnectOptions } from "./connect.js";
 export type { AppContext } from "./context.js";
 export type { DeclareEventOptions, ExposeOptions, JsonValue } from "./deps.js";
 export type { LazyStorage } from "./app.js";
-export type { AppStorage, Directory, Entry, File, FileHandle } from "./storage/index.js";
+export type { AppStorage, Directory, Entry, File, FileHandle, FileWriteOptions } from "./storage/index.js";
 export type { NavigateHook, ResumeHook, SuspendHook, UpdateHook } from "./lifecycle.js";
-export { GraftError, defineContract, event, method, transfer } from "@graft/protocol";
-export type { CallContext, CallOptions, EmitOptions, EmitResult, EventContext, Source, Subscription, Target, Transfer } from "@graft/protocol";
+export { GraftError, defineContract, event, isGraftError, method, transfer } from "@graft/protocol";
+export type {
+  CallContext,
+  CallOptions,
+  ChangeRecord,
+  Contract,
+  EmitOptions,
+  EmitResult,
+  EventContext,
+  GraftErrorCode,
+  NodeInfo,
+  RemoteOf,
+  Source,
+  SubscribeOptions,
+  Subscription,
+  Target,
+  Transfer,
+} from "@graft/protocol";

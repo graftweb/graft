@@ -2,12 +2,22 @@
   "name": "@graft/protocol",
   "version": "0.0.0",
   "description": "Wire protocol, manifest schema, error codes and contract helpers shared by Graft hosts and apps",
+  "keywords": [
+    "graft",
+    "protocol",
+    "rpc",
+    "postmessage",
+    "sandbox",
+    "micro-frontends"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/protocol"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/protocol#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -24,5 +34,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "publishConfig": {
+    "access": "public"
+  }
 }

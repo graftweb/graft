@@ -2,12 +2,19 @@
   "name": "@graft/vite-plugin",
   "version": "0.0.0",
   "description": "Vite plugin for Graft apps: graft.json, a simulated host in development, a .graft after build",
+  "keywords": [
+    "graft",
+    "vite",
+    "vite-plugin"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/vite-plugin"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/vite-plugin#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -21,6 +28,9 @@
     "dist"
   ],
   "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
@@ -35,5 +45,8 @@
   },
   "devDependencies": {
     "vite": "^6.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
