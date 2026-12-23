@@ -21,4 +21,12 @@ test("the devtools panel shows instances and an app's error", async ({ page }) =
 
   await page.locator("[data-graft-devtools] button[data-tab=storage]").click();
   await expect(panel).toContainText("app:dev.graft.example.notes", { timeout: 5_000 });
+
+  // The router's tables and its message log.
+  await page.locator("[data-graft-devtools] button[data-tab=subscriptions]").click();
+  await expect(panel).toContainText("demo.listOrders", { timeout: 5_000 });
+  await expect(panel).toContainText("demo.orderChanged");
+  await page.locator("[data-graft-devtools] button[data-tab=messages]").click();
+  await page.click("#emit");
+  await expect(panel).toContainText("demo.listOrders", { timeout: 5_000 });
 });
