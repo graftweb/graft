@@ -3,3 +3,5 @@ export type { FrameOptions, FrameSpec, RuntimeProvider, SwRuntimeOptions } from 
 export { BASELINE_CSP, buildCsp } from "./csp.js";
 export { createLoaderService, localStorageHints, memoryHints, RUNTIME_VERSION } from "./loader.js";
 export type { DeliveryHints, LoaderService, LoaderServiceOptions, LoaderTarget } from "./loader.js";
+export { facadeRegistry, graftRuntime } from "./facade.js";
+export type { GraftRuntime, GraftRuntimeOptions } from "./facade.js";

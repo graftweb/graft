@@ -39,6 +39,7 @@ export interface InstalledVersion {
   contentHash: string;
   installedAt: number;
   size: number;
+  active: boolean;
 }
 
 export interface InstalledApp {
@@ -70,7 +71,8 @@ export type RegistryEvent = "installed" | "updated" | "uninstalled";
 
 export interface Registry {
   install(source: PackageSource, opts?: InstallOptions): Promise<InstalledApp>;
-  publish(draftId: string, opts?: { activate?: boolean; keepVersions?: number }): Promise<InstalledApp>;
+  /** Install a draft's package as a version of its base app; deleteDraft uninstalls the draft id afterwards. */
+  publish(draftId: string, opts?: { activate?: boolean; keepVersions?: number; deleteDraft?: boolean }): Promise<InstalledApp>;
   validate(source: PackageSource): Promise<ValidationResult>;
   list(): Promise<InstalledApp[]>;
   get(appId: string): Promise<InstalledApp | undefined>;
@@ -82,7 +84,15 @@ export interface Registry {
   blob(hash: string): Promise<Blob>;
   grant(appId: string): Promise<Grant>;
   setGrant(appId: string, grant: Grant): Promise<void>;
-  on(type: RegistryEvent, fn: (app: { appId: string; version?: string }) => void): () => void;
+  on(type: RegistryEvent, fn: (e: RegistryChange) => void): () => void;
+}
+
+export interface RegistryChange {
+  appId: string;
+  /** The version installed or activated. */
+  version?: string;
+  /** Set when the active version changed: the one before. */
+  previousVersion?: string;
 }
 
 export interface RegistryOptions {
@@ -93,9 +103,10 @@ export interface RegistryOptions {
   now?: () => number;
 }
 
+type StoredVersion = Omit<InstalledVersion, "active">;
 interface AppRecord {
   active: string | null;
-  versions: Record<string, InstalledVersion>;
+  versions: Record<string, StoredVersion>;
   grant: Grant;
   draftOf?: string;
 }
@@ -124,8 +135,8 @@ export function createRegistry(opts: RegistryOptions): Registry {
   const { store } = opts;
   const now = opts.now ?? Date.now;
   const exclusive = serializer();
-  const listeners = new Map<RegistryEvent, Set<(a: { appId: string; version?: string }) => void>>();
-  const emit = (t: RegistryEvent, a: { appId: string; version?: string }) => listeners.get(t)?.forEach((fn) => { try { fn(a); } catch { /* listener errors are theirs */ } });
+  const listeners = new Map<RegistryEvent, Set<(a: RegistryChange) => void>>();
+  const emit = (t: RegistryEvent, a: RegistryChange) => listeners.get(t)?.forEach((fn) => { try { fn(a); } catch { /* listener errors are theirs */ } });
 
   const load = async (): Promise<RegistryData> => (await store.getJSON<RegistryData>(KEY)) ?? { apps: {}, drafts: {} };
   const save = (d: RegistryData) => store.setJSON(KEY, d);
@@ -189,6 +200,7 @@ export function createRegistry(opts: RegistryOptions): Registry {
     for (const [h, b] of blobs) if (!present[i++]) await store.put(b, { sha256: h });
     await store.setJSON(indexKey(index.contentHash), index);
     const prev = d.apps[appId];
+    const prevActive = prev?.active ?? undefined;
     const decided = await (opts.decide ?? ((m) => requestedGrant(m)))(index.manifest, prev?.grant);
     const grant: Grant = { ...decided, ...o.grant };
     const rec: AppRecord = prev ?? { active: null, versions: {}, grant, ...(o.draftOf ? { draftOf: o.draftOf } : {}) };
@@ -202,7 +214,8 @@ export function createRegistry(opts: RegistryOptions): Registry {
     d.apps[appId] = rec;
     await save(d);
     await collect(d, removed);
-    emit(prev ? "updated" : "installed", { appId, version: index.version });
+    const changed = prevActive !== undefined && prevActive !== rec.active;
+    emit(prev ? "updated" : "installed", { appId, version: index.version, ...(changed ? { previousVersion: prevActive } : {}) });
     return (await describe(appId, rec))!;
   };
 
@@ -233,7 +246,19 @@ export function createRegistry(opts: RegistryOptions): Registry {
       const index: PackageIndex = {
         ...hashed, contentHash, createdAt: new Date(now()).toISOString(), ...(di.provenance ? { provenance: di.provenance } : {}),
       };
-      return add(parsed.base, index, new Map(), o, d);
+      const app = await add(parsed.base, index, new Map(), o, d);
+      if (o.deleteDraft) {
+        const d2 = await load();
+        const dr = d2.apps[draftId];
+        if (dr) {
+          const removed = Object.values(dr.versions).map((v) => v.contentHash);
+          delete d2.apps[draftId];
+          await save(d2);
+          await collect(d2, removed);
+          emit("uninstalled", { appId: draftId });
+        }
+      }
+      return app;
     }),
 
     async validate(source) {
@@ -252,15 +277,17 @@ export function createRegistry(opts: RegistryOptions): Registry {
       return r ? describe(appId, r) : undefined;
     },
     async versions(appId) {
-      return Object.values(record(await load(), appId).versions).sort((a, b) => a.installedAt - b.installedAt);
+      const r = record(await load(), appId);
+      return Object.values(r.versions).sort((a, b) => a.installedAt - b.installedAt).map((v) => ({ ...v, active: v.version === r.active }));
     },
     setActiveVersion: (appId, version) => exclusive(async () => {
       const d = await load();
       const r = record(d, appId);
       if (!r.versions[version]) throw new GraftError("E_NOT_FOUND_APP", appId + " has no version " + version);
+      const previousVersion = r.active ?? undefined;
       r.active = version;
       await save(d);
-      emit("updated", { appId, version });
+      emit("updated", { appId, version, ...(previousVersion ? { previousVersion } : {}) });
     }),
     uninstall: (appId) => exclusive(async () => {
       const d = await load();
