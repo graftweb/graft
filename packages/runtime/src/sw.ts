@@ -1,7 +1,7 @@
 import { decodePathname, resolveRoute } from "@graft/protocol";
 import { fileHeaders, parseRange } from "./serve.js";
-import { BLOBS_CACHE, CLIENTS_DB, CURRENT_KEY, META_CACHE, blobKey, keysOf, packKey, pkgKey } from "./shared.js";
-import type { RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";
+import { BLOBS_CACHE, CLIENTS_DB, CURRENT_KEY, META_CACHE, PENDING_TTL_MS, blobKey, keysOf, packKey, pkgKey } from "./shared.js";
+import type { PendingWrite, RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -25,7 +25,10 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T
   }));
 }
 
+/** clientId → contentHash, and when it was bound: a navigation's client is not listed by clients.matchAll until its document runs. */
 const bindings = new Map<string, string>();
+const boundAt = new Map<string, number>();
+const BINDING_GRACE_MS = 60_000;
 let bindingsLoaded: Promise<void> | null = null;
 function loadBindings(): Promise<void> {
   return (bindingsLoaded ??= (async () => {
@@ -46,6 +49,7 @@ function loadBindings(): Promise<void> {
 function bind(clientId: string, contentHash: string): void {
   if (!clientId) return;
   bindings.set(clientId, contentHash);
+  boundAt.set(clientId, Date.now());
   tx("readwrite", (s) => void s.put(contentHash, clientId)).catch(() => undefined);
 }
 
@@ -148,13 +152,18 @@ self.addEventListener("fetch", (e) => {
 
 // ---- lifecycle and garbage collection ----
 
-/** Drops bindings of clients that are gone, then packages no client uses (except the current one), then their files. */
+/**
+ * Drops bindings of clients that are gone, then packages no client uses (except the current one), then files no kept
+ * package needs. Packages a loader is still writing (a recent pending record) are kept whole.
+ */
 async function gc(): Promise<void> {
   await loadBindings();
   const live = new Set((await self.clients.matchAll({ includeUncontrolled: true, type: "all" })).map((c) => c.id));
+  const now = Date.now();
   for (const id of [...bindings.keys()]) {
-    if (!live.has(id)) {
+    if (!live.has(id) && now - (boundAt.get(id) ?? 0) > BINDING_GRACE_MS) {
       bindings.delete(id);
+      boundAt.delete(id);
       tx("readwrite", (s) => void s.delete(id)).catch(() => undefined);
     }
   }
@@ -162,8 +171,16 @@ async function gc(): Promise<void> {
   const used = new Set([...bindings.values(), ...(cur ? [cur] : [])]);
   const meta = await caches.open(META_CACHE);
   const keep = new Set<string>();
+  const keepPacks: string[] = [];
   for (const req of await meta.keys()) {
     const p = new URL(req.url).pathname;
+    if (p.startsWith("/__graft/meta/pending/")) {
+      const w = (await (await meta.match(req))?.json().catch(() => null)) as PendingWrite | null;
+      if (!w || Date.now() - w.since > PENDING_TTL_MS) { await meta.delete(req); continue; }
+      for (const h of w.blobs) keep.add(blobKey(h));
+      keepPacks.push("/__graft/pack/" + w.contentHash + "/");
+      continue;
+    }
     if (!p.startsWith("/__graft/meta/pkg/")) continue;
     const h = p.slice("/__graft/meta/pkg/".length);
     if (!used.has(h)) { await meta.delete(req); indexes.delete(h); continue; }
@@ -173,7 +190,7 @@ async function gc(): Promise<void> {
   const blobs = await caches.open(BLOBS_CACHE);
   for (const req of await blobs.keys()) {
     const p = new URL(req.url).pathname;
-    if (!keep.has(p)) { await blobs.delete(req); packs.delete(p); }
+    if (!keep.has(p) && !keepPacks.some((k) => p.startsWith(k))) { await blobs.delete(req); packs.delete(p); }
   }
 }
 
@@ -201,7 +218,14 @@ self.addEventListener("message", (e) => {
     })());
   } else if (m?.type === "gc") done(gc());
   else if (m?.type === "purge") done(purge());
-  else if (m?.type === "state") done(Promise.resolve({ current: current ?? null, bindings: bindings.size }));
+  else if (m?.type === "state") {
+    done((async () => ({
+      current: current ?? null,
+      bindings: Object.fromEntries(bindings),
+      clients: (await self.clients.matchAll({ includeUncontrolled: true, type: "all" })).map((c) => c.id),
+      self: (e.source as Client | null)?.id ?? null,
+    }))());
+  }
 });
 
 self.addEventListener("install", () => { void self.skipWaiting(); });
@@ -209,6 +233,5 @@ self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith("graft-") && k !== BLOBS_CACHE && k !== META_CACHE) await caches.delete(k);
     await self.clients.claim();
-    await gc().catch(() => undefined);
   })());
 });

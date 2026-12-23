@@ -9,6 +9,14 @@ export const blobKey = (h: string) => "/__graft/blob/" + h;
 export const packKey = (contentHash: string, n: number) => "/__graft/pack/" + contentHash + "/" + n;
 export const CURRENT_KEY = "/__graft/meta/current";
 export const pkgKey = (contentHash: string) => "/__graft/meta/pkg/" + contentHash;
+/** A package being written: what it will need, so that a collection meanwhile keeps it (PENDING_TTL_MS). */
+export const pendingKey = (contentHash: string) => "/__graft/meta/pending/" + contentHash;
+export const PENDING_TTL_MS = 120_000;
+export interface PendingWrite {
+  contentHash: string;
+  blobs: string[];
+  since: number;
+}
 
 /** Files below this size are written into per-version packs, larger ones content-addressed one by one. */
 export const PACK_THRESHOLD = 64 * 1024;

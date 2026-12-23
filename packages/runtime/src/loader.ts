@@ -2,8 +2,8 @@ import { BOOT_METHODS } from "@graft/protocol";
 import type { BootBeginRequest, BootPlan } from "@graft/protocol";
 import { connectLoader } from "./client.js";
 import type { BootClient } from "./client.js";
-import { BLOBS_CACHE, CURRENT_KEY, META_CACHE, PACK_LIMIT, PACK_THRESHOLD, blobKey, keysOf, packKey, pkgKey } from "./shared.js";
-import type { RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";
+import { BLOBS_CACHE, CURRENT_KEY, META_CACHE, PACK_LIMIT, PACK_THRESHOLD, blobKey, keysOf, packKey, pendingKey, pkgKey } from "./shared.js";
+import type { PendingWrite, RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";
 import { VERSION } from "./version.js";
 
 const BATCH_FILES = 128;
@@ -153,8 +153,11 @@ async function run(): Promise<void> {
       for (const k of keysOf(idx)) if (!(await blobs.match(k))) { idx = undefined; break; }
     }
     if (!idx) {
+      const pending: PendingWrite = { contentHash: plan.contentHash, blobs: Object.values(plan.files).map((f) => f.h), since: Date.now() };
+      await meta.put(pendingKey(plan.contentHash), new Response(JSON.stringify(pending)));
       idx = await store(client, plan);
       await meta.put(pkgKey(plan.contentHash), new Response(JSON.stringify(idx), { headers: { "content-type": "application/json" } }));
+      await meta.delete(pendingKey(plan.contentHash));
     }
     await meta.put(CURRENT_KEY, new Response(JSON.stringify({ contentHash: plan.contentHash }), { headers: { "content-type": "application/json" } }));
     const w = await activeWorker(await reg);
