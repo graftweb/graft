@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Notes</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 1rem; }
+  textarea { width: 100%; height: 6rem; }
+</style>
+<h1>Notes <small id="who"></small></h1>
+<p id="overdue">Loading…</p>
+<textarea id="text" placeholder="Notes are saved in this app's storage domain"></textarea>
+<button id="save">Save</button>
+<button id="fail">Throw an error</button>
+<script type="module">
+  import { connect } from "/__graft/sdk/app.js";
+
+  const app = await connect({ fallback: "standalone" });
+  const $ = (id) => document.getElementById(id);
+  $("who").textContent = "· " + app.context.host.name + " · " + (app.context.params.greeting ?? "");
+
+  // Orders come from the host; it re-sends an event when one changes.
+  async function showOverdue() {
+    const rows = await app.call("host", "demo.listOrders", { overdue: true });
+    $("overdue").textContent = rows.map((o) => o.customer + ": " + o.total).join(", ") || "nothing overdue";
+  }
+  app.on("demo.orderChanged", showOverdue, { from: "host" });
+
+  // Notes live in the host's storage, in this app's private domain (docs/design/03 §3.5).
+  const file = (await app.storage.app()).file("notes.txt");
+  if (await file.exists()) $("text").value = await file.readText();
+  $("save").onclick = () => file.writeText($("text").value);
+
+  // Unsaved text survives hibernation as a snapshot.
+  app.onSuspend(() => app.setSnapshot({ draft: $("text").value }));
+  app.onResume((snapshot) => {
+    if (snapshot?.draft !== undefined) $("text").value = snapshot.draft;
+  });
+
+  $("fail").onclick = () => {
+    throw new Error("an error the host sees in instance.on('error')");
+  };
+
+  await showOverdue();
+  app.setTitle("Notes");
+  app.ready();
+</script>
