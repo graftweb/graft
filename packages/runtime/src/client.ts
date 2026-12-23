@@ -1,5 +1,5 @@
-import { BOOT_METHODS, PROTOCOL_RANGE, fromWireError, isWelcomeMessage } from "@graft/protocol";
-import type { HelloMessage, PortMessage, WelcomeMessage } from "@graft/protocol";
+import { BOOT_METHODS, PROTOCOL_RANGE, fromWireError, isWelcomeMessage } from "@graftweb/protocol";
+import type { HelloMessage, PortMessage, WelcomeMessage } from "@graftweb/protocol";
 
 /**
  * The loader's end of a channel (docs/design/02 §3.1): it says hello to the window that embeds it, takes the port

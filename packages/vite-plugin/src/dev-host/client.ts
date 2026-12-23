@@ -3,8 +3,8 @@
  * through a real router; stub host methods, a message log, and forms to call the
  * app's methods and emit host events. Runs in the browser.
  */
-import { VERSION } from "@graft/host";
-import { createRouter, createStorageService, type ChannelEvent } from "@graft/host/internal";
+import { VERSION } from "@graftweb/host";
+import { createRouter, createStorageService, type ChannelEvent } from "@graftweb/host/internal";
 
 export interface DevStubs {
   /** Host methods the app may call, by full name. */

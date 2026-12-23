@@ -1,5 +1,5 @@
 {
-  "name": "@graft/app-fs",
+  "name": "@graftweb/app-fs",
   "version": "0.0.0",
   "description": "A node:fs/promises-style subset over Graft app storage",
   "keywords": [
@@ -33,8 +33,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@graft/app": "0.0.0",
-    "@graft/protocol": "0.0.0"
+    "@graftweb/app": "0.0.0",
+    "@graftweb/protocol": "0.0.0"
   },
   "publishConfig": {
     "access": "public"

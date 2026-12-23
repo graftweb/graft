@@ -1,11 +1,11 @@
-# @graft/host-tauri
+# @graftweb/host-tauri
 
 Graft hosts in Tauri 2 (docs/design/01 §10.2): apps on a custom protocol, each on an origin of its own
 (graft://<key>/), served from a package store on disk without a service worker; and a storage backend whose file
 contents live on disk under the application's data directory.
 
-    import { createHost } from "@graft/host";
-    import { tauriBackend, tauriRuntime } from "@graft/host-tauri";
+    import { createHost } from "@graftweb/host";
+    import { tauriBackend, tauriRuntime } from "@graftweb/host-tauri";
 
     const host = await createHost({
       runtime: { origin: "graft://{app}", provider: tauriRuntime() },
@@ -17,7 +17,7 @@ The Rust side is the plugin in tauri-plugin/ (crate tauri-plugin-graft):
     tauri::Builder::default().plugin(tauri_plugin_graft::init())
 
 with the permission "graft:default" in the host window's capability. Ship the app SDK for apps without a build step
-with the frontend: copy @graft/runtime's dist/site/__graft/sdk/ to your frontend's __graft/sdk/; the protocol serves
+with the frontend: copy @graftweb/runtime's dist/site/__graft/sdk/ to your frontend's __graft/sdk/; the protocol serves
 it to every app at /__graft/sdk/app.js.
 
 | | |

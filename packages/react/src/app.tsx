@@ -10,8 +10,8 @@ import {
   type ExposeOptions,
   type GraftApp,
   type Target,
-} from "@graft/app";
-import type { Contract, RemoteOf, SubscribeOptions } from "@graft/protocol";
+} from "@graftweb/app";
+import type { Contract, RemoteOf, SubscribeOptions } from "@graftweb/protocol";
 
 const AppCtx = createContext<GraftApp | null>(null);
 

@@ -1,6 +1,6 @@
 // The host page of the benchmarks (bench/bench.spec.ts): a real createHost with apps in iframes.
-import { createHost, type AppInstance } from "@graft/host";
-import { transfer } from "@graft/protocol";
+import { createHost, type AppInstance } from "@graftweb/host";
+import { transfer } from "@graftweb/protocol";
 
 const q = new URLSearchParams(location.search);
 const storage = q.get("storage") ?? "page";

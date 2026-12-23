@@ -1,4 +1,4 @@
-import type { BootPlan, FileEntry } from "@graft/protocol";
+import type { BootPlan, FileEntry } from "@graftweb/protocol";
 
 /** Cache Storage and IndexedDB names of the runtime origin (docs/design/01 §5.2). Bump the format to drop old layouts. */
 export const BLOBS_CACHE = "graft-v1-blobs";

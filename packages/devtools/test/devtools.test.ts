@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, test } from "vitest";
-import type { GraftHost, TraceEntry } from "@graft/host";
+import type { GraftHost, TraceEntry } from "@graftweb/host";
 import { mountDevtools, type Devtools } from "../src/index.js";
 
 type Listener = (...a: any[]) => void;

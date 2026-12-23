@@ -4,7 +4,7 @@ For maintainers.
 
 ## Versions
 
-Every published package shares one version (lockstep): the tag `vX.Y.Z` releases `@graft/*@X.Y.Z` and `create-graft-app@X.Y.Z`. Their dependencies on each other are pinned to that version, peer dependencies (`@graft/react`'s) are `^X.Y.Z`. The repository itself stays at `0.0.0`: `scripts/release/version.mjs` sets the versions on a release's checkout and is not committed. Versions before 1.0.0 may break APIs in minor releases; release notes say how to upgrade. A tag `vX.Y.Z-rc.N` is a release candidate (a GitHub pre-release, npm dist-tag `next`).
+Every published package shares one version (lockstep): the tag `vX.Y.Z` releases `@graftweb/*@X.Y.Z` (`@graftweb/create` included). Their dependencies on each other are pinned to that version, peer dependencies (`@graftweb/react`'s) are `^X.Y.Z`. The repository itself stays at `0.0.0`: `scripts/release/version.mjs` sets the versions on a release's checkout and is not committed. Versions before 1.0.0 may break APIs in minor releases; release notes say how to upgrade. A tag `vX.Y.Z-rc.N` is a release candidate (a GitHub pre-release, npm dist-tag `next`).
 
 The packages, in publishing order, are listed in `scripts/release/packages.mjs`. The Tauri plugin crate (`packages/host-tauri/tauri-plugin`, `tauri-plugin-graft`) is not published by these workflows yet; until it is, Tauri hosts depend on it by git tag.
 

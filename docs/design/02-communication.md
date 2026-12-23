@@ -8,7 +8,7 @@
 
 **目标**
 
-- App 只依赖 @graft/app 即可与 Host 及其他 App 通信；连接建立、重连、路由、序列化、超时、取消、背压全部由 Graft 处理。
+- App 只依赖 @graftweb/app 即可与 Host 及其他 App 通信；连接建立、重连、路由、序列化、超时、取消、背压全部由 Graft 处理。
 - 方法：在 Host 或 App 侧注册，Host 或其他 App 远程调用；跨 App 调用由 Host 转发；Buffer 等参数可声明零拷贝转移。
 - 事件：发出者决定是否等待；可等待事件的 payload 按订阅者顺序链式更新；可声明为可取消；按需转发（无订阅者则不跨侧）。
 - 安全：Host 是信任域，调用者/发出者身份始终由 Host 注入；App 可为每个方法/事件设置允许名单。
@@ -29,7 +29,7 @@
 ## 2. 分层
 
 ~~~
-┌──────────── App SDK (@graft/app) ────────────┐   ┌──────────── Host SDK (@graft/host) ───────────┐
+┌──────────── App SDK (@graftweb/app) ────────────┐   ┌──────────── Host SDK (@graftweb/host) ───────────┐
 │ 方法 expose/call · 事件 on/emit · 存储代理    │   │ 方法 expose/call · 事件 · 存储服务 · 策略       │
 │ ── RPC 层：id 分配、超时、取消、错误、转移   │   │ ── Router：身份注入、ACL、转发、订阅聚合       │
 │ ── 流层：PortStream（信用窗口）               │   │ ── 流层                                       │
@@ -225,7 +225,7 @@ sequenceDiagram
 
 ### 5.3 转移声明（零拷贝）
 
-- **参数**：调用方在 transfer 选项中列出要转移的对象，或用 @graft/protocol 的标记 transfer(value, [buf])（同 Comlink 习惯）；也可在 expose 时声明 transferArgs:"auto"，由调用方 SDK 自动收集参数中的 ArrayBuffer/MessagePort/ImageBitmap 等（需要契约共享，04 §SDK.5 的类型化契约可在编译期生成）。
+- **参数**：调用方在 transfer 选项中列出要转移的对象，或用 @graftweb/protocol 的标记 transfer(value, [buf])（同 Comlink 习惯）；也可在 expose 时声明 transferArgs:"auto"，由调用方 SDK 自动收集参数中的 ArrayBuffer/MessagePort/ImageBitmap 等（需要契约共享，04 §SDK.5 的类型化契约可在编译期生成）。
 - **返回值**：被调用方返回 transfer(value, list)，或使用 transferResult:"auto"。
 - **转发**：消息把转移对象同时放在正文和 xs 中。结构化克隆在一条消息内保持引用同一性，所以接收方拿到的 xs[i] 就是正文中的那个对象；Host 转发时直接以 msg.xs 为 transfer 列表，不需要遍历正文，也不会意外复制。
 - **语义**：转移后发送方的 ArrayBuffer 被 detach（byteLength 变为 0）。若转发失败（目标断开、ACL 拒绝），缓冲区已不在调用方手中，错误中不返回它——这一点在 SDK 文档中明确；需要保留副本的调用方自行 slice()。

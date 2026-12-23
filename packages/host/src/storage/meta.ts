@@ -1,4 +1,4 @@
-import type { DomainId, NodeKind } from "@graft/protocol";
+import type { DomainId, NodeKind } from "@graftweb/protocol";
 import type { BaseChange, DomainAcl } from "./backend.js";
 
 /** Row of the domains store (docs/design/03 §3.4.4). */

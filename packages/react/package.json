@@ -1,5 +1,5 @@
 {
-  "name": "@graft/react",
+  "name": "@graftweb/react",
   "version": "0.0.0",
   "description": "React bindings for Graft hosts and apps",
   "keywords": [
@@ -37,14 +37,14 @@
   },
   "peerDependencies": {
     "react": ">=18",
-    "@graft/host": "0.0.0",
-    "@graft/app": "0.0.0"
+    "@graftweb/host": "0.0.0",
+    "@graftweb/app": "0.0.0"
   },
   "peerDependenciesMeta": {
-    "@graft/host": {
+    "@graftweb/host": {
       "optional": true
     },
-    "@graft/app": {
+    "@graftweb/app": {
       "optional": true
     }
   },

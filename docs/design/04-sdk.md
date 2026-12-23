@@ -9,7 +9,7 @@
 
 1. **开箱即用，零配置可跑**：`createHost({ runtimeOrigin })` + `host.mount(appId, el)` 即可运行一个 App；App 侧 `await connect()` 一行连上。默认值覆盖 90% 场景（存储后端自动探测 OPFS→IndexedDB→内存，默认超时、默认沙盒属性）。
 2. **一种心智模型贯穿两侧**：Host 与 App 都是"端点（Endpoint）"，都有 `expose / call / on / emit`；差别只在 Host 额外拥有注册表、实例管理与存储后端。跨 App 调用和调用 Host 使用同一 API，目标用 `"host"` 或 appId 表示。
-3. **类型即契约**：方法与事件以 TS 类型定义一次，Host 与 App 共享（`@graft/protocol` 只提供工具类型，契约包由使用者定义）；运行时 schema 可选，不强制引入 zod 等依赖。
+3. **类型即契约**：方法与事件以 TS 类型定义一次，Host 与 App 共享（`@graftweb/protocol` 只提供工具类型，契约包由使用者定义）；运行时 schema 可选，不强制引入 zod 等依赖。
 4. **安全默认**：调用者身份只来自 Host（App 不能自报）；未声明允许名单的方法默认仅 Host 可调（见 §SDK.4.3 推荐）；SDK 不提供绕过 Host 的直连，除非 Host 显式开启并在建立时绑定身份（§SDK.8.5）。
 5. **无框架、无运行时依赖、可摇树**：核心包纯 ESM、无依赖；框架绑定是独立薄包。
 6. **对 AI 友好**：API 名称常规、少重载、错误信息可直接指导修复；清单有 JSON Schema；有不需要构建的最小模板（§SDK.7）。
@@ -18,23 +18,23 @@
 
 | 包 | 内容 | 运行于 | 体积预算（min+gzip） |
 |---|---|---|---|
-| `@graft/protocol` | 线协议消息类型与编解码、错误码、契约工具类型（`defineContract`、`Transfer<T>`）、清单类型与 JSON Schema | 两侧共享 | ≤ 3 KB（类型为主；JSON Schema 单独入口 `@graft/protocol/manifest.schema.json`） |
-| `@graft/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graft/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载；standalone 回退同样按需加载 | App iframe | 核心 ≤ 10 KB；`/storage` ≤ 6 KB |
-| `@graft/app-fs`（可选） | `fs.promises` 子集适配、SQLite-wasm VFS（03 §3.5.3） | App iframe | ≤ 4 KB |
-| `@graft/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端 | Host 页面 | ≤ 20 KB（不含存储后端） |
-| `@graft/host/storage` | 存储服务（Storage Worker、FsEngine）与内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `memoryBackend()`（03 §3.4） | Host（Worker） | ≤ 15 KB（Worker 内，不占 Host 主包） |
-| `@graft/host-tauri` | `tauriBackend({ root })` 与 `ProtocolRuntimeProvider`（01 §10.2） | Host（Tauri） | — |
-| `@graft/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
-| `@graft/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graft/react/host`、`@graft/react/app`） | 两侧 | 各 ≤ 2 KB |
-| `@graft/vue` · `@graft/svelte`（后续） | 同上 | 两侧 | 各 ≤ 2 KB |
-| `@graft/pack` | 打包/校验库（与 Host 安装时的导入校验是同一份代码）+ CLI `graft`（`graft pack / check`，`--json` 输出结构化问题）；纯 JS，可在浏览器、Node、WebPod 中运行；Node 辅助在 `@graft/pack/node` | 构建期 | 不进入运行时 |
-| `@graft/vite-plugin` | App 开发：生成/校验 `graft.json`、dev 时用模拟 Host 运行、`build` 后产出 `.graft` 包 | 构建期 | — |
-| `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-ts；框架模板后续） | 构建期 | — |
+| `@graftweb/protocol` | 线协议消息类型与编解码、错误码、契约工具类型（`defineContract`、`Transfer<T>`）、清单类型与 JSON Schema | 两侧共享 | ≤ 3 KB（类型为主；JSON Schema 单独入口 `@graftweb/protocol/manifest.schema.json`） |
+| `@graftweb/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graftweb/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载；standalone 回退同样按需加载 | App iframe | 核心 ≤ 10 KB；`/storage` ≤ 6 KB |
+| `@graftweb/app-fs`（可选） | `fs.promises` 子集适配、SQLite-wasm VFS（03 §3.5.3） | App iframe | ≤ 4 KB |
+| `@graftweb/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端 | Host 页面 | ≤ 20 KB（不含存储后端） |
+| `@graftweb/host/storage` | 存储服务（Storage Worker、FsEngine）与内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `memoryBackend()`（03 §3.4） | Host（Worker） | ≤ 15 KB（Worker 内，不占 Host 主包） |
+| `@graftweb/host-tauri` | `tauriBackend({ root })` 与 `ProtocolRuntimeProvider`（01 §10.2） | Host（Tauri） | — |
+| `@graftweb/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
+| `@graftweb/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graftweb/react/host`、`@graftweb/react/app`） | 两侧 | 各 ≤ 2 KB |
+| `@graftweb/vue` · `@graftweb/svelte`（后续） | 同上 | 两侧 | 各 ≤ 2 KB |
+| `@graftweb/pack` | 打包/校验库（与 Host 安装时的导入校验是同一份代码）+ CLI `graft`（`graft pack / check`，`--json` 输出结构化问题）；纯 JS，可在浏览器、Node、WebPod 中运行；Node 辅助在 `@graftweb/pack/node` | 构建期 | 不进入运行时 |
+| `@graftweb/vite-plugin` | App 开发：生成/校验 `graft.json`、dev 时用模拟 Host 运行、`build` 后产出 `.graft` 包 | 构建期 | — |
+| `@graftweb/create` | 模板脚手架（`npm create @graftweb`）（vanilla 无构建 / vite-ts；框架模板后续） | 构建期 | — |
 
 依据与说明：
 - App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）这类只做请求/应答的库是下限；Graft 的端点还有可等待事件链、Subscription 与按需转发、流与端口收集、导航重连，核心预算定为 ≤ 10 KB（流、standalone 回退、诊断与路由监听均为按需 chunk）；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
-- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect, defineContract, transfer } from "@graft/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
-- Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graft/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
+- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect, defineContract, transfer } from "@graftweb/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
+- Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graftweb/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
 - `/__graft/init` 页必须是固定路径（catch-all 与 `init?to=` 都指向它），版本化的是它引用的脚本 `/__graft/init-<ver>.js`，可长缓存（`Cache-Control: immutable`）；`sw.js` 路径固定（SW 的身份与更新检查按脚本 URL；作用域靠 `Service-Worker-Allowed`），用 `importScripts` 拉版本化实现（01 §3.4）。
 - **App SDK 的提供方式有两种**：(a) App 构建时 bundle 进去（版本由 App 锁定）；(b) 运行域提供 `/__graft/sdk/app.js`，App 用 `<script type="module">import { connect } from "/__graft/sdk/app.js"`（无构建场景、AI 生成小程序首选）。线协议带版本区间并做能力协商（02 §3.1 的 hello `v:[min,max]` + `caps`），两者可共存。
 
@@ -43,8 +43,8 @@
 ### SDK.3.1 创建
 
 ```ts
-import { createHost } from "@graft/host";
-import { webObjectBackend } from "@graft/host/storage";
+import { createHost } from "@graftweb/host";
+import { webObjectBackend } from "@graftweb/host/storage";
 
 const host = await createHost({
   runtime: {
@@ -240,7 +240,7 @@ await host.storage.usage(); // 各域占用，配合 navigator.storage.estimate(
 
 ### SDK.3.6 错误与诊断
 
-所有 SDK 抛出的错误都是 `GraftError`（`@graft/protocol` 定义，跨通道可序列化）：
+所有 SDK 抛出的错误都是 `GraftError`（`@graftweb/protocol` 定义，跨通道可序列化）：
 
 ```ts
 class GraftError extends Error {
@@ -273,7 +273,7 @@ type GraftErrorCode =
 ### SDK.4.1 连接与上下文
 
 ```ts
-import { connect } from "@graft/app";   // 或 "/__graft/sdk/app.js"
+import { connect } from "@graftweb/app";   // 或 "/__graft/sdk/app.js"
 
 const app = await connect({ timeoutMs: 10_000 }); // 与 Host 握手（02）；在 Graft 之外打开时见下
 app.context;
@@ -291,7 +291,7 @@ app.ready();
 ```
 
 - `connect()` **幂等**：多次调用返回同一对象（多个库/组件都可以调用）。
-- **在 Graft 之外运行**（直接打开 App 的 dev server）：`connect()` 在超时后抛 `E_TARGET_UNAVAILABLE`；`connect({ fallback: "standalone" })` 则返回一个本地模拟 Host（方法未实现即报错、存储用当前源 OPFS/内存），方便开发与 AI 预览。`@graft/vite-plugin` 的 dev 模式提供完整模拟 Host（§SDK.7.4）。
+- **在 Graft 之外运行**（直接打开 App 的 dev server）：`connect()` 在超时后抛 `E_TARGET_UNAVAILABLE`；`connect({ fallback: "standalone" })` 则返回一个本地模拟 Host（方法未实现即报错、存储用当前源 OPFS/内存），方便开发与 AI 预览。`@graftweb/vite-plugin` 的 dev 模式提供完整模拟 Host（§SDK.7.4）。
 - **整页导航后重连**：App 内部的全页跳转（非 SPA）会使通道断开，新页面再次 `connect()` 时 SDK 恢复同一 instanceId 的会话（02/01 负责重新传递端口），已注册的 Host 侧订阅表按新页面重建。
 
 ### SDK.4.2 GraftApp 接口
@@ -384,7 +384,7 @@ app.on("erp.beforeDelete", (payload, ev) => {
 
 ```ts
 // contracts/erp.ts —— 一个普通 TS 模块，可做成独立 npm 包（@acme/erp-contract），也可直接复制进 App
-import { defineContract, method, event, transfer } from "@graft/protocol";
+import { defineContract, method, event, transfer } from "@graftweb/protocol";
 
 export const Erp = defineContract("erp", {
   methods: {
@@ -440,15 +440,15 @@ export const Erp = defineContract("erp", {
 ### SDK.5.4 跨 App 的类型共享
 
 App 之间没有共享的构建过程（AI 各自生成、独立发布）。方案：
-1. 契约是普通 TS 源文件，Host 可以在注册表中"发布契约"（`host.contracts.publish(Erp)` 保存其 `.d.ts` 文本与 JSON Schema），AI 生成新 App 时从 Host 获取并放入工程（如 `graft add-contract erp`，在任何能运行 `@graft/pack` CLI 的环境中执行）。
-2. 运行时自省：`app.call("host", "graft.describe")` 返回 `CapabilityDescription`（`@graft/protocol`）：调用者可调用的 Host 方法、可订阅的 Host 事件、正在运行的其他 App 中它可调用的方法与可订阅的已声明事件、已发布的契约（`host.contracts.publish(Erp, { source })`）。只列调用者有权访问的项；允许名单只在给 Host 的描述中出现；`graft.*` 不列出（由 SDK 文档说明）。说明与 JSON Schema 来自 `expose(name, fn, { description, schema: { params, returns } })`、`declareEvent(name, { description, schema: { payload } })`、`host.defineEvent` 或契约的 `method({ description, jsonSchema })`。这是 AI 动态发现能力的入口，也可以生成文档；`createRouter({ describe: false })` 可关闭。
+1. 契约是普通 TS 源文件，Host 可以在注册表中"发布契约"（`host.contracts.publish(Erp)` 保存其 `.d.ts` 文本与 JSON Schema），AI 生成新 App 时从 Host 获取并放入工程（如 `graft add-contract erp`，在任何能运行 `@graftweb/pack` CLI 的环境中执行）。
+2. 运行时自省：`app.call("host", "graft.describe")` 返回 `CapabilityDescription`（`@graftweb/protocol`）：调用者可调用的 Host 方法、可订阅的 Host 事件、正在运行的其他 App 中它可调用的方法与可订阅的已声明事件、已发布的契约（`host.contracts.publish(Erp, { source })`）。只列调用者有权访问的项；允许名单只在给 Host 的描述中出现；`graft.*` 不列出（由 SDK 文档说明）。说明与 JSON Schema 来自 `expose(name, fn, { description, schema: { params, returns } })`、`declareEvent(name, { description, schema: { payload } })`、`host.defineEvent` 或契约的 `method({ description, jsonSchema })`。这是 AI 动态发现能力的入口，也可以生成文档；`createRouter({ describe: false })` 可关闭。
 
 ## SDK.6 框架绑定
 
 ### SDK.6.1 React（Host 侧）
 
 ```tsx
-import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graft/react/host";
+import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graftweb/react/host";
 
 <GraftHostProvider options={{ runtime: { origin: "https://{app}.run.example.com" } }} fallback={<Spinner/>}>
   <GraftApp
@@ -471,7 +471,7 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graft/r
 ### SDK.6.2 React（App 侧）
 
 ```tsx
-import { GraftProvider, useGraft, useRemote, useGraftEvent, useStorageFile } from "@graft/react/app";
+import { GraftProvider, useGraft, useRemote, useGraftEvent, useStorageFile } from "@graftweb/react/app";
 
 <GraftProvider fallback={<Loading/>} standalone="mock">  {/* connect 完成后才渲染子树，且自动 app.ready() */}
   <Page/>
@@ -489,7 +489,7 @@ function Page() {
 
 ### SDK.6.3 其他框架
 
-Vue（`@graft/vue`：`<GraftHostProvider>`/`<GraftApp>` 组件与 `provideGraftHost`/`useHostMethod` 等组合式函数；App 侧 `<GraftProvider>`、`useGraft`/`useRemote`/`useGraftEvent`/`useStorageFile`、`useGraftRouteSync(router)` 对接 vue-router）、Svelte（`@graft/svelte`：纯模块、兼容 Svelte 4/5——Host 侧 `use:graftApp` action 与 `instanceOf`/`instanceState` store，App 侧 `setGraft`/`getGraft`/`graftContext(app)`、`storageFile` store、`onGraftEvent`/`graftMethod`/`graftRouteSync`，在组件初始化中调用时随组件销毁自动清理）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
+Vue（`@graftweb/vue`：`<GraftHostProvider>`/`<GraftApp>` 组件与 `provideGraftHost`/`useHostMethod` 等组合式函数；App 侧 `<GraftProvider>`、`useGraft`/`useRemote`/`useGraftEvent`/`useStorageFile`、`useGraftRouteSync(router)` 对接 vue-router）、Svelte（`@graftweb/svelte`：纯模块、兼容 Svelte 4/5——Host 侧 `use:graftApp` action 与 `instanceOf`/`instanceState` store，App 侧 `setGraft`/`getGraft`/`graftContext(app)`、`storageFile` store、`onGraftEvent`/`graftMethod`/`graftRouteSync`，在组件初始化中调用时随组件销毁自动清理）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graftweb/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
 
 ## SDK.7 AI 生成 App 的友好性
 
@@ -530,11 +530,11 @@ my-app/
 
 - 清单字段（以 01 最终 schema 为准）尽量少且有默认值；`$schema` 指向公开 JSON Schema，AI 与编辑器都能校验与补全。
 - 运行域提供 `/__graft/sdk/app.js`，无构建 App 直接 import——这是 AI 生成"小程序"最稳的路径：没有依赖安装、没有构建失败。需要第三方库时，把库文件随包放入（如 `vendor/preact.mjs`，相对路径 import），或在 App 自己的 HTML 中写 importmap。（Host 统一注入 importmap 列为 v2 未决问题，见 §SDK.11。）
-- 也提供构建模板：`create-graft-app --template vite-ts`（框架模板后续）；在 WebPod 中 `npm create graft-app` 可用（node-fast + hostExec，构建在浏览器内完成）。
+- 也提供构建模板：`npm create @graftweb my-app -- --template vite-ts`（框架模板后续）；在 WebPod 中 `npm create @graftweb` 可用（node-fast + hostExec，构建在浏览器内完成）。
 
 ### SDK.7.2 给 AI 的上下文
 
-- `@graft/app` 随包发布 `llms.txt`（API 速查、10 条规则：先 expose 再 ready、文件存储用 app.storage 而不是 localStorage、方法名命名空间等）与完整 `.d.ts`。
+- `@graftweb/app` 随包发布 `llms.txt`（API 速查、10 条规则：先 expose 再 ready、文件存储用 app.storage 而不是 localStorage、方法名命名空间等）与完整 `.d.ts`。
 - Host 运行时可生成"本 Host 能力说明"：`host.describeForAI({ forApp?: appId })` 输出 Markdown（`describeToMarkdown(host.describe({ forApp }))`：可调用的 Host 方法及其签名/JSON Schema 与调用写法、可订阅事件与订阅写法、其他 App 暴露且允许调用的方法、已发布契约的源码）。ERP 的 AI 助手把它放进提示词即可，无需人工写文档。可用的共享存储域尚未列入（后续）。
 
 ### SDK.7.3 应用侧集成示例：用 WebPod 在浏览器内构建并发布
@@ -561,14 +561,14 @@ sequenceDiagram
 ```
 
 - 草稿用派生 appId 而不是"同 appId 的未激活版本"，因为 v1 不支持同一 App 同时运行两个版本（01 §8.2），而预览时正式版可能正在被用户使用。派生 id 的允许名单通配不隐式匹配（`com.acme.*` 不匹配 `com.acme.x--draft-1`），Grant 单独裁决；草稿的私有域 `app:<appId>--draft-<n>` 初始为空（如何用真实数据预览见 §SDK.11）。不需要并行预览时（例如 App 未在使用），也可 `install(source, { activate: false })` 后 `reload({ version })`。
-- `@graft/pack` 是纯 JS 库：可在 Host 页面直接调用（不进 Pod），也可在 Pod 里以 CLI 运行；输入文件映射或目录，输出 `.graft` 字节和 `ValidationResult`。
+- `@graftweb/pack` 是纯 JS 库：可在 Host 页面直接调用（不进 Pod），也可在 Pod 里以 CLI 运行；输入文件映射或目录，输出 `.graft` 字节和 `ValidationResult`。
 - 安装源支持 `{ directory: FileSystemDirectoryHandle }` 与 `{ files }`：Pod 工作区文件经 `pod.fs` 读出后直接安装，不需要中间 zip（zip 仅用于导出/分发）。
 - 若应用希望 AI 在 Pod 里读写某 App 的数据（调试、迁移脚本、测试数据），可由应用代码用 `host.storage.domain(id)`（Host 是信任域）与 pod 的文件 API 自行同步或挂载；Graft 不提供 WebPod 专用包。
 - 版本：AI 每次迭代自动 `0.1.N`；`keepVersions` 保证可回滚；未激活版本可用于预览而不影响正在使用的用户。
 
 ### SDK.7.4 开发与预览
 
-`@graft/vite-plugin` dev 模式：在 App 的 dev server 上叠加一个"模拟 Host"页（`/__graft/dev`），用 iframe 加载 App 本身，提供 Host 方法桩（从契约生成，返回 schema 示例数据或由 `graft.dev.ts` 实现）、内存存储、事件面板。WebPod 中跑 `vite dev` 后通过 `pod.net.expose` 预览即可看到该页。
+`@graftweb/vite-plugin` dev 模式：在 App 的 dev server 上叠加一个"模拟 Host"页（`/__graft/dev`），用 iframe 加载 App 本身，提供 Host 方法桩（从契约生成，返回 schema 示例数据或由 `graft.dev.ts` 实现）、内存存储、事件面板。WebPod 中跑 `vite dev` 后通过 `pod.net.expose` 预览即可看到该页。
 
 ### SDK.7.5 运行时诊断回传
 
@@ -737,7 +737,7 @@ sequenceDiagram
 | 4 | 是否首期提供 Worker 路由（Host 主线程外转发） | 线协议与 API 预留，首期主线程实现，基准后决定 |
 | 5 | 是否首期提供 App 直连通道 | 否，预留扩展位 |
 | 6 | 运行时 schema 标准 | Standard Schema，零依赖 |
-| 7 | 包名 scope（`@graft` 可能已被占用） | 实施前检查 npm 可用性；备选 `@graftjs/*` |
+| 7 | 包名 scope | 已定：`@graftweb/*`（`@graft`、`@graftjs` 在 npm 上不可用）；脚手架为 `@graftweb/create`（`npm create @graftweb`） |
 | 8 | 休眠时普通事件丢弃还是缓存 | 丢弃；仅清单 `wakeOn` 唤醒投递 |
 | 9 | App SDK 获取方式默认 | 无构建模板用运行域提供的 `/__graft/sdk/app.js`；构建型 App bundle 进包 |
 | 10 | 首期框架绑定范围 | React（两侧）+ Web Component（Host）；Vue/Svelte 后续 |

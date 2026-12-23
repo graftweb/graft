@@ -1,4 +1,4 @@
-import type { ContentBackend, ContentWriter, RandomFile } from "@graft/host";
+import type { ContentBackend, ContentWriter, RandomFile } from "@graftweb/host";
 import { asError, cmd, type Invoke } from "./invoke.js";
 
 const call = <T>(invoke: Invoke, name: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>) =>

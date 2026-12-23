@@ -24,7 +24,7 @@ const budgets = { core: num("--max-core") ?? 10 * KiB, storage: num("--max-stora
 const check = args.includes("--check") || num("--max-core") !== undefined || num("--max-storage") !== undefined;
 
 const result = await build({
-  stdin: { contents: 'export { connect, defineContract, transfer } from "@graft/app";', resolveDir: here("../"), loader: "js" },
+  stdin: { contents: 'export { connect, defineContract, transfer } from "@graftweb/app";', resolveDir: here("../"), loader: "js" },
   bundle: true,
   minify: true,
   format: "esm",
@@ -35,7 +35,7 @@ const result = await build({
   metafile: true,
   legalComments: "none",
   logLevel: "warning",
-  alias: { "@graft/app": here("../packages/app/src/index.ts"), "@graft/protocol": here("../packages/protocol/src/index.ts") },
+  alias: { "@graftweb/app": here("../packages/app/src/index.ts"), "@graftweb/protocol": here("../packages/protocol/src/index.ts") },
 });
 
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);

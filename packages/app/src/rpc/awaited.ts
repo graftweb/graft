@@ -4,7 +4,7 @@
  * emitted or delivered. It imports no code (types only): the endpoint passes what it
  * needs, so that loading it adds no chunk shared with the core.
  */
-import type { Cancellation, EmitResult, EventContext, GraftError, Source, fromWireError, isTransferred, toWireError } from "@graft/protocol";
+import type { Cancellation, EmitResult, EventContext, GraftError, Source, fromWireError, isTransferred, toWireError } from "@graftweb/protocol";
 import type { LocalSub } from "./endpoint.js";
 
 export interface AwaitedDeps {

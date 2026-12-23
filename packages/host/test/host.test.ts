@@ -17,7 +17,7 @@ import {
   type RouterOptions,
   type Runtime, type HostStorage } from "../src/deps.js";
 import { createHostWith, type GraftHost } from "../src/host.js";
-import { defineContract, method } from "@graft/protocol";
+import { defineContract, method } from "@graftweb/protocol";
 
 class FakeFrame implements FrameLike {
   /** As in a browser: an iframe has a window only once it is in the document. */

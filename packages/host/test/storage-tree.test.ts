@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { isStorageError } from "@graft/protocol";
+import { isStorageError } from "@graftweb/protocol";
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { idbBackend, memoryBackend } from "../src/storage/backends.js";

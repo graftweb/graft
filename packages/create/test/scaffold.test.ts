@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { build } from "vite";
-import { checkPackage } from "@graft/pack";
-import { checkPath } from "@graft/pack/node";
+import { checkPackage } from "@graftweb/pack";
+import { checkPath } from "@graftweb/pack/node";
 import graft from "../../vite-plugin/src/index.js";
 import { main } from "../src/cli.js";
 import { VERSION, appIdFor, scaffold } from "../src/index.js";
@@ -20,7 +20,7 @@ const temp = async (parent = tmpdir()) => {
   return d;
 };
 
-describe("create-graft-app", () => {
+describe("@graftweb/create", () => {
   test("the vanilla template is a valid package as created", async () => {
     const dir = join(await temp(), "my-notes");
     const r = await scaffold({ dir, template: "vanilla", id: "com.acme.notes" });
@@ -31,7 +31,7 @@ describe("create-graft-app", () => {
   });
 
   test("the vite-ts template builds into a valid .graft", async () => {
-    // Inside the repository, so that @graft/app resolves to the workspace package.
+    // Inside the repository, so that @graftweb/app resolves to the workspace package.
     const parent = await temp(fileURLToPath(new URL(".", import.meta.url)));
     const dir = join(parent, "orders-app");
     const r = await scaffold({ dir });
@@ -39,7 +39,7 @@ describe("create-graft-app", () => {
     expect(r.files).toEqual(expect.arrayContaining(["graft.dev.ts", "index.html", "public/graft.json", "src/main.ts", "vite.config.ts", ".gitignore"]));
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
     expect(pkg.name).toBe("orders-app");
-    expect(pkg.dependencies["@graft/app"]).toBe("^" + VERSION);
+    expect(pkg.dependencies["@graftweb/app"]).toBe("^" + VERSION);
     await build({ root: dir, configFile: false, logLevel: "silent", build: { target: "es2022" }, plugins: [graft()] });
     const built = await checkPackage(new Uint8Array(await readFile(join(dir, "app.orders-app-0.1.0.graft"))));
     expect(built.ok).toBe(true);

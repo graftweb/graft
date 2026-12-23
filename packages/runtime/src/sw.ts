@@ -1,4 +1,4 @@
-import { decodePathname, resolveRoute } from "@graft/protocol";
+import { decodePathname, resolveRoute } from "@graftweb/protocol";
 import { fileHeaders, parseRange } from "./serve.js";
 import { BLOBS_CACHE, CLIENTS_DB, CURRENT_KEY, META_CACHE, PENDING_TTL_MS, blobKey, keysOf, packKey, pkgKey } from "./shared.js";
 import type { PendingWrite, RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";

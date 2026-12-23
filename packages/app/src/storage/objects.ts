@@ -16,7 +16,7 @@ import {
   type Transferred,
   type WatchFilter,
   type WriteOptions,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 import type { CallOpts, StorageClient } from "./client.js";
 
 /** What the storage objects need from their session. */

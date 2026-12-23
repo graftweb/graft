@@ -13,7 +13,7 @@ import {
   type ListResult,
   type NodeInfo,
   type WriteOptions,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 import type {
   BackendFile,
   BaseChange,

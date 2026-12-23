@@ -1,5 +1,5 @@
-import { storageError } from "@graft/protocol";
-import type { Directory } from "@graft/app/storage";
+import { storageError } from "@graftweb/protocol";
+import type { Directory } from "@graftweb/app/storage";
 import type { DomainStore } from "./backend.js";
 import { Sha256, sha256Hex } from "./sha256.js";
 

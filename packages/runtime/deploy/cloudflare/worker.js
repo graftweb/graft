@@ -1,4 +1,4 @@
-// The runtime origin on Cloudflare Workers with static assets (docs/design/01 §3.4–3.5): the files of @graft/runtime's
+// The runtime origin on Cloudflare Workers with static assets (docs/design/01 §3.4–3.5): the files of @graftweb/runtime's
 // dist/site under /__graft/, the loader page for every other path (the catch-all that makes the origin self-healing),
 // and the headers of deploy/headers.mjs on every response. One Worker serves every <key>.<domain>.
 import { LOADER, COMMON, headersFor } from "../headers.mjs";

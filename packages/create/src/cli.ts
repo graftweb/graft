@@ -2,7 +2,7 @@
 import { relative } from "node:path";
 import { TEMPLATES, scaffold, type Template } from "./index.js";
 
-const USAGE = `usage: create-graft-app <dir> [--template ${TEMPLATES.join("|")}] [--id <appId>] [--name <name>]`;
+const USAGE = `usage: npm create @graftweb <dir> -- [--template ${TEMPLATES.join("|")}] [--id <appId>] [--name <name>]`;
 
 export async function main(argv: string[], out: (s: string) => void = (s) => process.stdout.write(s + "\n")): Promise<number> {
   const opt = (flag: string) => {
@@ -32,5 +32,5 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
   }
 }
 
-const invoked = process.argv[1] && /(?:^|[\\/])(cli\.js|create-graft-app)$/.test(process.argv[1]);
+const invoked = process.argv[1] && /(?:^|[\\/])(cli\.js|graftweb-create)$/.test(process.argv[1]);
 if (invoked) main(process.argv.slice(2)).then((code) => process.exit(code));

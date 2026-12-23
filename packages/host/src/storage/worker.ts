@@ -1,4 +1,4 @@
-import { fromWireError, toWireError, type ChangeRecord } from "@graft/protocol";
+import { fromWireError, toWireError, type ChangeRecord } from "@graftweb/protocol";
 import type { BackendInfo } from "./backend.js";
 import { detectBackend, type BackendSpec } from "./backends.js";
 import { FsEngine, type BroadcastLike } from "./engine.js";
@@ -28,7 +28,7 @@ const CALLS = new Set(["update", "detach", "addLease", "removeLease", "domainInf
 /**
  * The storage worker's side (docs/design/03 §3.2): OPFS sync access handles exist only in
  * dedicated workers, and the worker keeps storage work off the host's main thread.
- * Run it in a module worker: `serveStorageWorker(self)` (the "@graft/host/storage-worker" entry does).
+ * Run it in a module worker: `serveStorageWorker(self)` (the "@graftweb/host/storage-worker" entry does).
  */
 export function serveStorageWorker(scope: WorkerScope): void {
   let engine: EngineHandle | null = null;

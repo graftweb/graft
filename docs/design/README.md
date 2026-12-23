@@ -34,7 +34,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 
 ```text
 ┌──────────────────────────── Host 页面（Host 源，信任域）─────────────────────────────┐
-│ @graft/host                                                                          │
+│ @graftweb/host                                                                          │
 │  ├ AppRegistry ─ 包注册表/Grant ──────────┐                                          │
 │  ├ RuntimeProvider（Web: SW 运行域 / Tauri: 协议处理器）                              │
 │  ├ ChannelManager（握手、实例↔Channel）                                               │
@@ -49,7 +49,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 │ https://<key-A>.graftrun.x/   │ │ https://<key-B>.graftrun.x/  │◄──┘
 │  加载器 /__graft/init         │ │  …（每个 appId 一个源）       │
 │  SW /__graft/sw.js ─ 包缓存    │ │                              │
-│  App 文档 + @graft/app         │ │                              │
+│  App 文档 + @graftweb/app         │ │                              │
 └───────────────────────────────┘ └──────────────────────────────┘
        运行域：与 Host 不同站的独立站点上的通配子域，纯静态托管，永不接触包与数据
 ```
@@ -63,7 +63,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 | 加载器 + SW | 运行域 | 握手、按 have/want 增量接收包、写入运行域 Cache Storage、按 client 绑定版本提供文件、SPA 路由、响应头策略 | 01 §5 |
 | ChannelManager + Router | Host | 文档发起握手、导航后重连、身份注入、允许名单、方法转发、事件订阅聚合与按需转发、可等待事件链 | 02 |
 | StorageService + Storage Worker | Host | 控制面鉴权、数据面直连、后端抽象、原子写、锁、配额、watch | 03 |
-| @graft/app | App | connect/ready、expose/call/remote、on/emit、storage 对象 API、生命周期、诊断回传 | 04 §SDK.4 |
+| @graftweb/app | App | connect/ready、expose/call/remote、on/emit、storage 对象 API、生命周期、诊断回传 | 04 §SDK.4 |
 
 **核心流程一览**
 
@@ -126,7 +126,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 | 存储小文件写（≤64 KiB） | 1–5 ms；组提交可达数千次/秒 | IDB 事务；请求合并 | 03 §3.11 |
 | 存储大文件顺序读写 | 200–800 MB/s；Blob 读零拷贝 | 一次跨进程拷贝；媒体直接用 object URL | 03 §3.11 |
 | 每个 App 实例内存 | 典型 SPA 20–60 MB；同站子域的 App 通常共享渲染进程（未来若入 PSL 则每 App 另加 15–80 MB）；每活跃 App 源一个 SW 5–15 MB | 默认同时存活 ≤ 8（桌面）/ ≤ 3（移动），LRU 休眠；懒加载 | 04 §SDK.8.1、§SDK.8.4 |
-| SDK 体积 | @graft/app ≤ 8 KB、@graft/host ≤ 20 KB（min+gzip） | 无依赖、可摇树；安装/解包按需加载 | 04 §SDK.2 |
+| SDK 体积 | @graftweb/app ≤ 8 KB、@graftweb/host ≤ 20 KB（min+gzip） | 无依赖、可摇树；安装/解包按需加载 | 04 §SDK.2 |
 
 **主要资源风险**：App 总内存（及未来入 PSL 后的进程数）是主导项，由 `maxLiveInstances`、LRU 休眠、按需激活控制；Safari 没有完整站点隔离，App 死循环会卡住 Host，需要心跳看门狗与 terminate。
 
@@ -156,13 +156,13 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 - 同站子域模式下 N 个 iframe 的进程数与内存（并对比 PSL 模式，为未来决策留数据）
 - Tauri（WebView2/Android）每 App 独立源的可行方案
 
-**阶段 1 · 加载与运行域**：`@graft/protocol`（消息与清单类型、JSON Schema）、`@graft/runtime`（加载器、SW、部署产物）、Host 侧注册表与 RuntimeProvider、`.graft` 导入、最小 Host/App 握手；本地开发运行域。
+**阶段 1 · 加载与运行域**：`@graftweb/protocol`（消息与清单类型、JSON Schema）、`@graftweb/runtime`（加载器、SW、部署产物）、Host 侧注册表与 RuntimeProvider、`.graft` 导入、最小 Host/App 握手；本地开发运行域。
 
 **阶段 2 · 通信**：Channel/Router、方法 RPC（超时/取消/转移/错误）、事件（fire-and-forget、可等待链、取消、按需转发、filter 定向投递）、允许名单与 Host 策略、PortStream、批处理、心跳。
 
 **阶段 3 · 存储**：Storage Worker 与 StorageBackend 抽象、WebObjectBackend（IDB+OPFS）、IDB/内存回退、私有域与共享域 ACL、对象 API、流与 Blob 零拷贝、锁、配额、watch、多标签页。
 
-**阶段 4 · SDK 完善与 DX**：生命周期（休眠/唤醒/LRU）、类型化契约与可选 schema、React 绑定与 Web Component、`@graft/pack` CLI、`@graft/vite-plugin`（模拟 Host）、`create-graft-app` 模板、`llms.txt` 与 `describeForAI`、诊断回传。
+**阶段 4 · SDK 完善与 DX**：生命周期（休眠/唤醒/LRU）、类型化契约与可选 schema、React 绑定与 Web Component、`@graftweb/pack` CLI、`@graftweb/vite-plugin`（模拟 Host）、`@graftweb/create` 模板、`llms.txt` 与 `describeForAI`、诊断回传。
 
 **阶段 5 · 集成与扩展**：ERP 场景演示（含应用侧引入 WebPod 构建并发布 App 的示例）、Tauri RuntimeProvider 与存储后端、性能基准套件与调优。
 
@@ -170,8 +170,8 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 
 | 术语 | 含义 |
 |---|---|
-| Host | 嵌入 Graft 的宿主页面（信任域）；SDK `@graft/host` |
-| App | 被加载的应用；SDK `@graft/app` |
+| Host | 嵌入 Graft 的宿主页面（信任域）；SDK `@graftweb/host` |
+| App | 被加载的应用；SDK `@graftweb/app` |
 | App 包 / .graft | App 的全部静态文件 + `graft.json` 清单；分发格式为 ZIP |
 | PackageIndex / contentHash | 安装后的规范形态：路径→内容哈希的索引；contentHash 唯一标识一个包版本 |
 | Grant | 清单申请（权限、CSP 放宽、共享存储、导出面）经 Host 策略裁决后的授权记录 |

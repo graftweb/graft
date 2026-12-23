@@ -1,5 +1,5 @@
-import { idbTreeBackend } from "@graft/host";
-import type { IdbBackendOptions, StorageBackend } from "@graft/host";
+import { idbTreeBackend } from "@graftweb/host";
+import type { IdbBackendOptions, StorageBackend } from "@graftweb/host";
 import { NativeContent } from "./content.js";
 import { asError, cmd, tauriInvoke, type Invoke } from "./invoke.js";
 

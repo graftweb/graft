@@ -1,5 +1,5 @@
-// Builds the frontend into dist/: the page, its script (the host SDK and @graft/host-tauri, bundled), and the app SDK
-// of @graft/runtime at /__graft/sdk/, which the graft:// protocol serves to apps. Build the packages first (npm run build).
+// Builds the frontend into dist/: the page, its script (the host SDK and @graftweb/host-tauri, bundled), and the app SDK
+// of @graftweb/runtime at /__graft/sdk/, which the graft:// protocol serves to apps. Build the packages first (npm run build).
 import { build } from "esbuild";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -11,11 +11,11 @@ await mkdir(here("./dist"), { recursive: true });
 await build({
   entryPoints: [here("./src/main.ts")], bundle: true, format: "esm", target: "es2022", outfile: here("./dist/main.js"),
   alias: {
-    "@graft/protocol": pkg("protocol/src/index.ts"),
-    "@graft/app/storage": pkg("app/src/storage/index.ts"),
-    "@graft/pack": pkg("pack/src/index.ts"),
-    "@graft/host": pkg("host/src/index.ts"),
-    "@graft/host-tauri": pkg("host-tauri/src/index.ts"),
+    "@graftweb/protocol": pkg("protocol/src/index.ts"),
+    "@graftweb/app/storage": pkg("app/src/storage/index.ts"),
+    "@graftweb/pack": pkg("pack/src/index.ts"),
+    "@graftweb/host": pkg("host/src/index.ts"),
+    "@graftweb/host-tauri": pkg("host-tauri/src/index.ts"),
   },
 });
 await writeFile(here("./dist/index.html"), await readFile(here("./src/index.html")));

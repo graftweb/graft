@@ -9,8 +9,8 @@
  * what SQLite asked for, as if the power went at that point, which its journal recovers
  * from. Persistence lags by at most `flushMs`; `await db.flush()` waits for it.
  */
-import type { File, FileHandle } from "@graft/app/storage";
-import { GraftError } from "@graft/protocol";
+import type { File, FileHandle } from "@graftweb/app/storage";
+import { GraftError } from "@graftweb/protocol";
 
 /* The parts of sqlite-wasm used here (typed loosely: it is a peer dependency). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

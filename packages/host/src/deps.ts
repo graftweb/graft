@@ -14,9 +14,9 @@ import type {
   SubscribeOptions,
   Subscription,
   Target,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
-export { GraftError } from "@graft/protocol";
+export { GraftError } from "@graftweb/protocol";
 export type {
   CallContext,
   CallOptions,
@@ -28,7 +28,7 @@ export type {
   SubscribeOptions,
   Subscription,
   Target,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
 export type AppId = string;
 export type InstanceId = string;
@@ -102,8 +102,8 @@ export interface RouterPolicy {
   wildcardSource: boolean;
   maxTimeoutMs: number;
   callTimeoutMs: number;
-  canCall?: (caller: import("@graft/protocol").Source, target: Target, method: string) => boolean;
-  canSubscribe?: (subscriber: import("@graft/protocol").Source, source: string, event: string) => boolean;
+  canCall?: (caller: import("@graftweb/protocol").Source, target: Target, method: string) => boolean;
+  canSubscribe?: (subscriber: import("@graftweb/protocol").Source, source: string, event: string) => boolean;
 }
 
 export interface RouterOptions {
@@ -163,7 +163,7 @@ export interface Router {
   defineEvent(name: string, definition: { allow?: AccessList; await?: boolean; cancelable?: boolean; description?: string }): void;
   stats(): RouterStats;
   /** What a caller may call and subscribe to (docs/design/04 §SDK.5.4); the host by default. */
-  describe(caller?: import("@graft/protocol").Source): CapabilityDescription;
+  describe(caller?: import("@graftweb/protocol").Source): CapabilityDescription;
   publishContract(contract: Contract, opts?: { source?: string }): Unsubscribe;
   dispose(): void;
 }
@@ -177,9 +177,9 @@ export interface Logger {
 
 // —— registry (docs/design/01 §8, 04 §SDK.3.3) ——
 
-export type { PackageSource } from "@graft/pack";
+export type { PackageSource } from "@graftweb/pack";
 export type { InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
-import type { PackageSource } from "@graft/pack";
+import type { PackageSource } from "@graftweb/pack";
 import type { InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
 
 export type RegistryEvent =

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { GraftError, type EventContext, type EventHandler, type Subscription } from "@graft/protocol";
+import { GraftError, type EventContext, type EventHandler, type Subscription } from "@graftweb/protocol";
 import { GraftApp } from "../src/app.js";
 import { connectWith, resetConnection } from "../src/connect.js";
 import type { AppEndpoint, CreateAppStorage } from "../src/deps.js";

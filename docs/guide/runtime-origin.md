@@ -19,10 +19,10 @@ Browsers partition the storage and service workers of embedded frames by the emb
 Build the site:
 
 ```sh
-npm run build -w @graft/runtime      # writes packages/runtime/dist/site/
+npm run build -w @graftweb/runtime      # writes packages/runtime/dist/site/
 ```
 
-It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at the root that Cloudflare Pages serves for every unknown path, `netlify.toml` with the same rewrite for Netlify, and `nginx.conf.example`; the response headers of every deployment come from one table, `packages/runtime/deploy/headers.mjs`; from npm, `siteDir()` of `@graft/runtime/node` is where they are, and each release has them as `graft-runtime-site-X.Y.Z.tgz`. You need:
+It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at the root that Cloudflare Pages serves for every unknown path, `netlify.toml` with the same rewrite for Netlify, and `nginx.conf.example`; the response headers of every deployment come from one table, `packages/runtime/deploy/headers.mjs`; from npm, `siteDir()` of `@graftweb/runtime/node` is where they are, and each release has them as `graft-runtime-site-X.Y.Z.tgz`. You need:
 
 1. **A domain of its own**, a different site from every host (not a subdomain of the host's domain): for example `graftrun.example` while the host is `erp.example.com`.
 2. **Wildcard DNS and a wildcard certificate** for `*.graftrun.example`.
@@ -55,7 +55,7 @@ Browsers resolve `*.localhost` to the loopback address, treat it as a secure con
 npm run build && PORT=8788 node packages/e2e/server.mjs
 ```
 
-with `runtime: { origin: "http://{app}.localhost:8788" }`. For an app alone, `@graft/vite-plugin`'s dev server is a runtime origin and a simulated host in one.
+with `runtime: { origin: "http://{app}.localhost:8788" }`. For an app alone, `@graftweb/vite-plugin`'s dev server is a runtime origin and a simulated host in one.
 
 ## Browsers
 

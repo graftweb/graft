@@ -1,4 +1,4 @@
-import type { EventContext } from "@graft/protocol";
+import type { EventContext } from "@graftweb/protocol";
 import type { AppEndpoint, JsonValue, Unsubscribe } from "./deps.js";
 
 /** Snapshots handed to the host on suspend must stay small (docs/design/04 §SDK.4.2). */

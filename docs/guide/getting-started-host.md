@@ -5,15 +5,15 @@ A host installs app packages and mounts them. This page builds a page that insta
 ## 1. Install
 
 ```sh
-npm install @graft/host
+npm install @graftweb/host
 ```
 
-You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graft/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, the repository's test server serves one on `http://{app}.localhost:<port>` (below).
+You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graftweb/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, the repository's test server serves one on `http://{app}.localhost:<port>` (below).
 
 ## 2. Create the host
 
 ```ts
-import { createHost } from "@graft/host";
+import { createHost } from "@graftweb/host";
 
 const host = await createHost({
   name: "Acme ERP", // apps see it as app.context.host.name
@@ -28,7 +28,7 @@ const host = await createHost({
 | `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own. Default: the public `https://{app}.graftrun.top` |
 | `runtime.originSalt` | a fixed random string of your deployment, so origins cannot be predicted from app ids |
 | `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend |
-| `storageWorker` | a `Worker` running `@graft/host/storage-worker`; needed for OPFS random access |
+| `storageWorker` | a `Worker` running `@graftweb/host/storage-worker`; needed for OPFS random access |
 | `policy` | defaults for access, timeouts, live instances, shared storage — see [Security model](security.md) |
 | `locale`, `theme` | what apps see in `app.context`; change later with `host.setContext()` |
 | `debug` | access denials explain themselves; `globalThis.__GRAFT__` is the host |
@@ -88,10 +88,10 @@ Each running app is an iframe, often a process of its own. `policy.maxLiveInstan
 
 ## Debugging
 
-`@graft/devtools` is a panel for the host page — instances and their timings, calls in flight, subscriptions, a message log, storage domains and leases, the apps' errors, the capability description. Load it on demand:
+`@graftweb/devtools` is a panel for the host page — instances and their timings, calls in flight, subscriptions, a message log, storage domains and leases, the apps' errors, the capability description. Load it on demand:
 
 ```ts
-const { mountDevtools } = await import("@graft/devtools");
+const { mountDevtools } = await import("@graftweb/devtools");
 mountDevtools(host); // Ctrl+Shift+G
 ```
 

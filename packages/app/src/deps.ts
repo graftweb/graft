@@ -14,7 +14,7 @@ import type {
   SubscribeOptions,
   Subscription,
   Target,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
 export type Unsubscribe = () => void;
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };

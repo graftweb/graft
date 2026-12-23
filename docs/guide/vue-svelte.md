@@ -2,13 +2,13 @@
 
 The same capabilities as the [React bindings](react.md), in each framework's idiom.
 
-## Vue: @graft/vue
+## Vue: @graftweb/vue
 
 ### Host
 
 ```ts
 // Erp.vue (script setup)
-import { GraftHostProvider, GraftApp } from "@graft/vue/host";
+import { GraftHostProvider, GraftApp } from "@graftweb/vue/host";
 const options = { name: "Acme ERP", runtime: { origin: "https://{app}.graftrun.example" } };
 ```
 
@@ -35,7 +35,7 @@ A change of `params` reaches the app as `app.context.params`; `route` is control
 
 ```ts
 // HostMethods.vue: registered while the component is mounted
-import { useHostMethod } from "@graft/vue/host";
+import { useHostMethod } from "@graftweb/vue/host";
 useHostMethod("erp.getOrder", (id: string) => orders.get(id));
 ```
 
@@ -46,13 +46,13 @@ Also: `provideGraftHost(host)` (for a host created elsewhere), `useGraftHost()`,
 ```ts
 // main.ts
 import { createApp, h } from "vue";
-import { GraftProvider } from "@graft/vue/app";
+import { GraftProvider } from "@graftweb/vue/app";
 createApp({ render: () => h(GraftProvider, { options: { fallback: "standalone" } }, { default: () => h(App) }) }).mount("#app");
 ```
 
 ```ts
 // in a component's setup
-import { useGraftMethod, useGraftEvent, useRemote, useStorageFile, useGraftRouteSync } from "@graft/vue/app";
+import { useGraftMethod, useGraftEvent, useRemote, useStorageFile, useGraftRouteSync } from "@graftweb/vue/app";
 useGraftMethod("report.render", (id: string) => render(id));        // registered before ready()
 useGraftEvent("erp.orderChanged", reload, { from: "host" });
 const erp = useRemote("host", Erp);                                  // typed with a contract
@@ -62,7 +62,7 @@ useGraftRouteSync(useRouter());                                      // vue-rout
 
 `<GraftProvider>` connects, then renders its default slot and calls `app.ready()` once the slot is mounted: methods and subscriptions registered in the children's `setup` are in place by then (`:auto-ready="false"` to call it yourself). Also `useGraft()`, `useGraftContext()` (a ref that follows the host's updates) and `provideGraft(app)`.
 
-## Svelte: @graft/svelte
+## Svelte: @graftweb/svelte
 
 Plain modules, for Svelte 4 and 5: an action for the host side, stores and functions for the app side. Functions that subscribe clean up when the component that called them is destroyed.
 
@@ -70,7 +70,7 @@ Plain modules, for Svelte 4 and 5: an action for the host side, stores and funct
 
 ```svelte
 <script>
-  import { getGraftHost, graftApp, hostMethod, instanceState } from "@graft/svelte/host";
+  import { getGraftHost, graftApp, hostMethod, instanceState } from "@graftweb/svelte/host";
   const host = getGraftHost();                 // set by an ancestor with setGraftHost(host)
   hostMethod("erp.getOrder", (id) => orders.get(id));
   let route = "/";
@@ -93,15 +93,15 @@ The element gets `data-state`; `params` and `route` changes go to the instance; 
 ```ts
 // main.ts (Svelte 5)
 import { mount } from "svelte";
-import { connect } from "@graft/app";
-import { graftContext } from "@graft/svelte/app";
+import { connect } from "@graftweb/app";
+import { graftContext } from "@graftweb/svelte/app";
 const app = await connect({ fallback: "standalone" });
 mount(App, { target: document.body, context: graftContext(app) });
 ```
 
 ```svelte
 <script>
-  import { getGraft, graftMethod, onGraftEvent, storageFile, contextStore } from "@graft/svelte/app";
+  import { getGraft, graftMethod, onGraftEvent, storageFile, contextStore } from "@graftweb/svelte/app";
   const app = getGraft();
   graftMethod("report.render", (id) => render(id));
   onGraftEvent("erp.orderChanged", reload, { from: "host" });

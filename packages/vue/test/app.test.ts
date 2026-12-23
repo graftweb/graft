@@ -4,7 +4,7 @@ import { defineComponent, h, nextTick, ref } from "vue";
 import { describe, expect, test } from "vitest";
 import { GraftApp } from "../../app/src/app.js";
 import { createStandaloneEndpoint } from "../../app/src/standalone.js";
-import type { GraftApp as GraftAppType } from "@graft/app";
+import type { GraftApp as GraftAppType } from "@graftweb/app";
 import { GraftProvider, useGraft, useGraftEvent, useGraftMethod, useGraftRouteSync, useStorageFile } from "../src/app.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));

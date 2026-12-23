@@ -1,4 +1,4 @@
-import { createHost } from "@graft/host";
+import { createHost } from "@graftweb/host";
 
 const $ = (id) => document.getElementById(id);
 const log = (...parts) => {
@@ -86,7 +86,7 @@ $("diag").onclick = () => log("diagnostics", host.diagnostics());
 
 // The debugging panel, loaded on demand: Ctrl+Shift+G or the button.
 let devtools;
-const loadDevtools = async () => (devtools ??= (await import("@graft/devtools")).mountDevtools(host));
+const loadDevtools = async () => (devtools ??= (await import("@graftweb/devtools")).mountDevtools(host));
 $("devtools").onclick = async () => (await loadDevtools()).toggle();
 document.addEventListener("keydown", (e) => {
   if (!devtools && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") void loadDevtools().then((d) => d.open());

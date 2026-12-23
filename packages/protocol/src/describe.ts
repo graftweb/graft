@@ -93,7 +93,7 @@ function eventLines(e: DescribedEvent, source: string): string[] {
 export function describeToMarkdown(d: CapabilityDescription): string {
   const lines: string[] = [];
   const who = d.for.kind === "host" ? "the host" : `the app \`${d.for.appId}\``;
-  lines.push(`# Capabilities${d.host.name ? ` of ${d.host.name}` : ""}`, "", `What ${who} can call and subscribe to through Graft (@graft/app). Calls return promises; failures are GraftErrors with a code and often a hint.`, "");
+  lines.push(`# Capabilities${d.host.name ? ` of ${d.host.name}` : ""}`, "", `What ${who} can call and subscribe to through Graft (@graftweb/app). Calls return promises; failures are GraftErrors with a code and often a hint.`, "");
   lines.push("## Host methods", "");
   if (d.host.methods.length) for (const m of d.host.methods) lines.push(...methodLines(m, "host"));
   else lines.push("None.");

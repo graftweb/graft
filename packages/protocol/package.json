@@ -1,5 +1,5 @@
 {
-  "name": "@graft/protocol",
+  "name": "@graftweb/protocol",
   "version": "0.0.0",
   "description": "Wire protocol, manifest schema, error codes and contract helpers shared by Graft hosts and apps",
   "keywords": [

@@ -1,4 +1,4 @@
-import { isContract, type CallOptions } from "@graft/protocol";
+import { isContract, type CallOptions } from "@graftweb/protocol";
 
 export type CallFn = (method: string, args: unknown[], opts: CallOptions) => Promise<unknown>;
 

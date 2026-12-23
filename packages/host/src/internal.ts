@@ -1,6 +1,6 @@
 /**
  * Internals for Graft's own tooling (the Vite plugin's simulated host, tests, benchmarks): the router, the storage
- * service and engine, and the host's assembly. No stability guarantee between releases; hosts use @graft/host.
+ * service and engine, and the host's assembly. No stability guarantee between releases; hosts use @graftweb/host.
  */
 export * from "./rpc/index.js";
 export {

@@ -2,7 +2,7 @@
 import { StrictMode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
-import type { GraftHost } from "@graft/host";
+import type { GraftHost } from "@graftweb/host";
 import { GraftApp, GraftHostProvider, useHostMethod, useInstance } from "../src/host.js";
 import { FakeHost, type FakeInstance } from "../../host/test/fake-host.js";
 

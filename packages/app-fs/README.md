@@ -1,11 +1,11 @@
-# @graft/app-fs
+# @graftweb/app-fs
 
 A `node:fs/promises`-style subset over Graft app storage (docs/design/03 §3.5.3), for code
 and libraries written against Node's file API.
 
 ```js
-import { connect } from "@graft/app";
-import { createFs } from "@graft/app-fs";
+import { connect } from "@graftweb/app";
+import { createFs } from "@graftweb/app-fs";
 
 const app = await connect();
 const fs = createFs(await app.storage.app());

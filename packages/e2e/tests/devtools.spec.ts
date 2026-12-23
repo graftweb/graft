@@ -1,4 +1,4 @@
-// @graft/devtools on the examples' demo host: the panel lists instances and collects an app's errors.
+// @graftweb/devtools on the examples' demo host: the panel lists instances and collects an app's errors.
 import { expect, test } from "@playwright/test";
 
 test("the devtools panel shows instances and an app's error", async ({ page }) => {

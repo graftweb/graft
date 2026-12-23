@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createRegistry, memoryContentStore } from "../src/registry/index.js";
-import { importPackage } from "@graft/pack";
+import { importPackage } from "@graftweb/pack";
 
 const pkg = (version: string, files: Record<string, string> = {}, extra: object = {}) => ({
   files: { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.app", version, ...extra }), "index.html": "<p>" + version + "</p>", "lib.js": "shared", ...files },

@@ -1,8 +1,8 @@
-// A Graft host in Tauri: createHost with the graft:// runtime and storage on disk (@graft/host-tauri). Two apps
+// A Graft host in Tauri: createHost with the graft:// runtime and storage on disk (@graftweb/host-tauri). Two apps
 // from the app SDK the frontend ships at /__graft/sdk/: one keeps a run counter in its storage domain and exposes a
 // method, the other calls that method through the host. The page reports to the Rust side and the window closes.
-import { createHost } from "@graft/host";
-import { tauriBackend, tauriRuntime } from "@graft/host-tauri";
+import { createHost } from "@graftweb/host";
+import { tauriBackend, tauriRuntime } from "@graftweb/host-tauri";
 
 const out = document.getElementById("out")!;
 const invoke = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a?: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke;

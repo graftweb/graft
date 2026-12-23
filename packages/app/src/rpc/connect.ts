@@ -12,7 +12,7 @@ import {
   type HelloMessage,
   type Role,
   type WelcomeMessage,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 import { Endpoint } from "./endpoint.js";
 
 export const SDK_VERSION = "0.0.0";

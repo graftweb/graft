@@ -12,7 +12,7 @@ import {
   type FsResponse,
   type LeaseGrant,
   type SessionLimits,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
 export interface CallOpts {
   signal?: AbortSignal;

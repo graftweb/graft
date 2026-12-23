@@ -7,7 +7,7 @@ import type {
   ListResult,
   NodeInfo,
   WriteOptions,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
 /**
  * Access control list of a domain (docs/design/03 §3.3.2). Entries are app ids or prefix
