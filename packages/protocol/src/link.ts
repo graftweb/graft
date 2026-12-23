@@ -27,12 +27,15 @@ export class Link {
   /** Whether the other side understands batch messages. */
   batching: boolean;
 
+  private readonly onSendError: ((message: PortMessage, error: GraftError) => void) | undefined;
+
   constructor(
     readonly port: PortLike,
     private readonly onMessage: (message: unknown) => void,
-    options: { batching?: boolean } = {},
+    options: { batching?: boolean; onSendError?: (message: PortMessage, error: GraftError) => void } = {},
   ) {
     this.batching = options.batching ?? true;
+    this.onSendError = options.onSendError;
     this.listener = (event) => {
       if (this.closed) return;
       const data = event.data as { t?: unknown; ms?: unknown } | null;
@@ -52,11 +55,13 @@ export class Link {
 
   /**
    * Send a message. Messages with user data go out at once so that a value that cannot
-   * be cloned fails here, as E_SERIALIZE; control messages are batched.
+   * be cloned fails here, as E_SERIALIZE; control messages are batched. With batch, a
+   * message with user data and no transfers is batched too (fire-and-forget deliveries):
+   * if it cannot be cloned, it is dropped at the flush and reported to onSendError.
    */
-  send(message: PortMessage, transfer?: Transferable[]): void {
+  send(message: PortMessage, transfer?: Transferable[], batch = false): void {
     if (this.closed) return;
-    if (this.batching && !transfer?.length && BATCHABLE.has(message.t)) {
+    if (this.batching && !transfer?.length && (batch || BATCHABLE.has(message.t))) {
       this.queue.push(message);
       if (!this.scheduled) {
         this.scheduled = true;
@@ -80,7 +85,18 @@ export class Link {
     this.queue = [];
     for (let i = 0; i < queued.length; i += MAX_BATCH) {
       const chunk = queued.slice(i, i + MAX_BATCH);
-      this.port.postMessage(chunk.length === 1 ? chunk[0] : { t: "batch", ms: chunk });
+      try {
+        this.port.postMessage(chunk.length === 1 ? chunk[0] : { t: "batch", ms: chunk });
+      } catch {
+        // One of them cannot be cloned: send them one by one, drop and report that one.
+        for (const m of chunk) {
+          try {
+            this.port.postMessage(m);
+          } catch (error) {
+            this.onSendError?.(m, serializeError(error));
+          }
+        }
+      }
     }
   }
 

@@ -6,13 +6,10 @@
 import {
   GraftError,
   Link,
-  assertName,
-  assertPattern,
   collectTransferables,
   fromWireError,
   isContract,
   isTransferred,
-  matchPattern,
   toWireError,
   unwrapTransfers,
   withPorts,
@@ -116,6 +113,11 @@ function holds(v: unknown, marker: boolean, depth = 0): boolean {
 }
 
 const CANCEL = Symbol("graft.cancel");
+/** The signal of deliveries nothing can abort. */
+const NEVER = new AbortController().signal;
+const notCancelable = (): never => {
+  throw new GraftError("E_ABORTED", "a fire-and-forget event cannot be cancelled");
+};
 type CancelMark = Cancellation & { [CANCEL]: true };
 
 function isCancelMark(v: unknown): v is CancelMark {
@@ -139,6 +141,18 @@ function allows(list: AccessList, caller: Source): boolean {
   const id = caller.appId;
   return list.some((p) => p === "*" || p === id || (p.endsWith(".*") && !id.includes("--") && id.startsWith(p.slice(0, -1))));
 }
+
+// Names (docs/design/02 §4.4), checked here with one pattern; the host checks them again.
+const NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/i;
+function assertName(name: string, what: string, reservedOk = false, pattern = false): void {
+  const base = pattern && name.endsWith(".*") ? name.slice(0, -2) : name;
+  if (typeof name !== "string" || name.length > 128 || !NAME.test(base)) {
+    throw new GraftError("E_INVALID_NAME", `invalid ${what}: ${name}`, { hint: "Dot-separated segments of letters, digits and '-', each starting with a letter; at most 128 characters." });
+  }
+  if (!reservedOk && (base === "graft" || base.startsWith("graft."))) throw new GraftError("E_RESERVED", `${what} '${name}' is in the reserved graft namespace`);
+}
+const assertPattern = (p: string) => assertName(p, "event pattern", true, true);
+const matchPattern = (p: string, name: string) => (p.endsWith(".*") ? name.startsWith(p.slice(0, -1)) : p === name);
 
 /** The fields of o that are set. */
 function pick<T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> {
@@ -539,7 +553,7 @@ export class Endpoint {
     xs = withPorts([value], xs);
     if (!opts.await) {
       const local = this.localSubsFor(name);
-      for (const s of local) this.invoke(s, value, this.source, name, false, false, undefined).catch(() => {});
+      for (const s of local) this.notify(s, value, this.source, name);
       if (this.hasRemoteInterest(name)) {
         const msg: PortMessage = { t: "emit", ev: name, p: value, wait: false, cancelable: false };
         if (xs.length) msg.xs = xs;
@@ -594,6 +608,19 @@ export class Endpoint {
     return { value, xs, errs, cancel: undefined };
   }
 
+  /**
+   * A fire-and-forget delivery: the handler runs now, with a context that has nothing
+   * to cancel (cheap enough for bursts of thousands of events).
+   */
+  private notify(s: LocalSub, payload: unknown, source: Source, name: string): void {
+    try {
+      const r = s.fn(payload, { source, name, awaitable: false, cancelable: false, signal: NEVER, cancel: notCancelable }) as { then?: unknown } | undefined;
+      if (r && typeof r.then === "function") (r as Promise<unknown>).then(undefined, () => {});
+    } catch {
+      // a subscriber's error stays with it
+    }
+  }
+
   /** Run one handler; resolves to its result (new payload, a cancellation, or undefined). */
   private invoke(
     s: LocalSub,
@@ -640,7 +667,7 @@ export class Endpoint {
   private async runDelivery(msg: Extract<PortMessage, { t: "ev" }>): Promise<void> {
     const subs = msg.sids.map((sid) => this.subs.get(sid)).filter((s): s is LocalSub => !!s);
     if (!msg.wait || msg.id === undefined) {
-      for (const s of subs) this.invoke(s, msg.p, msg.from, msg.ev, false, false, undefined).catch(() => {});
+      for (const s of subs) this.notify(s, msg.p, msg.from, msg.ev);
       return;
     }
     const id = msg.id;
