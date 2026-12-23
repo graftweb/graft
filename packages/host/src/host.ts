@@ -23,6 +23,8 @@ import {
   type Registry,
   type RegistryEvent,
   type Router,
+  type RouterInspection,
+  type TraceEntry,
   type RouterOptions,
   type Runtime,
   type Subscription,
@@ -487,6 +489,16 @@ export class GraftHost {
       router: stats,
       policy: this.policy,
     };
+  }
+
+  /** What the router holds: methods, subscriptions, declared events and interest per instance (for tools). */
+  inspect(): RouterInspection | undefined {
+    return this.#router.inspect?.();
+  }
+
+  /** Every message through the router, summarized (no payloads), while fn is registered (for tools). */
+  trace(fn: (e: TraceEntry) => void): Unsubscribe | undefined {
+    return this.#router.tap?.(fn);
   }
 
   async dispose(): Promise<void> {

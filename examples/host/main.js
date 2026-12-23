@@ -82,3 +82,11 @@ $("delete").onclick = async () => {
 $("hibernate").onclick = () => Promise.all([...host.instances.values()].map((i) => i.hibernate()));
 $("resume").onclick = () => Promise.all([...host.instances.values()].map((i) => i.resume()));
 $("diag").onclick = () => log("diagnostics", host.diagnostics());
+
+// The debugging panel, loaded on demand: Ctrl+Shift+G or the button.
+let devtools;
+const loadDevtools = async () => (devtools ??= (await import("@graft/devtools")).mountDevtools(host));
+$("devtools").onclick = async () => (await loadDevtools()).toggle();
+document.addEventListener("keydown", (e) => {
+  if (!devtools && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") void loadDevtools().then((d) => d.open());
+});

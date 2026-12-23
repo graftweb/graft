@@ -184,4 +184,8 @@ $("publish").onclick = async () => {
   if (!running) host.mount(APP_ID, $("published"));
 };
 
+// The debugging panel, loaded on demand (Ctrl+Shift+G once loaded).
+let devtools;
+$("devtools").onclick = async () => (devtools ??= (await import("@graft/devtools")).mountDevtools(host)).toggle();
+
 $("status").textContent = "ready";

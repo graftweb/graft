@@ -116,7 +116,42 @@ export interface RouterOptions {
   window?: unknown;
 }
 
+/** What the router holds, for tools (docs/design/04 §SDK.3.6). */
+export interface RouterInspection {
+  host: {
+    methods: { name: string; allow?: unknown }[];
+    subscriptions: { pattern: string; from?: unknown; priority?: number }[];
+    events: { name: string; allow?: unknown; await?: boolean; cancelable?: boolean }[];
+  };
+  instances: {
+    instanceId: InstanceId;
+    appId: AppId;
+    docSeq: number;
+    methods: { name: string; allow?: unknown; instances?: string }[];
+    subscriptions: { pattern: string; from?: unknown; priority?: number; filter?: boolean }[];
+    events: { name: string; allow?: unknown; await?: boolean; cancelable?: boolean }[];
+    interest: string[];
+  }[];
+}
+
+/** One message through the router, without its payload. */
+export interface TraceEntry {
+  at: number;
+  dir: "in" | "out";
+  instanceId: InstanceId;
+  role?: string;
+  t: string;
+  id?: number;
+  name?: string;
+  target?: unknown;
+  code?: string;
+  batch?: number;
+}
+
 export interface Router {
+  /** For tools; routers that cannot tell leave them out. */
+  inspect?(): RouterInspection;
+  tap?(fn: (e: TraceEntry) => void): Unsubscribe;
   attach(inst: AttachedInstance): void;
   detach(instanceId: InstanceId, reason: string): void;
   onChannel(instanceId: InstanceId | "*", fn: (ev: ChannelEvent) => void): Unsubscribe;

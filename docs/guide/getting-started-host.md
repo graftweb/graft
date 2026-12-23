@@ -86,6 +86,17 @@ host.on("report.generated", (payload, ev) => console.log(ev.source), { from: "*"
 
 Each running app is an iframe, often a process of its own. `policy.maxLiveInstances` (8 on desktops, 3 on small devices) bounds how many run: above it, the least recently used background instances hibernate — their app saves a small snapshot (`onSuspend`), the iframe goes, and the next call or `resume()` brings it back. Mark instances that must keep running with `keepAlive`. `host.prewarm(appIds)` pushes packages and starts service workers ahead of time; `host.diagnostics()` shows instances, timings and pending calls.
 
+## Debugging
+
+`@graft/devtools` is a panel for the host page — instances and their timings, calls in flight, subscriptions, a message log, storage domains and leases, the apps' errors, the capability description. Load it on demand:
+
+```ts
+const { mountDevtools } = await import("@graft/devtools");
+mountDevtools(host); // Ctrl+Shift+G
+```
+
+`createHost({ debug: true })` also makes access denials explain themselves and puts the host at `globalThis.__GRAFT__`.
+
 ## Try it locally
 
 ```sh

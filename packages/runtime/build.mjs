@@ -3,6 +3,7 @@ import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { COMMON, RULES, loaderHeaders } from "./deploy/headers.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const out = here("./dist/site/");
@@ -43,29 +44,27 @@ await writeFile(out + "__graft/init.html",
   '<script type="module" src="/__graft/' + loaderName + '"></script></head><body></body></html>\n');
 await writeFile(out + "__graft/runtime.json", JSON.stringify({ hosts: ["*"] }, null, 2) + "\n");
 
-// Netlify / Cloudflare Pages
-const common = [
-  "  Cross-Origin-Resource-Policy: cross-origin",
-  "  Origin-Agent-Cluster: ?1",
-  "  X-Content-Type-Options: nosniff",
-  "  Referrer-Policy: no-referrer",
-];
-// On every path, because the catch-all answers any path with the loader page. No Cache-Control here: these hosts
-// combine the values of every matching rule, and their default for the page (max-age=0, must-revalidate) is right.
-const loaderHeaders = [
-  "  Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors *",
-  "  Cross-Origin-Embedder-Policy: require-corp",
-];
+// Netlify / Cloudflare Pages: the table of deploy/headers.mjs as _headers. The loader's headers go on every path,
+// because the catch-all answers any path with the loader page; without its Cache-Control there, since these hosts
+// combine the values of every matching rule and their default for the page (max-age=0, must-revalidate) is right.
+const block = (path, h) => [path, ...Object.entries(h).map(([k, v]) => "  " + k + ": " + v), ""];
+const { "Cache-Control": _pageCache, ...loaderAll } = loaderHeaders("*");
 await writeFile(out + "_headers", [
-  "/*", ...common, ...loaderHeaders, "",
-  "/__graft/sw.js", "  Service-Worker-Allowed: /", "  Cache-Control: no-cache", "",
-  "/__graft/init-*", "  Cache-Control: public, max-age=31536000, immutable", "",
-  "/__graft/runtime.json", "  Cache-Control: no-cache", "  Content-Type: application/json", "",
-  "/__graft/early.js", "  Cache-Control: no-cache", "",
-  "/__graft/sdk/app.js", "  Cache-Control: no-cache", "",
-  "/__graft/sdk/chunks/*", "  Cache-Control: public, max-age=31536000, immutable", "",
+  ...block("/*", { ...COMMON, ...loaderAll }),
+  ...RULES.flatMap(([p, h]) => block(p, Object.fromEntries(Object.entries(h).filter(([k]) => k !== "Content-Type" || p.endsWith(".json"))))),
 ].join("\n"));
-await writeFile(out + "_redirects", "/__graft/init /__graft/init.html 200\n/* /__graft/init.html 200\n");
+// The catch-all: every path the site has no file for answers with the loader page.
+//  - Cloudflare Pages and Workers static assets ("single-page-application"): an index.html at the root, which they
+//    serve for unmatched paths. No _redirects: Pages applies redirects before its files, so "/* ... 200" would hide them.
+//  - Netlify: a rewrite in netlify.toml, which yields to existing files.
+//  - The Worker of deploy/cloudflare and nginx.conf.example map paths themselves.
+await writeFile(out + "index.html", await readFile(out + "__graft/init.html"));
+await writeFile(out + "netlify.toml", [
+  "[[redirects]]", '  from = "/__graft/init"', '  to = "/__graft/init.html"', "  status = 200", "",
+  "[[redirects]]", '  from = "/*"', '  to = "/__graft/init.html"', "  status = 200", "",
+].join("\n"));
+// Cloudflare Workers static assets (deploy/cloudflare): the Worker sets headers and routes, so these stay out.
+await writeFile(out + ".assetsignore", ["_headers", "netlify.toml", "nginx.conf.example", ""].join("\n"));
 await writeFile(out + "nginx.conf.example", (await readFile(here("./deploy/nginx.conf.example"), "utf8")).replace("__LOADER__", loaderName));
 
 const sizes = { loader: loader.length, sw: sw.length, early: early.length, sdk: sdk.length };
