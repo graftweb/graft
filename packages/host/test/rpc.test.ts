@@ -189,6 +189,30 @@ describe("methods", () => {
     expect(new Uint8Array(r.back)).toEqual(new Uint8Array([1, 2, 3]));
   });
 
+  test("ports in results and arguments are transferred without being listed", async () => {
+    h = harness();
+    h.router.expose("files.connect", () => {
+      const { port1, port2 } = new MessageChannel();
+      port1.addEventListener("message", (e) => port1.postMessage({ echo: e.data }));
+      port1.start();
+      return { port: port2, info: "data plane" };
+    });
+    const app = await h.instance("com.acme.crm", "b1").open();
+    const r = (await app.call("host", "files.connect")) as { port: MessagePort; info: string };
+    expect(r.info).toBe("data plane");
+    const echoed = new Promise((resolve) => r.port.addEventListener("message", (e) => resolve(e.data)));
+    r.port.start();
+    r.port.postMessage(1);
+    await expect(echoed).resolves.toEqual({ echo: 1 });
+    r.port.close();
+
+    let got: unknown;
+    h.router.expose("files.take", (x: { port: MessagePort }) => { got = x.port; x.port.close(); return true; });
+    const { port1 } = new MessageChannel();
+    await expect(app.call("host", "files.take", { port: port1 })).resolves.toBe(true);
+    expect(got).toBeInstanceOf(MessagePort);
+  });
+
   test("instances: primary by default, round robin with 'any', explicit instance", async () => {
     h = harness();
     const b1 = await h.instance("com.acme.crm", "b1").open();

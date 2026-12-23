@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { importPackage, normalizePackagePath, readZipDirectory, readZipEntry, writeZip } from "../src/package/index.js";
+import { importPackage, normalizePackagePath, readZipDirectory, readZipEntry, writeZip } from "../src/index.js";
 
 import * as zips from "./fixtures/zips.js";
 

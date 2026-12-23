@@ -24,6 +24,12 @@
       ],
       "@graft/host/*": [
         "packages/host/src/*"
+      ],
+      "@graft/pack": [
+        "packages/pack/src/index.ts"
+      ],
+      "@graft/pack/*": [
+        "packages/pack/src/*"
       ]
     }
   },

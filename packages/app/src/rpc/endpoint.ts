@@ -19,6 +19,7 @@ import {
   matchPattern,
   toWireError,
   unwrapTransfers,
+  withPorts,
   type AccessList,
   type CallContext,
   type CallOptions,
@@ -282,8 +283,9 @@ export class Endpoint {
     if (this.pending.size >= MAX_PENDING) return Promise.reject(new GraftError("E_BACKPRESSURE", "too many calls in flight"));
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const unwrapped = unwrapTransfers(args, options.transfer);
-    const xs = unwrapped.xs;
-    const values = unwrapped.values.map((v) => encodeStreams(v, xs, { set: this.streams }));
+    const streamPorts = unwrapped.xs;
+    const values = unwrapped.values.map((v) => encodeStreams(v, streamPorts, { set: this.streams }));
+    const xs = withPorts(values, streamPorts);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -388,6 +390,7 @@ export class Endpoint {
           xs = entry.opts.transferResult === "auto" ? collectTransferables(result) : [];
         }
         value = encodeStreams(value, xs, { set: this.streams });
+        xs = withPorts([value], xs);
         try {
           this.link.send(xs.length ? { t: "ret", id, v: value, xs } : { t: "ret", id, v: value }, xs);
         } catch (error) {
@@ -485,6 +488,7 @@ export class Endpoint {
       value = payload.value;
       xs = [...new Set([...xs, ...payload.list])];
     }
+    xs = withPorts([value], xs);
     if (!opts.await) {
       const local = this.localSubsFor(name);
       for (const s of local) this.invoke(s, value, this.source, name, false, false, undefined).catch(() => {});
@@ -655,6 +659,7 @@ export class Endpoint {
   }
 
   private sendAck(ack: Extract<PortMessage, { t: "evack" }>, xs: Transferable[]): void {
+    if ("p" in ack) xs = withPorts([ack.p], xs);
     if (xs.length) ack.xs = xs;
     try {
       this.link.send(ack, xs);
