@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-file-truncate"
+description = "Enables the file_truncate command without any pre-configured scope."
+commands.allow = ["file_truncate"]
+
+[[permission]]
+identifier = "deny-file-truncate"
+description = "Denies the file_truncate command without any pre-configured scope."
+commands.deny = ["file_truncate"]

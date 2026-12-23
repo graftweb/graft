@@ -491,6 +491,31 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 - 备选：SW 模式。WebView2 支持；WKWebView 的 SW 有限制（iOS 需配置 App-Bound Domains 才启用），需实测。
 - 通信不变：postMessage + MessagePort（02）。
 
+#### 10.2.1 验证结果与计划
+
+**实现**：@graft/host-tauri（packages/host-tauri）与其 Rust 插件 tauri-plugin-graft。tauriRuntime() 是 pushesPackages 为 false 的 RuntimeProvider：挂载前把包里尚缺的文件按内容 hash 复制进插件的包仓库（<app data>/graft/packages），再把 graft://<key> 绑定到该版本（路由、头规则、Grant 派生的 CSP、env.json）；没有加载器与 SW，prefetch 即复制与绑定。包文件因此在 Host 的注册表与插件包仓库各存一份（按 hash 去重，典型包很小），换来协议处理器与 Host 存储格式的解耦。tauriBackend() 是"IndexedDB 元数据 + 原生文件内容"的树后端（03 的 TreeBackend，内容在 <app data>/graft/objects）。无构建 App 用的 /__graft/sdk/ 由宿主应用随前端资源打包，协议处理器从应用资源中提供。examples/tauri 用它们跑完整的 createHost 流程：两个 App 经 Router 就绪、App 经 Host 调用另一个 App、存储跨重启保留、大文件内容落在磁盘对象目录，Linux 上全部通过。
+
+**Linux（已验证）**：最初的技术验证是一个最小的 Tauri 2 应用（tauri 2.13、wry 0.58、WebKitGTK 2.52，Ubuntu 24.04，xvfb 下运行）：自定义协议 graft:// 从内存出两个 App 的包，主页面（tauri://localhost）以与 Web 相同的 sandbox 嵌入 graft://appa/ 与 graft://appb/deep/link。全部检查通过：
+
+| 检查 | 结果 |
+|---|---|
+| 每 App 独立源 | location.origin 分别为 graft://appa、graft://appb，均非不透明源 |
+| 消息来源 | 主页面收到的 MessageEvent.origin 与 App 的源一致，Router 的"窗口 + 源"身份校验可用 |
+| MessagePort | 以 App 的精确源为 targetOrigin 转交的端口可用（welcome 的做法） |
+| 存储隔离 | 两个 App 的 localStorage 互不可见 |
+| 互访 | App 访问兄弟 frame 的 document 抛 SecurityError |
+| 路由 | SPA 深链接回退到 index.html；缺失的文件 404 |
+
+协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（examples/tauri/src-tauri/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
+
+**macOS / iOS（未验证，计划）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，预期与 Linux 一致。用同一个 examples/tauri 在 macOS 上 cargo run，看报告的 ok 是否为 true；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+
+**Windows（WebView2）与 Android（未验证，计划）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…，所有 App 会落在同一个源，不满足 3.1。按顺序验证：
+
+1. 在 wry 层为 http(s)://*.graft.localhost/* 注册 WebView2 的 WebResourceRequested 过滤器（Android 上为 shouldInterceptRequest），按子域取 key：成立则每 App 的源为 http(s)://<key>.graft.localhost，与 Web 版的 *.localhost 开发运行域同构。需要给 Tauri/wry 加一个通配主机的拦截入口（或在应用里直接用 wry），验收标准同上表，主页面把 graft://<key>/ 换成 http://<key>.graft.localhost/。
+2. 不成立时退回本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
+3. 两者都不可行时，Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
+
 ### 10.3 开发运行域与应用侧集成示例
 
 - DevRuntimeProvider：本地开发用的运行域（9.3），静态文件与回退规则与生产一致。
@@ -552,7 +577,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
 2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用，Firefox 的两种受限情形已验证，见 13.1；Chromium"阻止第三方 Cookie"与 Safari ITP 尚未验证。
 3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
-4. **Tauri Windows/Android 每 App 独立源**：通配子域拦截是否可行，不行则用回环端口方案（10.2）。
+4. **Tauri 每 App 独立源**：Linux 已验证（10.2.1）；macOS/iOS、Windows/Android 的验证计划见 10.2.1。
 
 ### 13.1 实测
 
@@ -592,6 +617,8 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 - Chromium 与 Firefox 每次 cache.put 约 0.8 ms，小文件打包对冷启动收益明显（300 个文件的写入从约 240 ms 降到 2–5 ms）；WebKit 的 put 很便宜，打包对它无害。
 - 读：WebKit 从同一个 pack 顺序切片读较慢（约 0.7 ms/个），但页面并行请求时与逐文件读相当（113 ms/300 个）；Firefox 经 SW 并行取 300 个文件最慢（311 ms），主要是 SW 的请求分发而非 pack，属于浏览器的固定成本。
 - 直达比经加载器快 100–180 ms，5.5 的直达提示值得保留。
+
+**已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败；需要在真实 Safari 上复核。
 
 ## 14. 对其他章节的接口假设
 

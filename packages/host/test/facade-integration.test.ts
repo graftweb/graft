@@ -7,8 +7,8 @@ import { createRouter } from "../src/rpc/index.js";
 
 const hostWindow = new FakeWindow();
 
-function app(id: string, extra: Partial<InstalledApp["manifest"]> = {}, version = "1.0.0"): InstalledApp {
-  return { appId: id, name: id, activeVersion: version, manifest: { id, name: id, version, ...extra }, contentHash: "h", installedAt: 0, size: 1 };
+function app(id: string, extra: Record<string, unknown> = {}, version = "1.0.0"): InstalledApp {
+  return { appId: id, name: id, activeVersion: version, manifest: { id, name: id, version, ...extra } as unknown as InstalledApp["manifest"], contentHash: "h", installedAt: 0, size: 1 };
 }
 
 let frames: Frame[] = [];

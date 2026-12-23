@@ -8,6 +8,7 @@
     "packages/app",
     "packages/app-fs",
     "packages/host",
+    "packages/host-tauri",
     "packages/runtime",
     "packages/vite-plugin",
     "packages/create-graft-app",
@@ -20,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm test -w @graft/e2e",
-    "bench": "npm run bench -w @graft/e2e"
+    "bench": "npm run bench -w @graft/e2e",
+    "size": "node scripts/size.mjs"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

@@ -2,12 +2,24 @@
   "name": "@graft/host",
   "version": "0.0.0",
   "description": "Graft host SDK: install, load and talk to sandboxed apps, and serve their storage",
+  "keywords": [
+    "graft",
+    "sandbox",
+    "iframe",
+    "service-worker",
+    "micro-frontends",
+    "plugins",
+    "opfs",
+    "ai"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webpodjs/graft.git",
     "directory": "packages/host"
   },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/host#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -16,10 +28,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./rpc": {
-      "types": "./dist/rpc/index.d.ts",
-      "default": "./dist/rpc/index.js"
-    },
     "./storage-worker": {
       "types": "./dist/storage/worker-entry.d.ts",
       "default": "./dist/storage/worker-entry.js"
@@ -27,6 +35,10 @@
     "./element": {
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
     }
   },
   "files": [
@@ -40,5 +52,8 @@
     "@graft/protocol": "0.0.0",
     "@graft/app": "0.0.0",
     "@graft/pack": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

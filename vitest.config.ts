@@ -8,7 +8,8 @@ export default defineConfig({
   resolve: {
     // Subpath exports first: a package alias would also match its subpaths.
     alias: [
-      { find: /^@graft\/host\/rpc$/, replacement: path("host/src/rpc/index.ts") },
+      { find: /^@graft\/host\/internal$/, replacement: path("host/src/internal.ts") },
+      { find: /^@graft\/host\/element$/, replacement: path("host/src/element.ts") },
       { find: /^@graft\/pack\/node$/, replacement: path("pack/src/node.ts") },
       { find: /^@graft\/app\/storage$/, replacement: path("app/src/storage/index.ts") },
       { find: /^@graft\/protocol$/, replacement: src("protocol") },
