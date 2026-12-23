@@ -14,14 +14,15 @@ const hostOrigin = "http://localhost:" + port;
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json" };
 
-async function hostBundle() {
+async function hostBundle(entry) {
   const r = await build({
-    entryPoints: [here("./src/host-page.ts")], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline",
+    entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline",
     alias: { "@graft/protocol": here("../protocol/src/index.ts") },
   });
   return r.outputFiles[0].contents;
 }
-let bundle = hostBundle();
+// "/": the loader against the router alone; "/full": the whole host SDK (createHost).
+const pages = { "/": hostBundle("./src/host-page.ts"), "/full": hostBundle("./src/full-host.ts") };
 
 // The storage test page and its worker (tests/storage.spec.ts).
 const storageAlias = {
@@ -60,31 +61,26 @@ async function runtime(_req, res, url) {
   }
   if (p === "/__graft/sw.js") return file("__graft/sw.js", { "service-worker-allowed": "/", "cache-control": "no-cache" });
   if (p === "/__graft/early.js") return file("__graft/early.js", { "cache-control": "no-cache" });
+  if (p === "/__graft/sdk/app.js") return file("__graft/sdk/app.js", { "cache-control": "no-cache" });
   if (/^\/__graft\/init-[0-9a-f]+\.js$/.test(p)) return file(p.slice(1), { "cache-control": "public, max-age=31536000, immutable" });
   return file("__graft/init.html", loaderHeaders);
 }
 
 async function host(_req, res, url) {
-  if (url.pathname === "/") {
+  const html = (title, src) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    res.end('<!doctype html><meta charset="utf-8"><title>Graft e2e host</title><body><script type="module" src="/host.js"></script></body>');
-    return;
-  }
-  if (url.pathname === "/storage.html") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    res.end('<!doctype html><meta charset="utf-8"><title>storage</title><body><script type="module" src="/storage.js"></script></body>');
-    return;
-  }
-  if (url.pathname in storageBundles) {
+    res.end('<!doctype html><meta charset="utf-8"><title>' + title + '</title><body><script type="module" src="' + src + '"></script></body>');
+  };
+  const js = async (body) => {
     res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
-    res.end(await storageBundles[url.pathname]);
-    return;
-  }
-  if (url.pathname === "/host.js") {
-    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
-    res.end(await bundle);
-    return;
-  }
+    res.end(await body);
+  };
+  const p = url.pathname;
+  if (p in pages) return html("Graft e2e host", p.replace(/\/$/, "") + "/page.js");
+  const page = p.match(/^(.*)\/page\.js$/);
+  if (page && (page[1] || "/") in pages) return js(pages[page[1] || "/"]);
+  if (p === "/storage.html") return html("storage", "/storage.js");
+  if (p in storageBundles) return js(storageBundles[p]);
   res.writeHead(404).end();
 }
 
