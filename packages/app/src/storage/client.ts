@@ -10,6 +10,7 @@ import {
   type FsOp,
   type FsRequest,
   type FsResponse,
+  type LeaseGrant,
   type SessionLimits,
 } from "@graft/protocol";
 
@@ -27,6 +28,7 @@ export interface SessionInit {
   caps?: BackendCaps;
   limits?: Partial<SessionLimits>;
   persistent?: boolean;
+  leases?: LeaseGrant[];
 }
 
 type Pending = {
@@ -48,6 +50,8 @@ export class StorageClient {
   readonly persistent: boolean;
   readonly app: DomainId | undefined;
   grants: Record<string, Access> | "all";
+  /** Paths other apps lent to this one. */
+  readonly leases = new Map<string, LeaseGrant>();
   closed: GraftError | null = null;
   onNotice: ((n: FsNotice) => void) | null = null;
 
@@ -65,12 +69,26 @@ export class StorageClient {
     this.persistent = init.persistent ?? false;
     this.app = init.app;
     this.grants = init.grants === "all" ? "all" : { ...init.grants };
+    for (const l of init.leases ?? []) this.leases.set(l.id, l);
     this.port.onmessage = (ev) => this.#receive(ev.data);
     this.port.start?.();
   }
 
   access(domain: DomainId): Access | undefined {
     return this.grants === "all" ? "rw" : this.grants[domain];
+  }
+
+  /** Access to a path: the domain's, or a lease's that covers it. */
+  accessTo(domain: DomainId, path: string): Access | undefined {
+    const whole = this.access(domain);
+    if (whole) return whole;
+    let best: Access | undefined;
+    for (const l of this.leases.values()) {
+      if (l.domain !== domain || !(path === l.path || l.path === "" || path.startsWith(l.path + "/"))) continue;
+      if (l.access === "rw") return "rw";
+      best = "r";
+    }
+    return best;
   }
 
   async call<O extends FsOp>(op: O, body: Body<O>, opts: CallOpts = {}, transfer?: Transferable[]): Promise<unknown> {
@@ -153,6 +171,8 @@ export class StorageClient {
       if ("notice" in m) {
         const n = m as FsNotice;
         if (n.notice === "revoked" && this.grants !== "all") delete this.grants[n.domain];
+        if (n.notice === "lease") this.leases.set(n.lease.id, n.lease);
+        if (n.notice === "lease-revoked") this.leases.delete(n.lease);
         if (n.notice === "closed") this.#fail(storageError("E_STORAGE_CLOSED", `storage session closed (${n.reason})`));
         this.onNotice?.(n);
         continue;

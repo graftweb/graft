@@ -2,4 +2,4 @@
 export { Directory, File, FileHandle } from "./objects.js";
 export type { Entry, FileWriteOptions, WriteData } from "./objects.js";
 export { StorageSession, createAppStorage } from "./storage.js";
-export type { AppStorage, BatchBuilder, LockOptions, StorageEndpoint, StorageSessionOptions } from "./storage.js";
+export type { AppStorage, BatchBuilder, LeaseHandle, LockOptions, StorageEndpoint, StorageSessionOptions } from "./storage.js";
