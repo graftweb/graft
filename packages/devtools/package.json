@@ -1,0 +1,41 @@
+{
+  "name": "@graft/devtools",
+  "version": "0.0.0",
+  "description": "A debugging panel for Graft hosts: instances, calls, subscriptions, messages, storage, errors",
+  "keywords": [
+    "graft",
+    "devtools",
+    "debugging",
+    "sandbox"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/devtools"
+  },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/devtools#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "@graft/host": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

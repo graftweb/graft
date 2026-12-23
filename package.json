@@ -14,7 +14,8 @@
     "packages/vite-plugin",
     "packages/create-graft-app",
     "packages/e2e",
-    "packages/react"
+    "packages/react",
+    "packages/devtools"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
