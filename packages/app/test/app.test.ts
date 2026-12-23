@@ -200,6 +200,17 @@ describe("GraftApp", () => {
     expect(ep.closed).toBe(true);
   });
 
+  test("takes over early.js: stops it and sends what it buffered", () => {
+    const ep = new FakeEndpoint();
+    const buffered = [{ kind: "error", message: "before connect", time: 1 }];
+    const stop = vi.fn(() => buffered);
+    const win = { __graftEarly: { stop }, addEventListener() {}, removeEventListener() {} } as unknown as Window;
+    new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false, window: win });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect((win as unknown as { __graftEarly?: unknown }).__graftEarly).toBeUndefined();
+    expect(ep.calls).toEqual([{ target: "host", method: "graft.app.diag", args: [buffered] }]);
+  });
+
   test("storage loads its client on first use", async () => {
     const ep = new FakeEndpoint();
     const fake = {

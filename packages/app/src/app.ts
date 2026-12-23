@@ -241,6 +241,7 @@ export class GraftApp {
   }
 
   #installDiagnostics(): void {
+    this.#takeOverEarly();
     const o = this.#opts.diagnostics;
     const base = this.#context.diagnostics;
     const errors = o === undefined ? base.errors : o === false ? false : o === true ? true : (o.errors ?? base.errors);
@@ -255,6 +256,24 @@ export class GraftApp {
         ...(target ? { target } : {}),
       }),
     );
+  }
+
+  /**
+   * The runtime's early.js (manifest diagnostics.early, docs/design/01 §5.4) reports errors from before
+   * connect() as window-level diag messages. Stop it and send what it still buffers through the channel.
+   */
+  #takeOverEarly(): void {
+    const g = (this.#opts.window ?? globalThis) as { __graftEarly?: { stop(): unknown[] } };
+    const early = g.__graftEarly;
+    if (!early || typeof early.stop !== "function") return;
+    let items: unknown[] = [];
+    try {
+      items = early.stop() ?? [];
+    } catch {
+      return;
+    }
+    delete g.__graftEarly;
+    if (items.length > 0) this.#notify("graft.app.diag", items.slice(0, 50));
   }
 
   /** SPA route changes: wrap pushState/replaceState and listen to popstate/hashchange. */
