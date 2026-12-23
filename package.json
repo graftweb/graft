@@ -8,6 +8,7 @@
     "packages/app",
     "packages/app-fs",
     "packages/host",
+    "packages/host-tauri",
     "packages/runtime",
     "packages/vite-plugin",
     "packages/create-graft-app",

@@ -3,7 +3,7 @@ name = "graft-tauri-runtime-example"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "Graft apps served by a Tauri custom protocol: one origin per app, no service worker"
+description = "A Graft host in Tauri: apps on graft://<key>/, storage on disk"
 license = "Apache-2.0"
 
 [build-dependencies]
@@ -11,7 +11,4 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-regex = "1"
-percent-encoding = "2"
+tauri-plugin-graft = { path = "../../../packages/host-tauri/tauri-plugin" }
