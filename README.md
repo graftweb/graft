@@ -19,6 +19,7 @@ Status: in development. Guide: [docs/guide](docs/guide/README.md). Design: [docs
 | [`@graft/vite-plugin`](packages/vite-plugin) | Vite plugin: manifest, simulated host, `.graft` on build |
 | [`create-graft-app`](packages/create-graft-app) | `npm create graft-app` |
 | [`@graft/app-fs`](packages/app-fs) | `node:fs/promises`-style API over app storage |
+| [`@graft/devtools`](packages/devtools) | A debugging panel for host pages |
 
 ## Development
 

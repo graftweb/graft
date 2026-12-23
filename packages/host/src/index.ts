@@ -32,6 +32,8 @@ export type {
   InstanceId,
   CallContext,
   PackageSource,
+  RouterInspection,
+  TraceEntry,
   Source,
   SubscribeOptions,
   Subscription,
