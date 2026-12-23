@@ -493,7 +493,9 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 #### 10.2.1 验证结果与计划
 
-**Linux（已验证）**：examples/tauri 是一个最小的 Tauri 2 应用（tauri 2.13、wry 0.58、WebKitGTK 2.52，Ubuntu 24.04，xvfb 下运行）：自定义协议 graft:// 从内存出两个 App 的包，主页面（tauri://localhost）以与 Web 相同的 sandbox 嵌入 graft://appa/ 与 graft://appb/deep/link。全部检查通过：
+**实现**：@graft/host-tauri（packages/host-tauri）与其 Rust 插件 tauri-plugin-graft。tauriRuntime() 是 pushesPackages 为 false 的 RuntimeProvider：挂载前把包里尚缺的文件按内容 hash 复制进插件的包仓库（<app data>/graft/packages），再把 graft://<key> 绑定到该版本（路由、头规则、Grant 派生的 CSP、env.json）；没有加载器与 SW，prefetch 即复制与绑定。包文件因此在 Host 的注册表与插件包仓库各存一份（按 hash 去重，典型包很小），换来协议处理器与 Host 存储格式的解耦。tauriBackend() 是"IndexedDB 元数据 + 原生文件内容"的树后端（03 的 TreeBackend，内容在 <app data>/graft/objects）。无构建 App 用的 /__graft/sdk/ 由宿主应用随前端资源打包，协议处理器从应用资源中提供。examples/tauri 用它们跑完整的 createHost 流程：两个 App 经 Router 就绪、App 经 Host 调用另一个 App、存储跨重启保留、大文件内容落在磁盘对象目录，Linux 上全部通过。
+
+**Linux（已验证）**：最初的技术验证是一个最小的 Tauri 2 应用（tauri 2.13、wry 0.58、WebKitGTK 2.52，Ubuntu 24.04，xvfb 下运行）：自定义协议 graft:// 从内存出两个 App 的包，主页面（tauri://localhost）以与 Web 相同的 sandbox 嵌入 graft://appa/ 与 graft://appb/deep/link。全部检查通过：
 
 | 检查 | 结果 |
 |---|---|
