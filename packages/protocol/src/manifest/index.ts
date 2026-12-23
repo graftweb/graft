@@ -6,3 +6,5 @@ export {
 export type { ValidateOptions, ValidateResult } from "./validate.js";
 export { compileRewriteSource, decodePathname, globToRegExpSource, resolveRoute } from "./routes.js";
 export type { RouteFiles, RouteResult } from "./routes.js";
+export { BOOT_METHODS } from "./boot.js";
+export type { BootBeginRequest, BootErrorReport, BootPlan, BootPolicy, BootReady, RuntimeEnv } from "./boot.js";
