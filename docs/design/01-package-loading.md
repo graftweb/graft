@@ -491,6 +491,29 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 - 备选：SW 模式。WebView2 支持；WKWebView 的 SW 有限制（iOS 需配置 App-Bound Domains 才启用），需实测。
 - 通信不变：postMessage + MessagePort（02）。
 
+#### 10.2.1 验证结果与计划
+
+**Linux（已验证）**：examples/tauri 是一个最小的 Tauri 2 应用（tauri 2.13、wry 0.58、WebKitGTK 2.52，Ubuntu 24.04，xvfb 下运行）：自定义协议 graft:// 从内存出两个 App 的包，主页面（tauri://localhost）以与 Web 相同的 sandbox 嵌入 graft://appa/ 与 graft://appb/deep/link。全部检查通过：
+
+| 检查 | 结果 |
+|---|---|
+| 每 App 独立源 | location.origin 分别为 graft://appa、graft://appb，均非不透明源 |
+| 消息来源 | 主页面收到的 MessageEvent.origin 与 App 的源一致，Router 的"窗口 + 源"身份校验可用 |
+| MessagePort | 以 App 的精确源为 targetOrigin 转交的端口可用（welcome 的做法） |
+| 存储隔离 | 两个 App 的 localStorage 互不可见 |
+| 互访 | App 访问兄弟 frame 的 document 抛 SecurityError |
+| 路由 | SPA 深链接回退到 index.html；缺失的文件 404 |
+
+协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（examples/tauri/src-tauri/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
+
+**macOS / iOS（未验证，计划）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，预期与 Linux 一致。用同一个 examples/tauri 在 macOS 上 cargo run，看报告的 ok 是否为 true；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+
+**Windows（WebView2）与 Android（未验证，计划）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…，所有 App 会落在同一个源，不满足 3.1。按顺序验证：
+
+1. 在 wry 层为 http(s)://*.graft.localhost/* 注册 WebView2 的 WebResourceRequested 过滤器（Android 上为 shouldInterceptRequest），按子域取 key：成立则每 App 的源为 http(s)://<key>.graft.localhost，与 Web 版的 *.localhost 开发运行域同构。需要给 Tauri/wry 加一个通配主机的拦截入口（或在应用里直接用 wry），验收标准同上表，主页面把 graft://<key>/ 换成 http://<key>.graft.localhost/。
+2. 不成立时退回本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
+3. 两者都不可行时，Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
+
 ### 10.3 开发运行域与应用侧集成示例
 
 - DevRuntimeProvider：本地开发用的运行域（9.3），静态文件与回退规则与生产一致。
@@ -552,7 +575,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
 2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用，Firefox 的两种受限情形已验证，见 13.1；Chromium"阻止第三方 Cookie"与 Safari ITP 尚未验证。
 3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
-4. **Tauri Windows/Android 每 App 独立源**：通配子域拦截是否可行，不行则用回环端口方案（10.2）。
+4. **Tauri 每 App 独立源**：Linux 已验证（10.2.1）；macOS/iOS、Windows/Android 的验证计划见 10.2.1。
 
 ### 13.1 实测
 
