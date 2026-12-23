@@ -80,6 +80,21 @@ interface Session {
 type Listener = (records: ChangeRecord[]) => void;
 
 const MAX_BATCH = 4096;
+/** Most bytes one request reads or carries (larger files go as streams: docs/design/03 §3.6). */
+const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+const MAX_WRITE_BYTES = 64 * 1024 * 1024;
+const MAX_LOCKS = 256;
+
+function checkBytes(data: unknown, max: number): void {
+  const n = data instanceof Uint8Array ? data.byteLength : typeof Blob !== "undefined" && data instanceof Blob ? 0 : -1;
+  if (n < 0) throw storageError("E_STORAGE_INVALID", "data must be a Uint8Array or a Blob");
+  if (n > max) throw storageError("E_STORAGE_INVALID", `one request carries at most ${max} bytes: stream larger data`);
+}
+
+function checkRange(offset: unknown, length: unknown): void {
+  if (offset !== undefined && (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)) throw storageError("E_STORAGE_INVALID", "offset must be a non-negative integer");
+  if (length !== undefined && (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0)) throw storageError("E_STORAGE_INVALID", "length must be a non-negative integer");
+}
 
 function ownBuffer(data: Uint8Array): Uint8Array {
   return data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer ? data : data.slice();
@@ -162,7 +177,7 @@ export class FsEngine {
     s.spec.grants = grants === "all" ? "all" : { ...grants };
     if (before !== "all" && grants !== "all") {
       for (const d of Object.keys(before)) {
-        if (!(d in grants)) this.#post(s, { notice: "revoked", domain: d as DomainId });
+        if (!Object.hasOwn(grants, d)) this.#post(s, { notice: "revoked", domain: d as DomainId });
       }
     }
   }
@@ -269,7 +284,7 @@ export class FsEngine {
    */
   #access(s: Session, domain: DomainId, need: Access, path?: string): string | null {
     parseDomainId(domain);
-    const g = s.spec.grants === "all" ? "rw" : s.spec.grants[domain];
+    const g = s.spec.grants === "all" ? "rw" : Object.hasOwn(s.spec.grants, domain) ? s.spec.grants[domain] : undefined;
     if (g && (need === "r" || g === "rw")) return null;
     if (path !== undefined) {
       const p = normalizePath(path);
@@ -332,13 +347,15 @@ export class FsEngine {
       case "copy":
         return { value: await this.#moveOrCopy(s, r.op, r.domain, r.path, r.to.domain, r.to.path, r.overwrite ?? false) };
       case "read": {
-        const { data, info } = await (await this.#store(s, r.domain, "r", r.path)).read(r.path, r.offset, r.length);
+        checkRange(r.offset, r.length);
+        const { data, info } = await (await this.#store(s, r.domain, "r", r.path)).read(r.path, r.offset, Math.min(r.length ?? MAX_REQUEST_BYTES, MAX_REQUEST_BYTES));
         const own = ownBuffer(data);
         return { value: { data: own, info }, transfer: [own.buffer as ArrayBuffer] };
       }
       case "blob":
         return { value: await (await this.#store(s, r.domain, "r", r.path)).blob(r.path) };
       case "write": {
+        checkBytes(r.data, MAX_WRITE_BYTES);
         const d = await this.#store(s, r.domain, "rw", r.path);
         return { value: this.#commit(r.domain, await d.write(r.path, r.data, r.options), by) };
       }
@@ -356,12 +373,17 @@ export class FsEngine {
       case "open":
         return { value: await this.#open(s, r.domain, r.path, r.mode, r.create ?? false, r.ifAvailable ?? false, signal) };
       case "h.read": {
-        const data = ownBuffer(await this.#handleOf(s, r.h).file.read(r.offset, r.length));
+        checkRange(r.offset, r.length);
+        const data = ownBuffer(await this.#handleOf(s, r.h).file.read(r.offset, Math.min(r.length, MAX_REQUEST_BYTES)));
         return { value: data, transfer: [data.buffer as ArrayBuffer] };
       }
       case "h.write":
+        checkRange(r.offset, 0);
+        checkBytes(r.data, MAX_WRITE_BYTES);
+        if (!(r.data instanceof Uint8Array)) throw storageError("E_STORAGE_INVALID", "data must be a Uint8Array");
         return { value: await this.#handleOf(s, r.h).file.write(r.offset, r.data) };
       case "h.truncate":
+        checkRange(r.size, 0);
         await this.#handleOf(s, r.h).file.truncate(r.size);
         return {};
       case "h.flush": {
@@ -408,8 +430,15 @@ export class FsEngine {
         return { value: { ws: id } };
       }
       case "rs.open":
+        checkRange(r.offset, r.length);
+        if (s.readers.size >= s.limits.maxStreams) {
+          r.port?.close();
+          throw storageError("E_STORAGE_BUSY", `at most ${s.limits.maxStreams} reads may stream at once`);
+        }
         return { value: await this.#readStream(s, r.domain, r.path, r.offset ?? 0, r.length, r.port) };
       case "ws.write":
+        checkBytes(r.data, MAX_WRITE_BYTES);
+        if (!(r.data instanceof Uint8Array)) throw storageError("E_STORAGE_INVALID", "data must be a Uint8Array");
         await this.#upload(s, r.ws).write(r.data);
         return {};
       case "ws.close": {
@@ -554,6 +583,7 @@ export class FsEngine {
   async #lock(s: Session, domain: DomainId, name: string, mode: "exclusive" | "shared", ifAvailable: boolean, signal: AbortSignal) {
     this.#access(s, domain, mode === "exclusive" ? "rw" : "r");
     if (typeof name !== "string" || name.length === 0 || name.length > 200) throw storageError("E_STORAGE_INVALID", "a lock name is 1 to 200 characters");
+    if (s.locks.size >= MAX_LOCKS) throw storageError("E_STORAGE_BUSY", `at most ${MAX_LOCKS} locks may be held at once`);
     const lockMode = mode === "shared" ? "shared" : "exclusive";
     const l = await acquire(
       this.locks,
