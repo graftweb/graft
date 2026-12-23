@@ -1,3 +1,4 @@
+import { NAME_PATTERN as NAME } from "../names.js";
 import { compileRewriteSource, globToRegExpSource, rewriteParams } from "./routes.js";
 import type { CompiledHeaderRule, GraftManifest, ManifestIssue, ResolvedManifest } from "./types.js";
 
@@ -6,12 +7,8 @@ export const MANIFEST_FILE = "/graft.json";
 
 /** appId: [a-z0-9.-], 3–128 characters, starting and ending with a letter or digit, no "--" (kept for derived ids). */
 export const APP_ID = /^[a-z0-9](?:[a-z0-9.-]{1,126})[a-z0-9]$/;
-/** A derived app id for drafts and previews: "<appId>--draft-<n>" (docs/design/01 §3.2). */
-export const DERIVED_APP_ID = /^([a-z0-9](?:[a-z0-9.-]{1,126})[a-z0-9])--draft-(\d+)$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-/** Method and event names (appendix §5). */
-export const NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/i;
-const NAME_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*(\.\*)?$/i;
+const USE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*(\.\*)?$/i;
 /** Shared storage domain names: "<namespace>/<name>" (docs/design/03 §3.3.2). */
 const SHARED_NAME = /^[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9._-]*$/i;
 const FEATURE = /^[a-z][a-z0-9-]*$/;
@@ -226,7 +223,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
     const o = (m as Record<string, unknown>)[key];
     if (o !== undefined && !isObj(o)) err(key, "type", key + " must be { methods, events }");
     const oo = isObj(o) ? o : {};
-    const re = key === "uses" ? NAME_PATTERN : NAME;
+    const re = key === "uses" ? USE_PATTERN : NAME;
     const out = { methods: strings(key + ".methods", oo.methods, re, "a method name"), events: strings(key + ".events", oo.events, re, "an event name") };
     if (key === "exports") {
       for (const n of [...out.methods, ...out.events]) if (/^graft(\.|$)/i.test(n)) err(key, "reserved", '"' + n + '" is in the reserved graft namespace');
