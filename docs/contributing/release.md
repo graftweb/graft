@@ -8,13 +8,35 @@ Every published package shares one version (lockstep): the tag `vX.Y.Z` releases
 
 The packages, in publishing order, are listed in `scripts/release/packages.mjs`. The Tauri plugin crate (`packages/host-tauri/tauri-plugin`, `tauri-plugin-graft`) is not published by these workflows yet; until it is, Tauri hosts depend on it by git tag.
 
-## Steps
+## The first release
+
+npm trusted publishing needs packages that exist, so the first version is published once from a maintainer's machine; every later release is published by `publish.yml`.
+
+1. **Publish.** On a checkout of the commit to release, logged in to npm (`npm login`, an account in the `graftweb` organization; with two-factor authentication on):
+
+   ```sh
+   node scripts/release/first-publish.mjs --dry-run      # build and check everything, publish nothing
+   node scripts/release/first-publish.mjs                # publish 0.1.0 (--version X.Y.Z for another)
+   ```
+
+   It builds the release in a git worktree of HEAD (`dist/release/worktree`, removed afterwards; the working tree is left alone) with `scripts/release/build-assets.sh`, keeps the assets in `dist/release/<version>/`, and publishes every package in dependency order with `--access public`. It asks for a one-time password when npm wants one, and again when it has expired. Versions already on npm are skipped and complete assets are reused, so after an interruption run it again.
+2. **Trust.** Make every package trust `publish.yml`:
+
+   ```sh
+   node scripts/release/trust.mjs --dry-run
+   node scripts/release/trust.mjs                        # or: --npm "npx -y npm@latest" if this npm has no "npm trust"
+   ```
+
+   It runs `npm trust github <package> --file publish.yml --repository webpodjs/graft --allow-publish` for each package (asking for one-time passwords the same way) and skips packages that trust the workflow already. Without `npm trust` it prints each package's settings page and the values: Trusted Publisher → GitHub Actions, `webpodjs` / `graft`, workflow `publish.yml`, no environment.
+3. **Tag** the published commit `v0.1.0` and push the tag: `release.yml` makes the GitHub release with the same assets (rebuilt from the tag). Do not run `publish.yml` for this version: it is on npm already.
+
+## Every later release
 
 1. **Release notes.** `docs/release-notes/X.Y.Z.md`: highlights, what users of the previous release must change, known issues. Without it the GitHub release lists the `feat`, `fix` and `perf` commit subjects since the previous tag.
 2. **Tag.** `git tag -a vX.Y.Z -m vX.Y.Z <commit on main> && git push origin vX.Y.Z`.
 3. **Release.** `.github/workflows/release.yml` runs on the tag: `scripts/release/build-assets.sh` (versions, build, typecheck, unit tests, the app SDK's size budget, `npm pack` of every package, the runtime origin's site as `graft-runtime-site-X.Y.Z.tgz`, `release.json`, `SHA256SUMS`), the end-to-end tests in Chromium, Firefox and WebKit, `npm publish --dry-run`, and the GitHub release with the assets and the notes (`scripts/release/changelog.mjs`).
-4. **Runtime origin.** Deploy `graft-runtime-site-X.Y.Z.tgz` to the public runtime origin (when there is one) before npm: hosts on the new SDK expect the runtime of the same release.
-5. **npm.** Run `.github/workflows/publish.yml` by hand (version; publish), which publishes the release's tarballs after checking them against `SHA256SUMS`. It uses npm trusted publishing (OIDC, npm 11.5.1 or later, with provenance) and no token: each package has, in its settings on npmjs.com, a trusted publisher of GitHub Actions with the organization `webpodjs`, the repository `graft` and the workflow `publish.yml`. A package's `repository.url` must stay `github.com/webpodjs/graft`.
+4. **Runtime origin.** Deploy the release's runtime to the public runtime origin (`graftrun.top`) with the "Deploy runtime" workflow, before npm. The public runtime origin runs the latest runtime; older hosts keep working as long as the handshake's protocol range overlaps, so a release that drops a protocol version says so in its notes.
+5. **npm.** Run `.github/workflows/publish.yml` by hand (version; publish), which publishes the release's tarballs after checking them against `SHA256SUMS`. It uses npm trusted publishing (OIDC, npm 11.5.1 or later, with provenance) and no token: each package trusts GitHub Actions of `webpodjs/graft`, workflow `publish.yml` (set up once by `trust.mjs`, above). A package's `repository.url` must stay `github.com/webpodjs/graft`.
 
 ## Without a tag, and locally
 
