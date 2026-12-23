@@ -12,3 +12,4 @@ export * from "./storage/index.js";
 export * from "./link.js";
 export * from "./manifest/index.js";
 export * from "./stream.js";
+export * from "./describe.js";

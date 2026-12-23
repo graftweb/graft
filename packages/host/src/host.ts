@@ -34,7 +34,7 @@ import { AppInstance, type FrameAttributes, type InstanceState } from "./instanc
 import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
-import type { Contract, ImplOf } from "@graft/protocol";
+import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf } from "@graft/protocol";
 
 export interface HostContext {
   /** Shown to apps as app.context.host.name. */
@@ -338,17 +338,39 @@ export class GraftHost {
     this.#assertAlive();
     if (typeof nameOrContract === "string") return this.#router.expose(nameOrContract, fn as MethodImpl, opts);
     const impl = fn as Record<string, MethodImpl>;
-    const refs = nameOrContract.methods as Record<string, { name: string }>;
+    const refs = nameOrContract.methods as Record<string, { name: string; options: { description?: string; jsonSchema?: ExposeOptions["schema"] } }>;
     const offs = Object.entries(refs).map(([key, ref]) => {
       const m = impl[key];
       if (typeof m !== "function") throw new TypeError("missing implementation of " + ref.name);
-      return this.#router.expose(ref.name, m, opts);
+      const doc: ExposeOptions = {};
+      if (ref.options.description !== undefined) doc.description = ref.options.description;
+      if (ref.options.jsonSchema !== undefined) doc.schema = ref.options.jsonSchema;
+      return this.#router.expose(ref.name, m, { ...doc, ...opts });
     });
     return () => offs.forEach((off) => off());
   }
 
   call(target: Target, method: string, ...args: unknown[]): Promise<unknown> {
     return this.#call(target, method, args, {});
+  }
+
+  // —— capability description (docs/design/04 §SDK.5.4, §SDK.7.2) ——
+
+  /** Contracts published here appear, with their TypeScript source, in capability descriptions. */
+  readonly contracts = {
+    publish: (contract: Contract, opts: { source?: string } = {}): Unsubscribe => this.#router.publishContract(contract, opts),
+  };
+
+  /** What the host (or, with forApp, that app) may call and subscribe to. Apps get theirs from graft.describe. */
+  describe(opts: { forApp?: AppId } = {}): CapabilityDescription {
+    this.#assertAlive();
+    const d = this.#router.describe(opts.forApp ? { kind: "app", appId: opts.forApp, instanceId: "" } : undefined);
+    return this.#context.name ? { ...d, host: { ...d.host, name: this.#context.name } } : d;
+  }
+
+  /** The same as Markdown for a prompt: an AI assistant building or using an app gets the host's capabilities. */
+  describeForAI(opts: { forApp?: AppId } = {}): string {
+    return describeToMarkdown(this.describe(opts));
   }
 
   with(opts: CallOptions): { call(target: Target, method: string, ...args: unknown[]): Promise<unknown>; remote<C>(target: Target, contract?: C): Remote<C> } {

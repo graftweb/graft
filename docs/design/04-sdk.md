@@ -440,7 +440,7 @@ export const Erp = defineContract("erp", {
 
 App 之间没有共享的构建过程（AI 各自生成、独立发布）。方案：
 1. 契约是普通 TS 源文件，Host 可以在注册表中"发布契约"（`host.contracts.publish(Erp)` 保存其 `.d.ts` 文本与 JSON Schema），AI 生成新 App 时从 Host 获取并放入工程（如 `graft add-contract erp`，在任何能运行 `@graft/pack` CLI 的环境中执行）。
-2. 运行时自省：`app.call("host", "graft.describe")` 返回 Host 和各 App 暴露的方法名、事件、允许名单（按调用者可见性过滤）及 JSON Schema。这是 AI 动态发现能力的入口，也可以生成文档。
+2. 运行时自省：`app.call("host", "graft.describe")` 返回 `CapabilityDescription`（`@graft/protocol`）：调用者可调用的 Host 方法、可订阅的 Host 事件、正在运行的其他 App 中它可调用的方法与可订阅的已声明事件、已发布的契约（`host.contracts.publish(Erp, { source })`）。只列调用者有权访问的项；允许名单只在给 Host 的描述中出现；`graft.*` 不列出（由 SDK 文档说明）。说明与 JSON Schema 来自 `expose(name, fn, { description, schema: { params, returns } })`、`declareEvent(name, { description, schema: { payload } })`、`host.defineEvent` 或契约的 `method({ description, jsonSchema })`。这是 AI 动态发现能力的入口，也可以生成文档；`createRouter({ describe: false })` 可关闭。
 
 ## SDK.6 框架绑定
 
@@ -534,7 +534,7 @@ my-app/
 ### SDK.7.2 给 AI 的上下文
 
 - `@graft/app` 随包发布 `llms.txt`（API 速查、10 条规则：先 expose 再 ready、文件存储用 app.storage 而不是 localStorage、方法名命名空间等）与完整 `.d.ts`。
-- Host 运行时可生成"本 Host 能力说明"：`host.describeForAI({ forApp?: appId })` 输出 Markdown（可调用的 Host 方法及其签名/JSON Schema、可订阅事件、可用的共享存储域、其他 App 暴露且允许调用的方法）。ERP 的 AI 助手把它放进提示词即可，无需人工写文档。
+- Host 运行时可生成"本 Host 能力说明"：`host.describeForAI({ forApp?: appId })` 输出 Markdown（`describeToMarkdown(host.describe({ forApp }))`：可调用的 Host 方法及其签名/JSON Schema 与调用写法、可订阅事件与订阅写法、其他 App 暴露且允许调用的方法、已发布契约的源码）。ERP 的 AI 助手把它放进提示词即可，无需人工写文档。可用的共享存储域尚未列入（后续）。
 
 ### SDK.7.3 应用侧集成示例：用 WebPod 在浏览器内构建并发布
 
