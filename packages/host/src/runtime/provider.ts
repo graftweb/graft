@@ -1,3 +1,4 @@
+import type { PackageIndex } from "@graft/protocol";
 import type { Grant } from "../registry/registry.js";
 import { sha256Hex } from "@graft/pack";
 
@@ -43,6 +44,16 @@ export interface FrameOptions {
   coi?: boolean;
   /** Open the loader for this operation only: push the package and stop, or clear the origin. */
   op?: "prefetch" | "purge";
+  /**
+   * For providers that serve packages themselves (pushesPackages false, docs/design/01 §10.2): the package to serve,
+   * its files, and the document policy the service worker would apply.
+   */
+  pkg?: {
+    index: PackageIndex;
+    blob(hash: string): Promise<Blob>;
+    csp: string;
+    hostOrigins: string[];
+  };
 }
 
 /** Everything needed to create an app's iframe (docs/design/01 §4). */

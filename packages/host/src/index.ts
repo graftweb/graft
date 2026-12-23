@@ -37,3 +37,6 @@ export type {
   ValidationResult,
 } from "./deps.js";
 export * from "./storage/index.js";
+// Runtime providers (docs/design/01 §10): the service worker runtime, and what a provider of its own builds frames with.
+export { allowFor, originKey, safeRoute, sandboxFor, swRuntime } from "./runtime/index.js";
+export type { FrameOptions, FrameSpec, RuntimeProvider, SwRuntimeOptions } from "./runtime/index.js";
