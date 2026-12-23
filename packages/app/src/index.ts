@@ -2,12 +2,12 @@ import { GraftError } from "@graft/protocol";
 import type { GraftApp } from "./app.js";
 import { connectWith, type ConnectOptions } from "./connect.js";
 import type { ConnectEndpoint, CreateAppStorage } from "./deps.js";
+import { connectEndpoint as rpcConnect } from "./rpc/index.js";
 
 export const VERSION = "0.0.0";
 
-// The endpoint (rpc) and the storage client are wired here as they land.
-const connectEndpoint: ConnectEndpoint = () =>
-  Promise.reject(new GraftError("E_RUNTIME_UNSUPPORTED", "this build of @graft/app has no rpc endpoint yet", { detail: { reason: "component-missing" } }));
+// The storage client is wired here when it lands.
+const connectEndpoint: ConnectEndpoint = (o) => rpcConnect(o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs });
 const loadStorage = (): Promise<CreateAppStorage> =>
   Promise.reject(new GraftError("E_STORAGE_UNSUPPORTED", "this build of @graft/app has no storage client yet"));
 

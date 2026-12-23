@@ -63,12 +63,19 @@ export interface DiagEntry {
   time: number;
 }
 
+export interface LoadEvents {
+  addEventListener(type: "load", listener: () => void): void;
+  removeEventListener(type: "load", listener: () => void): void;
+}
+
 export interface AttachedInstance {
   instanceId: InstanceId;
   appId: AppId;
   version: string;
   window: unknown; // the iframe's WindowProxy
   origin: string;
+  /** The iframe: its load events tell the router the previous document is gone. */
+  frame?: LoadEvents;
   /** Read at each welcome: what the app sees as app.context. */
   context?: () => Record<string, unknown>;
 }

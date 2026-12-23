@@ -10,6 +10,9 @@ import {
   HOST_SOURCE,
   Link,
   PROTOCOL_RANGE,
+  StreamSet,
+  decodeStreams,
+  encodeStreams,
   assertName,
   assertPattern,
   fromWireError,
@@ -118,6 +121,8 @@ export interface RouterOptions {
   probeMs?: number;
   /** Bounded wait of on()/sub for the sources to learn of a subscription, default 1 000 ms. */
   interestAckMs?: number;
+  /** The host page's origin as told in welcomes; default location.origin. */
+  hostOrigin?: string;
 }
 
 export interface FrameLike {
@@ -291,6 +296,8 @@ class Channel {
   rateCount = 0;
   synced = false;
   closed = false;
+  /** Streams this channel's calls carry to or from the host. */
+  readonly streams = new StreamSet();
 
   constructor(
     readonly inst: Instance,
@@ -492,7 +499,7 @@ export class Router {
     ch.link = new Link(mc.port1, (m) => this.receive(ch, m), { batching: hello.caps.includes(CAPS.batch) });
     inst.main = ch;
     const welcome: WelcomeMessage = { ...base, v: version, docSeq: inst.docSeq };
-    welcome.host.origin = typeof location !== "undefined" ? location.origin : "";
+    welcome.host.origin = this.options.hostOrigin ?? (typeof location !== "undefined" ? location.origin : "");
     const context = inst.context?.();
     if (context) welcome.context = context;
     target.postMessage(welcome, event.origin, [mc.port2]);
@@ -536,6 +543,9 @@ export class Router {
   private closeChannel(ch: Channel, reason: string): void {
     if (ch.closed) return;
     ch.closed = true;
+    // Tell a document that is still there (detach, protocol violations) so that its
+    // pending calls fail now instead of at their timeouts.
+    if (reason !== "bye") ch.link.send({ t: "bye" });
     ch.link.close();
     const inst = ch.inst;
     if (inst.main === ch) {
@@ -548,6 +558,7 @@ export class Router {
     ch.outgoing.clear();
     for (const i of ch.inflight.values()) i.cancel(new GraftError("E_ABORTED", "the caller's document is gone"));
     ch.inflight.clear();
+    ch.streams.failAll(gone);
     const hadSubs = ch.subs.size > 0;
     ch.subs.clear();
     ch.methods.clear();
@@ -717,7 +728,7 @@ export class Router {
     }
     const controller = new AbortController();
     ch.inflight.set(msg.id, { cancel: (e) => controller.abort(e) });
-    const options: RouteOptions = { timeoutMs: msg.dl ?? 0, signal: controller.signal, role: ch.role };
+    const options: RouteOptions = { timeoutMs: msg.dl ?? 0, signal: controller.signal, role: ch.role, streams: ch.streams };
     if (msg.wp !== undefined) options.waitForProviderMs = msg.wp;
     if (ch.inst.version !== undefined) options.callerVersion = ch.inst.version;
     this.route(ch.source, msg.to, msg.m, msg.a, msg.xs ?? [], options).then(
@@ -768,7 +779,7 @@ export class Router {
         if (hm.opts.allow !== undefined && !matchAccess(hm.opts.allow, caller)) throw this.denied(caller, method, `'${caller.appId}' may not call '${method}'`);
         if (this.policy.canCall?.(caller, "host", method) === false) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
       }
-      return this.runHostMethod(hm, caller, args, timeoutMs, signal, options.callerVersion);
+      return this.runHostMethod(hm, caller, args, timeoutMs, signal, options.callerVersion, options.streams);
     }
 
     if (options.role === "loader") throw this.notFound(method);
@@ -781,6 +792,12 @@ export class Router {
     }
     if (caller.kind === "app" && this.policy.canCall?.(caller, { app: ch.inst.appId, instance: ch.inst.id }, method) === false) {
       throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
+    }
+    if (caller.kind === "host") {
+      // The host's own call: its streams are tied to the target's channel.
+      args = args.map((a) => encodeStreams(a, xs, { set: ch.streams }));
+      const r = await this.deliverCall(ch, caller, method, args, xs, remaining(), signal, options.callerVersion);
+      return { v: decodeStreams(r.v, { set: ch.streams }), xs: r.xs };
     }
     return this.deliverCall(ch, caller, method, args, xs, remaining(), signal, options.callerVersion);
   }
@@ -888,7 +905,9 @@ export class Router {
     });
   }
 
-  private async runHostMethod(hm: HostMethod, caller: Source, args: unknown[], timeoutMs: number, signal: AbortSignal | undefined, callerVersion: string | undefined): Promise<{ v: unknown; xs: Transferable[] }> {
+  private async runHostMethod(hm: HostMethod, caller: Source, args: unknown[], timeoutMs: number, signal: AbortSignal | undefined, callerVersion: string | undefined, streams: StreamSet | undefined): Promise<{ v: unknown; xs: Transferable[] }> {
+    const set = streams ?? new StreamSet();
+    args = args.map((a) => decodeStreams(a, { set }));
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal!.reason);
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -900,8 +919,9 @@ export class Router {
         Promise.resolve().then(() => hm.fn(...args, ctx)),
         new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(abortError(controller.signal)), { once: true })),
       ]);
-      if (isTransferred(result)) return { v: result.value, xs: [...result.list] };
-      return { v: result, xs: [] };
+      const xs: Transferable[] = isTransferred(result) ? [...result.list] : [];
+      const v = encodeStreams(isTransferred(result) ? result.value : result, xs, { set });
+      return { v, xs };
     } finally {
       if (timer) clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
@@ -1466,6 +1486,8 @@ export class Router {
 }
 
 interface RouteOptions {
+  /** The caller channel's streams (for host methods). */
+  streams?: StreamSet;
   timeoutMs?: number;
   signal?: AbortSignal;
   waitForProviderMs?: number;

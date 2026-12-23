@@ -149,7 +149,7 @@ Host 转发时不改写原消息，而是构造新消息：重新分配 id（维
 | evret | Host→App | id, p, cancelled, by?, reason?, errs[] | 可等待事件的最终结果 |
 | port | App→Host | id, purpose | requestPort 的请求；Host 以 ret 应答，xs 中携带 port |
 | ping / pong | 双向 | — | 心跳 |
-| bye | App→Host | — | 文档即将卸载 |
+| bye | 双向 | — | App→Host：文档即将卸载；Host→App：Host 关闭了该 Channel（实例终止、被替换或违规），文档的在途调用立即以 E_DISCONNECTED 失败 |
 | appready | App→Host | — | App 已完成注册（app.ready()），Host 视实例为 ready |
 | link | Host→App | peer, xs:[port] | 预留：Host 为一对 App 建立直连通道（v1 不实现，§12.5） |
 | batch | 双向 | ms: Msg[] | 同一任务内的多条小消息合并（§9.3） |
@@ -459,7 +459,8 @@ graft.json 中的方法/事件声明（exports，01 §2.4）可让 Host 在 App 
 - 默认块 ≤ 1 MiB（大块拆分，小块在 4 KiB 以下时合并），窗口 4 块（与 03 §3.6.3 一致），即每流在途 ≤ 4 MiB；可按流配置。
 - ArrayBuffer 块一律转移；非二进制块（字符串、对象）结构化克隆。
 - 映射为标准 Web Streams：接收端得到一个 ReadableStream，其 highWaterMark 与窗口对应，消费者的读取速度自然形成背压。
-- 错误、取消、abort 双向传播；任一端文档消失时 port 失效，另一端在心跳/通道断开时以 E_DISCONNECTED 结束流。
+- 错误、取消、abort 双向传播。流的标记可出现在参数/返回值的顶层、数组与普通对象中（深度 ≤ 8）。
+- 与 Host 相关的流（Host 方法的参数或返回值、Host 发起调用的参数或返回值）登记在对应 Channel 上，Channel 关闭时以 E_DISCONNECTED 结束。经 Host 转发、两端直连的 App↔App 流（§8.4）不经过 Host，一端文档消失时另一端无法得知：读端应使用超时或 AbortSignal 取消。
 
 ### 8.2 原生 Transferable Streams（可选优化）
 

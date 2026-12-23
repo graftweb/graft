@@ -12,6 +12,7 @@ import {
   type InstalledApp,
   type InstanceId,
   type JsonValue,
+  type LoadEvents,
   type Logger,
   type Router,
   type Runtime,
@@ -73,6 +74,10 @@ export interface InstanceInit {
   params?: Record<string, JsonValue>;
   keepAlive?: boolean;
   frame?: FrameAttributes;
+}
+
+function hasLoadEvents(frame: FrameLike): frame is FrameLike & LoadEvents {
+  return typeof (frame as Partial<LoadEvents>).addEventListener === "function";
 }
 
 class Deferred {
@@ -252,6 +257,7 @@ export class AppInstance {
         version: this.#version,
         window: frame.contentWindow,
         origin: plan.origin,
+        ...(hasLoadEvents(frame) ? { frame } : {}),
         context: () => this.#env.context(this),
       });
       this.#env.dom.place(frame, container);
