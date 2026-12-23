@@ -1,0 +1,12 @@
+{
+  "$schema": "https://graft.dev/schema/graft.v1.json",
+  "graft": 1,
+  "id": "dev.graft.example.orders",
+  "name": "Orders",
+  "version": "0.1.0",
+  "entry": "/index.html",
+  "routes": { "mode": "spa", "fallback": "/index.html", "exclude": ["/assets/**"] },
+  "uses": { "methods": ["demo.getOrder", "demo.listOrders"], "events": ["demo.orderChanged", "demo.beforeDelete"] },
+  "exports": { "methods": ["orders.count", "orders.select"], "events": ["orders.selected"] },
+  "update": "prompt"
+}
