@@ -55,3 +55,33 @@ test("two tabs: changes reach the other tab, one rw handle per file", async ({ p
   await page.evaluate(() => window.graftStorage.releaseRw());
   expect((await other.evaluate(() => window.graftStorage.tryOpenRw("e2e.watch", "locked.bin"))).ok).toBe(true);
 });
+
+test("reading a file another tab holds open for writing", async ({ page, context }) => {
+  await open(page, "worker");
+  const other = await context.newPage();
+  await open(other, "worker");
+  await page.evaluate(() => window.graftStorage.writeText("e2e.watch", "rw.txt", "before"));
+  await page.evaluate(() => window.graftStorage.holdRw("e2e.watch", "rw.txt"));
+  await page.evaluate(() => window.graftStorage.writeHeld("AFTER!"));
+  const r = await other.evaluate(() => window.graftStorage.readBoth("e2e.watch", "rw.txt"));
+  console.log("read while held rw", JSON.stringify(r));
+  expect(r.whole.ok).toBe(true);
+  expect(r.viaHandle.ok).toBe(true);
+  await page.evaluate(() => window.graftStorage.releaseRw());
+});
+
+test("a reader in another tab does not keep a writer out", async ({ page, context }) => {
+  await open(page, "worker");
+  const other = await context.newPage();
+  await open(other, "worker");
+  await page.evaluate(() => window.graftStorage.writeText("e2e.watch", "ro.txt", "v1"));
+  // Move the file's content into an object (rw handles work on objects), then read it in the other tab.
+  await page.evaluate(() => window.graftStorage.holdRw("e2e.watch", "ro.txt"));
+  await page.evaluate(() => window.graftStorage.releaseRw());
+  expect(await other.evaluate(() => window.graftStorage.holdR("e2e.watch", "ro.txt"))).toBe("v1");
+  await page.evaluate(() => window.graftStorage.holdRw("e2e.watch", "ro.txt"));
+  await page.evaluate(() => window.graftStorage.writeHeld("v2"));
+  expect(await other.evaluate(() => window.graftStorage.readHeldR())).toBe("v2");
+  await page.evaluate(() => window.graftStorage.releaseRw());
+  await other.evaluate(() => window.graftStorage.releaseR());
+});

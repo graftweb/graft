@@ -6,6 +6,7 @@
 |---|---|
 | `packages/protocol` | `@graft/protocol`: wire messages, manifest types and JSON Schema, error codes, names, contract helpers. No runtime dependencies. |
 | `packages/app` | `@graft/app`: the app SDK. |
+| `packages/app-fs` | `@graft/app-fs`: a `node:fs/promises`-style subset over app storage. |
 | `packages/host` | `@graft/host`: the host SDK (registry, runtime providers, channels and router, storage service and worker). |
 | `packages/runtime` | `@graft/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
 | `docs/design` | The design. Implementation follows it; a change of behavior changes the design in the same pull request. |

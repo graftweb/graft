@@ -5,6 +5,7 @@
   "workspaces": [
     "packages/protocol",
     "packages/app",
+    "packages/app-fs",
     "packages/host",
     "packages/runtime",
     "packages/e2e"

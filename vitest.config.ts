@@ -9,6 +9,7 @@ export default defineConfig({
       "@graft/protocol": src("protocol"),
       "@graft/app/storage": fileURLToPath(new URL("./packages/app/src/storage/index.ts", import.meta.url)),
       "@graft/app": src("app"),
+      "@graft/app-fs": src("app-fs"),
       "@graft/host": src("host"),
     },
   },

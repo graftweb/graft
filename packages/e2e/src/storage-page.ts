@@ -85,6 +85,40 @@ const api = {
     api.holding = await (await root(appId)).file(path).open({ mode: "rw", create: true });
     return true;
   },
+  /** Writes through the held rw handle without closing it. */
+  async writeHeld(text: string) {
+    const h = api.holding as unknown as { write(o: number, d: string): Promise<number>; flush(): Promise<void> };
+    await h.write(0, text);
+    await h.flush();
+    return true;
+  },
+  /** Reads a file whole and through an r handle. */
+  async readBoth(appId: string, path: string) {
+    const f = (await root(appId)).file(path);
+    const whole = await f.readText().then((t) => ({ ok: true, t }), (e) => ({ ok: false, t: String((e as { code?: string }).code ?? e) }));
+    const viaHandle = await f
+      .open({ mode: "r" })
+      .then(async (h) => {
+        const t = dec.decode(await h.read(0, 64));
+        await h.close();
+        return { ok: true, t };
+      })
+      .catch((e) => ({ ok: false, t: String((e as { code?: string }).code ?? e) }));
+    return { whole, viaHandle };
+  },
+  reader: null as null | { read(o: number, l: number): Promise<Uint8Array>; close(): Promise<unknown> },
+  async holdR(appId: string, path: string) {
+    api.reader = await (await root(appId)).file(path).open({ mode: "r" });
+    return dec.decode(await api.reader.read(0, 64));
+  },
+  async readHeldR() {
+    return dec.decode(await api.reader!.read(0, 64));
+  },
+  async releaseR() {
+    await api.reader?.close();
+    api.reader = null;
+    return true;
+  },
   async releaseRw() {
     await api.holding?.close();
     api.holding = null;

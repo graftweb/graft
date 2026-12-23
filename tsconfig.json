@@ -16,6 +16,9 @@
       "@graft/app/*": [
         "packages/app/src/*"
       ],
+      "@graft/app-fs": [
+        "packages/app-fs/src/index.ts"
+      ],
       "@graft/host": [
         "packages/host/src/index.ts"
       ],
