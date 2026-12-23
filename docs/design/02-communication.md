@@ -139,15 +139,18 @@ Host 转发时不改写原消息，而是构造新消息：重新分配 id（维
 | err | 双向 | id, e | 错误（§5.6） |
 | cancel | 双向 | id, reason? | 取消在途调用/事件 |
 | decl | App→Host | ev, opts | 声明事件（允许名单、可取消、是否可等待） |
-| sub / unsub | App→Host | sid, ev, from, prio, filter? | 订阅/退订；sid 为订阅者本地订阅 id |
-| interest | Host→App | add[], del[] | 按需转发表增量：哪些（事件名/模式）有订阅者 |
+| sub | App→Host | id, sid, ev, from, prio, filter? | 订阅；sid 为订阅者本地订阅 id；Host 以 ret（已生效）或 err（E_ACCESS_DENIED 等）应答，即 Subscription.subscribed |
+| unsub | App→Host | sid | 退订 |
+| revoke | Host→App | sid, e | 已接受的订阅被撤销（发出方后来的声明不允许它，§6.4） |
+| interest | Host→App | id?, add[], del[] | 按需转发表增量：哪些（事件名/模式）有订阅者；带 id 时文档以 ret 确认（§6.5 的生效保证） |
 | emit | App→Host | id?, ev, p, wait, cancelable, dl? | 发出事件；wait 时带 id |
 | ev | Host→App | id?, ev, p, from, sids[], wait, cancelable | 向订阅者投递（sids 为本实例中需依次执行的订阅） |
 | evack | App→Host | id, p?, cancelled?, reason?, errs? | 订阅者处理完一段链后回传 |
 | evret | Host→App | id, p, cancelled, by?, reason?, errs[] | 可等待事件的最终结果 |
-| port | 双向 | id, purpose | requestPort 的请求/应答（应答 xs 中携带 port） |
+| port | App→Host | id, purpose | requestPort 的请求；Host 以 ret 应答，xs 中携带 port |
 | ping / pong | 双向 | — | 心跳 |
 | bye | App→Host | — | 文档即将卸载 |
+| appready | App→Host | — | App 已完成注册（app.ready()），Host 视实例为 ready |
 | link | Host→App | peer, xs:[port] | 预留：Host 为一对 App 建立直连通道（v1 不实现，§12.5） |
 | batch | 双向 | ms: Msg[] | 同一任务内的多条小消息合并（§9.3） |
 

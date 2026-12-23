@@ -1,0 +1,1486 @@
+/**
+ * The host's side of communication (docs/design/02): the handshake with each app
+ * document, the identity of every channel, access control, forwarding of calls between
+ * apps, the aggregated subscription table with on-demand forwarding, awaited event
+ * chains, targeted host events, timeouts, cancellation, limits and heartbeats.
+ */
+import {
+  CAPS,
+  GraftError,
+  HOST_SOURCE,
+  Link,
+  PROTOCOL_RANGE,
+  assertName,
+  assertPattern,
+  fromWireError,
+  isAnyAppId,
+  isAppToHostMessage,
+  isContract,
+  isDiagMessage,
+  isHelloMessage,
+  isReservedName,
+  isTransferred,
+  isValidPattern,
+  matchAccess,
+  matchPattern,
+  negotiateVersion,
+  toWireError,
+  unwrapTransfers,
+  type AccessList,
+  type CallContext,
+  type CallOptions,
+  type Cancellation,
+  type Contract,
+  type EmitErrors,
+  type EmitOptions,
+  type EmitResult,
+  type EventContext,
+  type EventHandler,
+  type EventMeta,
+  type HelloMessage,
+  type MethodMeta,
+  type MethodRef,
+  type PortMessage,
+  type RemoteOf,
+  type Role,
+  type Source,
+  type SubFrom,
+  type SubscribeOptions,
+  type Subscription,
+  type Target,
+  type WelcomeMessage,
+  type WireError,
+  type WireTarget,
+} from "@graft/protocol";
+
+// ------------------------------------------------------------------ types
+
+/** The host window, where hello and diag messages arrive (injectable for tests). */
+export interface WindowLike {
+  addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+  removeEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+}
+
+export interface RouterPolicy {
+  /** App methods without allow: "host-only" (default: the host and the app's own instances) or "open". */
+  defaultMethodAccess?: "host-only" | "open";
+  /** Fire-and-forget app events without allow: "open" (default) or "host-only". */
+  defaultEventAccess?: "open" | "host-only";
+  /** Awaited or cancelable app events without allow: "host-only" (default) or "open". */
+  defaultWaitableEventAccess?: "host-only" | "open";
+  canCall?(caller: Source, target: Target, method: string): boolean;
+  /** source: "host" or the emitting appId. */
+  canSubscribe?(subscriber: Source, source: string, event: string): boolean;
+  /** Whether subscriptions with from "*" are allowed (default true). */
+  wildcardSource?: boolean;
+  /** Upper bound of call and event timeouts; also applies to "no timeout". */
+  maxTimeoutMs?: number;
+  /** Timeout of host-initiated calls without one, default 30 000. */
+  callTimeoutMs?: number;
+  /**
+   * A call targets an app with no attached instance. Return true once an instance is
+   * starting (the call then waits for the method), false to fail with
+   * E_TARGET_UNAVAILABLE, or throw a GraftError (E_HIBERNATED, E_NOT_FOUND_APP ...).
+   */
+  onDemand?(appId: string): boolean | Promise<boolean>;
+}
+
+export interface RouterLimits {
+  /** Requests in flight from one channel. */
+  inflight: number;
+  /** Subscriptions of one channel. */
+  subscriptions: number;
+  /** Messages per second from one channel. */
+  messageRate: number;
+  /** Malformed messages before the channel is closed. */
+  violations: number;
+  /** Diagnostic items accepted per diag message. */
+  diagItems: number;
+}
+
+export interface Logger {
+  debug?(message: string, data?: unknown): void;
+  warn?(message: string, data?: unknown): void;
+}
+
+export interface RouterOptions {
+  window: WindowLike;
+  policy?: RouterPolicy;
+  /** Takes precedence over policy.onDemand; same contract. */
+  onDemand?(appId: string, instanceId?: string): boolean | Promise<boolean>;
+  /** Debug mode: access errors say why, stacks cross the channel, messages are logged. */
+  debug?: boolean;
+  logger?: Logger;
+  limits?: Partial<RouterLimits>;
+  /** Heartbeat period, default 15 000 ms; 0 disables. */
+  heartbeatMs?: number;
+  /** How long a probe after an iframe load waits for an answer, default 2 000 ms. */
+  probeMs?: number;
+  /** Bounded wait of on()/sub for the sources to learn of a subscription, default 1 000 ms. */
+  interestAckMs?: number;
+}
+
+export interface FrameLike {
+  addEventListener(type: "load", listener: () => void): void;
+  removeEventListener(type: "load", listener: () => void): void;
+}
+
+export interface AttachOptions {
+  instanceId: string;
+  appId: string;
+  version?: string;
+  /** The iframe's contentWindow, or the WindowProxy window.open returned. */
+  window: unknown;
+  /** The instance's runtime origin. */
+  origin: string;
+  /** The launch context handed over in every welcome. */
+  context?: () => Record<string, unknown> | undefined;
+  /** The iframe: its load events are a sign that the previous document is gone. */
+  frame?: FrameLike;
+}
+
+export type ChannelEvent =
+  | { type: "connected"; instanceId: string; docSeq: number; role: Role; contentHash?: string }
+  | { type: "ready"; instanceId: string; docSeq: number }
+  | { type: "disconnected"; instanceId: string; docSeq: number; role: Role; reason: string }
+  | { type: "unresponsive"; instanceId: string; docSeq: number }
+  | { type: "diag"; instanceId: string; items: DiagEntry[] };
+
+/** An early error report from a document (sanitized: it comes from untrusted code). */
+export interface DiagEntry {
+  kind: "error" | "unhandledrejection" | "console";
+  level?: "error" | "warn";
+  message: string;
+  stack?: string;
+  time: number;
+}
+
+const DIAG_TEXT_MAX = 4096;
+
+function toDiagEntry(item: unknown): DiagEntry | undefined {
+  if (!item || typeof item !== "object") return undefined;
+  const v = item as Record<string, unknown>;
+  const kind = v.kind === "unhandledrejection" || v.kind === "console" ? v.kind : "error";
+  const entry: DiagEntry = { kind, message: String(v.message ?? "").slice(0, DIAG_TEXT_MAX), time: typeof v.time === "number" && Number.isFinite(v.time) ? v.time : Date.now() };
+  if (v.level === "error" || v.level === "warn") entry.level = v.level;
+  if (typeof v.stack === "string") entry.stack = v.stack.slice(0, DIAG_TEXT_MAX);
+  return entry;
+}
+
+export type HostMethodImpl = (...args: any[]) => unknown;
+
+export interface HostExposeOptions {
+  /** Apps that may call it; default: every app. */
+  allow?: AccessList;
+  /** Offered only to loader documents (graft.boot.*), and only those. */
+  loader?: boolean;
+}
+
+export interface HostEventDefinition {
+  allow?: AccessList;
+  await?: boolean;
+  cancelable?: boolean;
+  /** Targeted delivery: called for every subscription that carries a filter. */
+  match?(filter: unknown, payload: unknown, sub: { source: Source; pattern: string }): boolean;
+}
+
+export interface HostEmitOptions extends EmitOptions {
+  /** Deliver only to these instances or apps. */
+  to?: string | string[];
+}
+
+export interface ChannelStats {
+  instanceId: string;
+  appId: string;
+  docSeq: number;
+  role: Role;
+  aux: boolean;
+  inflight: number;
+  outgoing: number;
+  methods: number;
+  subscriptions: number;
+  unresponsive: boolean;
+}
+
+export interface RouterStats {
+  instances: number;
+  channels: number;
+  /** Requests in flight through the router (calls, awaited event segments, acks). */
+  pendingCalls: number;
+  oldestPendingMs: number;
+  subscriptions: number;
+  /** Messages received from app documents during the last full second. */
+  messagesPerSecond: number;
+  /** Not measured: structured clones have no cheap size. Always 0. */
+  bytesPerSecond: number;
+  perInstance: Record<string, { pendingCalls: number; oldestPendingMs: number }>;
+  hostMethods: number;
+  hostSubscriptions: number;
+  channelList: ChannelStats[];
+}
+
+const DEFAULT_LIMITS: RouterLimits = { inflight: 1024, subscriptions: 1000, messageRate: 5000, violations: 100, diagItems: 50 };
+const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_SUBSCRIBER_TIMEOUT_MS = 3_000;
+const DEFAULT_WAIT_PROVIDER_MS = 10_000;
+
+// ----------------------------------------------------------- internals
+
+interface Instance {
+  id: string;
+  appId: string;
+  version: string | undefined;
+  window: unknown;
+  origin: string;
+  context: (() => Record<string, unknown> | undefined) | undefined;
+  docSeq: number;
+  main: Channel | undefined;
+  aux: Set<Channel>;
+  frame: FrameLike | undefined;
+  onLoad: (() => void) | undefined;
+}
+
+interface Outgoing {
+  resolve(msg: PortMessage): void;
+  reject(error: GraftError): void;
+  at?: number;
+}
+
+interface Inflight {
+  cancel(reason: GraftError): void;
+  at?: number;
+}
+
+type Owner = Channel | "host";
+
+interface Sub {
+  owner: Owner;
+  sid: number;
+  pattern: string;
+  from: SubFrom;
+  prio: number;
+  seq: number;
+  filter?: unknown;
+  fn?: EventHandler;
+}
+
+let channelSeq = 0;
+
+/** A map of requests that remembers when each was added (for diagnostics). */
+class StampedMap<V extends { at?: number }> extends Map<number, V> {
+  override set(key: number, value: V): this {
+    value.at ??= Date.now();
+    return super.set(key, value);
+  }
+}
+
+class Channel {
+  readonly seq = ++channelSeq;
+  link!: Link;
+  nextId = 1;
+  readonly methods = new Map<string, MethodMeta>();
+  readonly events = new Map<string, EventMeta>();
+  readonly subs = new Map<number, Sub>();
+  readonly interest = new Set<string>();
+  readonly inflight = new StampedMap<Inflight>();
+  readonly outgoing = new StampedMap<Outgoing>();
+  lastRx = Date.now();
+  unresponsive = false;
+  violations = 0;
+  rateWindow = 0;
+  rateCount = 0;
+  synced = false;
+  closed = false;
+
+  constructor(
+    readonly inst: Instance,
+    readonly role: Role,
+    readonly docSeq: number,
+    readonly aux: boolean,
+  ) {}
+
+  get source(): Source {
+    return { kind: "app", appId: this.inst.appId, instanceId: this.inst.id };
+  }
+}
+
+interface HostMethod {
+  fn: HostMethodImpl;
+  opts: HostExposeOptions;
+}
+
+const CANCEL = Symbol("graft.cancel");
+type CancelMark = Cancellation & { [CANCEL]: true };
+const isCancelMark = (v: unknown): v is CancelMark => typeof v === "object" && v !== null && (v as Record<symbol, unknown>)[CANCEL] === true;
+
+function fromMatches(from: SubFrom, source: Source): boolean {
+  if (from === "*") return true;
+  const key = source.kind === "host" ? "host" : source.appId;
+  return Array.isArray(from) ? from.includes(key) : from === key;
+}
+
+function explicitSources(from: SubFrom): string[] {
+  if (from === "*") return [];
+  return Array.isArray(from) ? from : [from];
+}
+
+function toWireTarget(target: Target): WireTarget {
+  if (target === "host") return { kind: "host" };
+  if (typeof target === "string") return { kind: "app", appId: target };
+  return { kind: "app", appId: target.app, instanceId: target.instance };
+}
+
+function abortError(signal: AbortSignal): GraftError {
+  const r = signal.reason;
+  return r instanceof GraftError ? r : new GraftError("E_ABORTED", r instanceof Error ? r.message : "aborted");
+}
+
+function graftError(e: unknown): GraftError {
+  return e instanceof GraftError ? e : fromWireError(toWireError(e));
+}
+
+function timerUnref(t: ReturnType<typeof setInterval>): void {
+  (t as { unref?: () => void }).unref?.();
+}
+
+interface ChainResult {
+  p: unknown;
+  xs: Transferable[];
+  cancelled: boolean;
+  by?: Source;
+  reason?: string;
+  errs: EmitErrors;
+}
+
+// ------------------------------------------------------------------ router
+
+export class Router {
+  private readonly policy: RouterPolicy;
+  private readonly limits: RouterLimits;
+  private readonly debug: boolean;
+  private readonly logger: Logger;
+  private readonly instances = new Map<string, Instance>();
+  private readonly byWindow = new Map<unknown, Instance>();
+  private readonly hostMethods = new Map<string, HostMethod>();
+  private readonly hostEvents = new Map<string, HostEventDefinition>();
+  private readonly hostSubs = new Map<number, Sub>();
+  private readonly waiters = new Map<string, Set<() => void>>();
+  private readonly listeners = new Map<string, Set<(e: ChannelEvent) => void>>();
+  private readonly roundRobin = new Map<string, number>();
+  private nextHostSid = 1;
+  private subSeq = 0;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private readonly onWindowMessage: (event: MessageEvent) => void;
+  private closed = false;
+  private rxSecond = 0;
+  private rxCount = 0;
+  private rxLast = 0;
+
+  constructor(private readonly options: RouterOptions) {
+    this.policy = options.policy ?? {};
+    this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+    this.debug = options.debug ?? false;
+    this.logger = options.logger ?? {};
+    this.onWindowMessage = (event) => this.windowMessage(event);
+    options.window.addEventListener("message", this.onWindowMessage);
+  }
+
+  // ------------------------------------------------------------ instances
+
+  attach(opts: AttachOptions): void {
+    if (this.instances.has(opts.instanceId)) throw new GraftError("E_EXISTS", `instance '${opts.instanceId}' is already attached`);
+    const inst: Instance = {
+      id: opts.instanceId,
+      appId: opts.appId,
+      version: opts.version,
+      window: opts.window,
+      origin: opts.origin,
+      context: opts.context,
+      docSeq: 0,
+      main: undefined,
+      aux: new Set(),
+      frame: opts.frame,
+      onLoad: undefined,
+    };
+    if (opts.frame) {
+      inst.onLoad = () => this.probe(inst);
+      opts.frame.addEventListener("load", inst.onLoad);
+    }
+    this.instances.set(inst.id, inst);
+    this.byWindow.set(inst.window, inst);
+    this.startHeartbeat();
+    this.notifyWaiters(inst.appId);
+  }
+
+  detach(instanceId: string, reason = "detached"): void {
+    const inst = this.instances.get(instanceId);
+    if (!inst) return;
+    if (inst.frame && inst.onLoad) inst.frame.removeEventListener("load", inst.onLoad);
+    this.instances.delete(instanceId);
+    this.byWindow.delete(inst.window);
+    if (inst.main) this.closeChannel(inst.main, reason);
+    for (const ch of [...inst.aux]) this.closeChannel(ch, reason);
+  }
+
+  isAttached(instanceId: string): boolean {
+    return this.instances.has(instanceId);
+  }
+
+  onChannel(instanceId: string | "*", fn: (e: ChannelEvent) => void): () => void {
+    let set = this.listeners.get(instanceId);
+    if (!set) this.listeners.set(instanceId, (set = new Set()));
+    set.add(fn);
+    return () => set!.delete(fn);
+  }
+
+  private fire(e: ChannelEvent): void {
+    for (const key of [e.instanceId, "*"]) {
+      for (const fn of this.listeners.get(key) ?? []) {
+        try {
+          fn(e);
+        } catch (error) {
+          this.logger.warn?.("channel listener threw", error);
+        }
+      }
+    }
+  }
+
+  /** Same as close(). */
+  dispose(): void {
+    this.close();
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.options.window.removeEventListener("message", this.onWindowMessage);
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    for (const id of [...this.instances.keys()]) this.detach(id, "closed");
+  }
+
+  // ------------------------------------------------------------ handshake
+
+  private windowMessage(event: MessageEvent): void {
+    const inst = event.source ? this.byWindow.get(event.source) : undefined;
+    if (!inst || event.origin !== inst.origin) return;
+    if (isHelloMessage(event.data)) this.hello(inst, event);
+    else if (isDiagMessage(event.data)) {
+      const items = event.data.items.slice(0, this.limits.diagItems).map(toDiagEntry).filter((x): x is DiagEntry => !!x);
+      if (items.length) this.fire({ type: "diag", instanceId: inst.id, items });
+    }
+  }
+
+  private hello(inst: Instance, event: MessageEvent): void {
+    const hello = event.data as HelloMessage;
+    const target = event.source as unknown as { postMessage(m: unknown, origin: string, transfer?: Transferable[]): void };
+    const version = negotiateVersion(hello.v);
+    const base = { graft: "welcome" as const, instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [CAPS.batch] }, docSeq: inst.docSeq + 1 };
+    if (version === null) {
+      const refusal: WelcomeMessage = {
+        ...base,
+        v: PROTOCOL_RANGE[1],
+        error: { code: "E_PROTOCOL_VERSION", message: `host speaks protocol ${PROTOCOL_RANGE[0]}–${PROTOCOL_RANGE[1]}, document ${hello.v[0]}–${hello.v[1]}` },
+      };
+      target.postMessage(refusal, event.origin);
+      return;
+    }
+    if (inst.main) this.closeChannel(inst.main, "replaced");
+    for (const ch of [...inst.aux]) this.closeChannel(ch, "replaced");
+    inst.docSeq++;
+    const ch = new Channel(inst, hello.role, inst.docSeq, false);
+    const mc = new MessageChannel();
+    ch.link = new Link(mc.port1, (m) => this.receive(ch, m), { batching: hello.caps.includes(CAPS.batch) });
+    inst.main = ch;
+    const welcome: WelcomeMessage = { ...base, v: version, docSeq: inst.docSeq };
+    welcome.host.origin = typeof location !== "undefined" ? location.origin : "";
+    const context = inst.context?.();
+    if (context) welcome.context = context;
+    target.postMessage(welcome, event.origin, [mc.port2]);
+    const connected: ChannelEvent = { type: "connected", instanceId: inst.id, docSeq: inst.docSeq, role: hello.role };
+    if (hello.contentHash !== undefined) connected.contentHash = hello.contentHash;
+    this.fire(connected);
+  }
+
+  /** After an iframe load: if the current channel does not answer, its document is gone. */
+  private probe(inst: Instance): void {
+    const ch = inst.main;
+    if (!ch || ch.closed) return;
+    const sentAt = Date.now();
+    ch.link.send({ t: "ping" });
+    const t = setTimeout(() => {
+      if (!ch.closed && ch.lastRx < sentAt) this.closeChannel(ch, "navigated");
+    }, this.options.probeMs ?? 2000);
+    timerUnref(t);
+  }
+
+  private startHeartbeat(): void {
+    const period = this.options.heartbeatMs ?? 15_000;
+    if (this.heartbeat || period <= 0) return;
+    this.heartbeat = setInterval(() => {
+      const now = Date.now();
+      for (const inst of this.instances.values()) {
+        for (const ch of [inst.main, ...inst.aux]) {
+          if (!ch || ch.closed) continue;
+          const idle = now - ch.lastRx;
+          if (idle >= period) ch.link.send({ t: "ping" });
+          if (idle >= 2 * period && !ch.unresponsive) {
+            ch.unresponsive = true;
+            this.fire({ type: "unresponsive", instanceId: inst.id, docSeq: ch.docSeq });
+          }
+        }
+      }
+    }, period);
+    timerUnref(this.heartbeat);
+  }
+
+  private closeChannel(ch: Channel, reason: string): void {
+    if (ch.closed) return;
+    ch.closed = true;
+    ch.link.close();
+    const inst = ch.inst;
+    if (inst.main === ch) {
+      inst.main = undefined;
+      for (const aux of [...inst.aux]) this.closeChannel(aux, reason);
+    }
+    inst.aux.delete(ch);
+    const gone = new GraftError("E_DISCONNECTED", `the document of instance '${inst.id}' is gone (${reason})`);
+    for (const o of ch.outgoing.values()) o.reject(gone);
+    ch.outgoing.clear();
+    for (const i of ch.inflight.values()) i.cancel(new GraftError("E_ABORTED", "the caller's document is gone"));
+    ch.inflight.clear();
+    const hadSubs = ch.subs.size > 0;
+    ch.subs.clear();
+    ch.methods.clear();
+    if (hadSubs) this.refreshInterest(ch);
+    if (!ch.aux) this.fire({ type: "disconnected", instanceId: inst.id, docSeq: ch.docSeq, role: ch.role, reason });
+  }
+
+  // -------------------------------------------------------------- receive
+
+  private receive(ch: Channel, raw: unknown): void {
+    if (ch.closed) return;
+    ch.lastRx = Date.now();
+    ch.unresponsive = false;
+    const second = Math.floor(ch.lastRx / 1000);
+    if (second !== this.rxSecond) {
+      this.rxLast = second === this.rxSecond + 1 ? this.rxCount : 0;
+      this.rxSecond = second;
+      this.rxCount = 0;
+    }
+    this.rxCount++;
+    if (second !== ch.rateWindow) {
+      ch.rateWindow = second;
+      ch.rateCount = 0;
+    }
+    if (++ch.rateCount > this.limits.messageRate) {
+      const id = (raw as { id?: unknown } | null)?.id;
+      const t = (raw as { t?: unknown } | null)?.t;
+      if (typeof id === "number" && (t === "call" || t === "sub" || t === "emit" || t === "port")) {
+        ch.link.send({ t: "err", id, e: { code: "E_BACKPRESSURE", message: "message rate limit exceeded" } });
+      }
+      return;
+    }
+    if (!isAppToHostMessage(raw)) return this.violation(ch, raw);
+    const msg = raw;
+    if (this.debug) this.logger.debug?.(`← ${ch.inst.id} ${msg.t}`, msg);
+    if (msg.t === "batch") {
+      for (const m of msg.ms) this.dispatch(ch, m);
+      return;
+    }
+    this.dispatch(ch, msg);
+  }
+
+  private violation(ch: Channel, raw: unknown): void {
+    this.logger.warn?.(`malformed message from instance ${ch.inst.id}`, raw);
+    if (++ch.violations > this.limits.violations) this.closeChannel(ch, "protocol violations");
+  }
+
+  private dispatch(ch: Channel, msg: PortMessage): void {
+    switch (msg.t) {
+      case "sync":
+        if (ch.synced) return this.violation(ch, msg);
+        ch.synced = true;
+        if (ch.role === "app") {
+          for (const d of msg.methods) this.register(ch, d.m, d.opts);
+          for (const d of msg.events) this.declare(ch, d.ev, d.opts);
+          for (const d of msg.subs) this.subscribe(ch, d.sid, d.ev, d.from, d.prio, d.filter).catch(() => {});
+        }
+        ch.link.send({ t: "ready", interest: [...this.computeInterest(ch)].sort() });
+        for (const p of this.computeInterest(ch)) ch.interest.add(p);
+        return;
+      case "reg":
+        return this.register(ch, msg.m, msg.opts);
+      case "unreg":
+        ch.methods.delete(msg.m);
+        return;
+      case "decl":
+        return this.declare(ch, msg.ev, msg.opts);
+      case "sub":
+        this.subscribe(ch, msg.sid, msg.ev, msg.from, msg.prio, msg.filter).then(
+          () => ch.link.send({ t: "ret", id: msg.id }),
+          (e) => ch.link.send({ t: "err", id: msg.id, e: this.wireError(e) }),
+        );
+        return;
+      case "unsub":
+        if (ch.subs.delete(msg.sid)) this.refreshInterest(ch);
+        return;
+      case "call":
+        return this.incomingCall(ch, msg);
+      case "ret":
+      case "err":
+      case "evack": {
+        const o = ch.outgoing.get(msg.id);
+        if (!o) return;
+        ch.outgoing.delete(msg.id);
+        if (msg.t === "err") o.reject(fromWireError(msg.e));
+        else o.resolve(msg);
+        return;
+      }
+      case "cancel":
+        ch.inflight.get(msg.id)?.cancel(new GraftError("E_ABORTED", msg.reason ?? "cancelled by the caller"));
+        ch.inflight.delete(msg.id);
+        return;
+      case "emit":
+        return this.incomingEmit(ch, msg);
+      case "port":
+        return this.issuePort(ch, msg.id, msg.purpose);
+      case "ping":
+        ch.link.send({ t: "pong" });
+        return;
+      case "pong":
+        return;
+      case "bye":
+        return this.closeChannel(ch, "bye");
+      case "appready":
+        if (!ch.aux) this.fire({ type: "ready", instanceId: ch.inst.id, docSeq: ch.docSeq });
+        return;
+      default:
+        return this.violation(ch, msg);
+    }
+  }
+
+  private wireError(e: unknown): WireError {
+    return toWireError(e, this.debug);
+  }
+
+  private register(ch: Channel, name: string, meta: MethodMeta): void {
+    if (ch.role !== "app") return;
+    try {
+      assertName(name, "method name");
+    } catch {
+      return this.violation(ch, { t: "reg", m: name });
+    }
+    ch.methods.set(name, meta);
+    this.notifyWaiters(ch.inst.appId);
+  }
+
+  private declare(ch: Channel, name: string, meta: EventMeta): void {
+    if (ch.role !== "app") return;
+    try {
+      assertName(name, "event name");
+    } catch {
+      return this.violation(ch, { t: "decl", ev: name });
+    }
+    ch.events.set(name, meta);
+    // Subscriptions made before the declaration that it now forbids are withdrawn.
+    const emitter = ch.source;
+    for (const sub of this.allSubs()) {
+      if (sub.owner === "host" || sub.pattern !== name || !explicitSources(sub.from).includes(ch.inst.appId)) continue;
+      const subscriber = sub.owner.source;
+      if (this.mayReceive(subscriber, emitter, name, !!(meta.await || meta.cancelable), meta)) continue;
+      sub.owner.subs.delete(sub.sid);
+      sub.owner.link.send({ t: "revoke", sid: sub.sid, e: { code: "E_ACCESS_DENIED", message: `'${ch.inst.appId}' does not let '${sub.owner.inst.appId}' subscribe to '${name}'` } });
+    }
+    void this.refreshInterest(null);
+  }
+
+  private issuePort(ch: Channel, id: number, purpose: string): void {
+    if (ch.role !== "app" || ch.aux) {
+      ch.link.send({ t: "err", id, e: { code: "E_ACCESS_DENIED", message: "additional ports are issued to app documents only" } });
+      return;
+    }
+    const inst = ch.inst;
+    const aux = new Channel(inst, "app", ch.docSeq, true);
+    const mc = new MessageChannel();
+    aux.link = new Link(mc.port1, (m) => this.receive(aux, m));
+    inst.aux.add(aux);
+    this.logger.debug?.(`port '${purpose}' issued to ${inst.id}`);
+    ch.link.send({ t: "ret", id, xs: [mc.port2] }, [mc.port2]);
+  }
+
+  // ---------------------------------------------------------------- calls
+
+  private incomingCall(ch: Channel, msg: Extract<PortMessage, { t: "call" }>): void {
+    if (ch.inflight.size >= this.limits.inflight) {
+      ch.link.send({ t: "err", id: msg.id, e: { code: "E_BACKPRESSURE", message: "too many calls in flight" } });
+      return;
+    }
+    const controller = new AbortController();
+    ch.inflight.set(msg.id, { cancel: (e) => controller.abort(e) });
+    const options: RouteOptions = { timeoutMs: msg.dl ?? 0, signal: controller.signal, role: ch.role };
+    if (msg.wp !== undefined) options.waitForProviderMs = msg.wp;
+    if (ch.inst.version !== undefined) options.callerVersion = ch.inst.version;
+    this.route(ch.source, msg.to, msg.m, msg.a, msg.xs ?? [], options).then(
+      ({ v, xs }) => {
+        if (!ch.inflight.delete(msg.id)) return;
+        try {
+          ch.link.send(xs.length ? { t: "ret", id: msg.id, v, xs } : { t: "ret", id: msg.id, v }, xs);
+        } catch (e) {
+          ch.link.send({ t: "err", id: msg.id, e: this.wireError(e) });
+        }
+      },
+      (e) => {
+        if (!ch.inflight.delete(msg.id)) return;
+        ch.link.send({ t: "err", id: msg.id, e: this.wireError(e) });
+      },
+    );
+  }
+
+  private denied(caller: Source, method: string, why: string): GraftError {
+    if (this.debug) return new GraftError("E_ACCESS_DENIED", why, { hint: `Add the caller to 'allow' when exposing '${method}'.` });
+    return new GraftError("E_NOT_FOUND_METHOD", `no method '${method}'`);
+  }
+
+  private notFound(method: string): GraftError {
+    return new GraftError("E_NOT_FOUND_METHOD", `no method '${method}'`);
+  }
+
+  private effectiveTimeout(ms: number | undefined): number {
+    let t = ms ?? DEFAULT_TIMEOUT_MS;
+    const max = this.policy.maxTimeoutMs;
+    if (max !== undefined && max > 0 && (t <= 0 || t > max)) t = max;
+    return t;
+  }
+
+  /** Resolve a call to its provider, check access, deliver it and wait for the answer. */
+  private async route(caller: Source, to: WireTarget, method: string, args: unknown[], xs: Transferable[], options: RouteOptions): Promise<{ v: unknown; xs: Transferable[] }> {
+    const timeoutMs = this.effectiveTimeout(options.timeoutMs);
+    const started = Date.now();
+    const remaining = () => (timeoutMs > 0 ? Math.max(1, timeoutMs - (Date.now() - started)) : 0);
+    const signal = options.signal;
+    if (signal?.aborted) throw abortError(signal);
+
+    if (to.kind === "host") {
+      const hm = this.hostMethods.get(method);
+      const loaderCall = options.role === "loader";
+      if (!hm || !!hm.opts.loader !== loaderCall) throw this.notFound(method);
+      if (caller.kind === "app") {
+        if (hm.opts.allow !== undefined && !matchAccess(hm.opts.allow, caller)) throw this.denied(caller, method, `'${caller.appId}' may not call '${method}'`);
+        if (this.policy.canCall?.(caller, "host", method) === false) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
+      }
+      return this.runHostMethod(hm, caller, args, timeoutMs, signal, options.callerVersion);
+    }
+
+    if (options.role === "loader") throw this.notFound(method);
+    if (!isAnyAppId(to.appId) || isReservedName(method)) throw this.notFound(method);
+    const ch = await this.findOrWait(to.appId, to.instanceId, method, options.waitForProviderMs, remaining, signal);
+    const meta = ch.methods.get(method)!;
+    if (caller.kind === "app" && caller.appId !== ch.inst.appId) {
+      const allowed = meta.allow !== undefined ? matchAccess(meta.allow, caller) : this.policy.defaultMethodAccess === "open";
+      if (!allowed) throw this.denied(caller, method, `'${ch.inst.appId}' does not let '${caller.appId}' call '${method}'`);
+    }
+    if (caller.kind === "app" && this.policy.canCall?.(caller, { app: ch.inst.appId, instance: ch.inst.id }, method) === false) {
+      throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
+    }
+    return this.deliverCall(ch, caller, method, args, xs, remaining(), signal, options.callerVersion);
+  }
+
+  private async findOrWait(appId: string, instanceId: string | undefined, method: string, waitMs: number | undefined, remaining: () => number, signal?: AbortSignal): Promise<Channel> {
+    const found = this.findProvider(appId, instanceId, method);
+    if (found) return found;
+    const attached = [...this.instances.values()].some((i) => i.appId === appId && (instanceId === undefined || i.id === instanceId));
+    if (!attached) {
+      const onDemand = this.options.onDemand ?? this.policy.onDemand;
+      if (!onDemand) throw new GraftError("E_TARGET_UNAVAILABLE", `app '${appId}' is not running`);
+      const started = await onDemand.call(this.options.onDemand ? this.options : this.policy, appId, instanceId);
+      if (!started) throw new GraftError("E_TARGET_UNAVAILABLE", `app '${appId}' is not running`);
+    }
+    const budget = Math.min(waitMs ?? DEFAULT_WAIT_PROVIDER_MS, remaining() || Infinity);
+    return new Promise<Channel>((resolve, reject) => {
+      let set = this.waiters.get(appId);
+      if (!set) this.waiters.set(appId, (set = new Set()));
+      const cleanup = () => {
+        set!.delete(check);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const check = () => {
+        const ch = this.findProvider(appId, instanceId, method);
+        if (!ch) return;
+        cleanup();
+        resolve(ch);
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(abortError(signal!));
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        const running = [...this.instances.values()].some((i) => i.appId === appId && i.main);
+        reject(running ? this.notFound(method) : new GraftError("E_TARGET_UNAVAILABLE", `app '${appId}' did not start in time`));
+      }, budget);
+      set.add(check);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  private notifyWaiters(appId: string): void {
+    const set = this.waiters.get(appId);
+    if (!set) return;
+    for (const fn of [...set]) fn();
+  }
+
+  private findProvider(appId: string, instanceId: string | undefined, method: string): Channel | undefined {
+    const candidates: Channel[] = [];
+    for (const inst of this.instances.values()) {
+      if (inst.appId !== appId || (instanceId !== undefined && inst.id !== instanceId)) continue;
+      for (const ch of [inst.main, ...inst.aux]) if (ch && !ch.closed && ch.role === "app" && ch.methods.has(method)) candidates.push(ch);
+    }
+    if (candidates.length === 0) return undefined;
+    candidates.sort((a, b) => a.seq - b.seq);
+    if (candidates[0]!.methods.get(method)?.instances === "any" && candidates.length > 1) {
+      const key = `${appId}\u0000${method}`;
+      const n = (this.roundRobin.get(key) ?? -1) + 1;
+      this.roundRobin.set(key, n);
+      return candidates[n % candidates.length];
+    }
+    return candidates[0];
+  }
+
+  private deliverCall(ch: Channel, caller: Source, method: string, args: unknown[], xs: Transferable[], timeoutMs: number, signal: AbortSignal | undefined, callerVersion: string | undefined): Promise<{ v: unknown; xs: Transferable[] }> {
+    const id = ch.nextId++;
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = () => {
+        ch.outgoing.delete(id);
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const giveUp = (e: GraftError) => {
+        if (!ch.outgoing.has(id)) return;
+        cleanup();
+        ch.link.send({ t: "cancel", id, reason: e.code });
+        reject(e);
+      };
+      const onAbort = () => giveUp(abortError(signal!));
+      ch.outgoing.set(id, {
+        resolve: (m) => {
+          cleanup();
+          const r = m as Extract<PortMessage, { t: "ret" }>;
+          resolve({ v: r.v, xs: r.xs ?? [] });
+        },
+        reject: (e) => {
+          cleanup();
+          reject(e);
+        },
+      });
+      if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `call to '${method}' timed out`)), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const msg: PortMessage = { t: "call", id, to: { kind: "app", appId: ch.inst.appId, instanceId: ch.inst.id }, m: method, a: args, dl: timeoutMs, from: caller };
+      if (callerVersion !== undefined) msg.fv = callerVersion;
+      if (xs.length) msg.xs = xs;
+      try {
+        ch.link.send(msg, xs);
+      } catch (e) {
+        cleanup();
+        reject(e);
+      }
+    });
+  }
+
+  private async runHostMethod(hm: HostMethod, caller: Source, args: unknown[], timeoutMs: number, signal: AbortSignal | undefined, callerVersion: string | undefined): Promise<{ v: unknown; xs: Transferable[] }> {
+    const controller = new AbortController();
+    const onAbort = () => controller.abort(signal!.reason);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(new GraftError("E_TIMEOUT", "deadline passed")), timeoutMs) : undefined;
+    try {
+      const ctx: CallContext = { caller, signal: controller.signal, deadline: timeoutMs > 0 ? performance.now() + timeoutMs : Infinity };
+      if (callerVersion !== undefined && caller.kind === "app") ctx.callerVersion = callerVersion;
+      const result = await Promise.race([
+        Promise.resolve().then(() => hm.fn(...args, ctx)),
+        new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(abortError(controller.signal)), { once: true })),
+      ]);
+      if (isTransferred(result)) return { v: result.value, xs: [...result.list] };
+      return { v: result, xs: [] };
+    } finally {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  // --------------------------------------------------- host as an endpoint
+
+  expose(name: string, fn: HostMethodImpl, opts?: HostExposeOptions): () => void;
+  expose<C extends Contract>(contract: C, impl: Record<string, HostMethodImpl>, opts?: HostExposeOptions): () => void;
+  expose(nameOrContract: string | Contract, fn: HostMethodImpl | Record<string, HostMethodImpl>, opts: HostExposeOptions = {}): () => void {
+    if (isContract(nameOrContract)) {
+      const impl = fn as Record<string, HostMethodImpl>;
+      const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
+        const f = impl[key];
+        if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
+        return this.expose(ref.name, f.bind(impl), opts);
+      });
+      return () => offs.forEach((off) => off());
+    }
+    const name = nameOrContract;
+    assertName(name, "method name", true);
+    if (this.hostMethods.has(name)) throw new GraftError("E_EXISTS", `method '${name}' is already exposed`);
+    const entry: HostMethod = { fn: fn as HostMethodImpl, opts };
+    this.hostMethods.set(name, entry);
+    return () => {
+      if (this.hostMethods.get(name) === entry) this.hostMethods.delete(name);
+    };
+  }
+
+  /** Call a method of an app (or of the host itself). */
+  call(target: Target, method: string, args: unknown[] = [], options: CallOptions = {}): Promise<unknown> {
+    return this.callWith(options, target, method, args);
+  }
+
+  with(options: CallOptions & HostEmitOptions) {
+    return {
+      call: (target: Target, method: string, ...args: unknown[]) => this.callWith(options, target, method, args),
+      remote: <C extends Contract>(target: Target, contract?: C) => this.remote(target, contract, options),
+      emit: (event: string, payload?: unknown, opts?: HostEmitOptions) => this.emit(event, payload, { ...options, ...opts }),
+    };
+  }
+
+  async callWith(options: CallOptions, target: Target, method: string, args: unknown[]): Promise<unknown> {
+    const { values, xs } = unwrapTransfers(args, options.transfer);
+    const route: RouteOptions = { timeoutMs: options.timeoutMs ?? this.policy.callTimeoutMs ?? DEFAULT_TIMEOUT_MS, role: "app" };
+    if (options.signal) route.signal = options.signal;
+    if (options.waitForProviderMs !== undefined) route.waitForProviderMs = options.waitForProviderMs;
+    let attempt = 0;
+    for (;;) {
+      try {
+        const { v } = await this.route(HOST_SOURCE, toWireTarget(target), method, values, xs, route);
+        return v;
+      } catch (error) {
+        if (!(error instanceof GraftError) || error.code !== "E_DISCONNECTED" || attempt >= (options.retry ?? 0)) throw error;
+        await new Promise((r) => setTimeout(r, attempt === 0 ? 100 : 400));
+        attempt++;
+      }
+    }
+  }
+
+  remote<C extends Contract>(target: Target, contract?: C, options: CallOptions = {}): RemoteOf<C> {
+    const make = (name: string) =>
+      Object.assign((...args: unknown[]) => this.callWith(options, target, name, args), {
+        with: (o: CallOptions) => (...args: unknown[]) => this.callWith({ ...options, ...o }, target, name, args),
+      });
+    if (contract) {
+      const out: Record<string, unknown> = {};
+      for (const [key, ref] of Object.entries(contract.methods as Record<string, MethodRef>)) out[key] = make(ref.name);
+      return Object.freeze(out) as RemoteOf<C>;
+    }
+    const proxy = (path: string[]): unknown =>
+      new Proxy(function () {}, {
+        get: (_t, prop) => {
+          if (typeof prop !== "string" || prop === "then") return undefined;
+          if (prop === "with" && path.length) return make(path.join(".")).with;
+          return proxy([...path, prop]);
+        },
+        apply: (_t, _this, args) => this.callWith(options, target, path.join("."), args),
+      });
+    return proxy([]) as RemoteOf<C>;
+  }
+
+  defineEvent(name: string, definition: HostEventDefinition = {}): void {
+    assertName(name, "event name", true);
+    this.hostEvents.set(name, definition);
+    this.refreshInterest(null);
+  }
+
+  on(pattern: string | { name: string }, fn: EventHandler<any>, opts: SubscribeOptions = {}): Subscription {
+    const name = typeof pattern === "string" ? pattern : pattern.name;
+    assertPattern(name);
+    const sid = this.nextHostSid++;
+    const sub: Sub = { owner: "host", sid, pattern: name, from: opts.from ?? "*", prio: opts.priority ?? 0, seq: this.subSeq++, fn };
+    this.hostSubs.set(sid, sub);
+    const subscribed = this.refreshInterest(null);
+    const off = () => {
+      if (this.hostSubs.delete(sid)) void this.refreshInterest(null);
+    };
+    return Object.assign(off, { subscribed, onRevoked: () => {} });
+  }
+
+  emit(name: string, payload: unknown, opts: HostEmitOptions & { await: true }): Promise<EmitResult>;
+  emit(name: string, payload?: unknown, opts?: HostEmitOptions): Promise<EmitResult> | void;
+  emit(name: string, payload?: unknown, opts: HostEmitOptions = {}): Promise<EmitResult> | void {
+    assertName(name, "event name", true);
+    let value = payload;
+    let xs = [...(opts.transfer ?? [])];
+    if (isTransferred(payload)) {
+      value = payload.value;
+      xs = [...new Set([...xs, ...payload.list])];
+    }
+    const def = this.hostEvents.get(name);
+    const wait = opts.await ?? false;
+    const cancelable = opts.cancelable ?? def?.cancelable ?? false;
+    const to = opts.to === undefined ? undefined : Array.isArray(opts.to) ? opts.to : [opts.to];
+    const chain = this.chainFor(HOST_SOURCE, null, name, value, wait, cancelable, undefined, to);
+    if (!wait) {
+      this.deliverFire(chain, HOST_SOURCE, name, value, xs);
+      return;
+    }
+    const timeoutMs = this.effectiveTimeout(opts.timeoutMs);
+    const runOpts: ChainOptions = { cancelable, timeoutMs, subscriberTimeoutMs: opts.subscriberTimeoutMs ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS, onError: opts.onError ?? "continue" };
+    if (opts.signal) runOpts.signal = opts.signal;
+    return this.runChain(chain, HOST_SOURCE, name, value, xs, runOpts).then((r) => {
+      if (r.cancelled) {
+        const out: EmitResult = { cancelled: true, payload: r.p, by: r.by!, errors: r.errs };
+        if (r.reason !== undefined) out.reason = r.reason;
+        return out;
+      }
+      return { cancelled: false, payload: r.p, errors: r.errs };
+    });
+  }
+
+  // --------------------------------------------------------------- events
+
+  private allSubs(): Sub[] {
+    const out: Sub[] = [...this.hostSubs.values()];
+    for (const inst of this.instances.values()) {
+      for (const ch of [inst.main, ...inst.aux]) if (ch && !ch.closed) out.push(...ch.subs.values());
+    }
+    return out;
+  }
+
+  private ownerSource(owner: Owner): Source {
+    return owner === "host" ? HOST_SOURCE : owner.source;
+  }
+
+  /** The declaration of an event by an app (any of its documents). */
+  private appDecl(appId: string, name: string): EventMeta | undefined {
+    for (const inst of this.instances.values()) {
+      if (inst.appId !== appId) continue;
+      for (const ch of [inst.main, ...inst.aux]) {
+        const d = ch && !ch.closed ? ch.events.get(name) : undefined;
+        if (d) return d;
+      }
+    }
+    return undefined;
+  }
+
+  /** Whether subscriber may receive event name from emitter (docs/design/02 §6.4, §7.3). */
+  private mayReceive(subscriber: Source, emitter: Source, name: string, waitable: boolean, decl: EventMeta | undefined): boolean {
+    if (subscriber.kind === "host") return true;
+    if (this.policy.canSubscribe?.(subscriber, emitter.kind === "host" ? "host" : emitter.appId, name) === false) return false;
+    if (emitter.kind === "host") {
+      const def = this.hostEvents.get(name);
+      return def?.allow === undefined || matchAccess(def.allow, subscriber);
+    }
+    if (subscriber.appId === emitter.appId) return true;
+    if (decl?.allow !== undefined) return matchAccess(decl.allow, subscriber);
+    const awaited = waitable || !!decl?.await || !!decl?.cancelable;
+    return awaited ? this.policy.defaultWaitableEventAccess === "open" : this.policy.defaultEventAccess !== "host-only";
+  }
+
+  private async subscribe(ch: Channel, sid: number, pattern: string, from: SubFrom, prio: number, filter: unknown): Promise<void> {
+    if (ch.role !== "app") throw new GraftError("E_ACCESS_DENIED", "loader documents do not subscribe");
+    assertPattern(pattern);
+    const sources = explicitSources(from);
+    if (sources.some((s) => s !== "host" && !isAnyAppId(s))) throw new GraftError("E_INVALID_NAME", "invalid subscription source");
+    if (from === "*" && this.policy.wildcardSource === false) throw new GraftError("E_ACCESS_DENIED", "subscriptions to every source are not allowed here", { hint: "Name the sources in 'from'." });
+    if (!ch.subs.has(sid) && ch.subs.size >= this.limits.subscriptions) throw new GraftError("E_BACKPRESSURE", "too many subscriptions");
+    const subscriber = ch.source;
+    if (isValidPattern(pattern) && !pattern.endsWith(".*")) {
+      for (const s of sources) {
+        const emitter: Source = s === "host" ? HOST_SOURCE : { kind: "app", appId: s, instanceId: "" };
+        const decl = s === "host" ? undefined : this.appDecl(s, pattern);
+        const known = s === "host" ? this.hostEvents.has(pattern) : decl !== undefined;
+        if ((known || this.policy.canSubscribe) && !this.mayReceive(subscriber, emitter, pattern, false, decl)) {
+          throw new GraftError("E_ACCESS_DENIED", `'${ch.inst.appId}' may not subscribe to '${pattern}' from '${s}'`, {
+            hint: `The emitter must list the subscriber in the event's 'allow'.`,
+          });
+        }
+      }
+    }
+    const sub: Sub = { owner: ch, sid, pattern, from, prio, seq: this.subSeq++ };
+    if (filter !== undefined) sub.filter = filter;
+    ch.subs.set(sid, sub);
+    await this.refreshInterest(ch);
+  }
+
+  /** Patterns subscribed by others to events this channel emits. */
+  private computeInterest(ch: Channel): Set<string> {
+    const out = new Set<string>();
+    if (ch.role !== "app") return out;
+    const emitter = ch.source;
+    for (const sub of this.allSubs()) {
+      if (sub.owner === ch || !fromMatches(sub.from, emitter)) continue;
+      if (!sub.pattern.endsWith(".*")) {
+        const decl = ch.events.get(sub.pattern);
+        if (decl && !this.mayReceive(this.ownerSource(sub.owner), emitter, sub.pattern, false, decl)) continue;
+      }
+      out.add(sub.pattern);
+    }
+    return out;
+  }
+
+  /**
+   * Recompute and send the interest of every channel after a change, and wait (bounded)
+   * until those that changed acknowledged it (the subscribed guarantee, docs/design/02 §6.5).
+   */
+  private refreshInterest(_changed: Channel | null): Promise<void> {
+    const acks: Promise<unknown>[] = [];
+    for (const inst of this.instances.values()) {
+      for (const ch of [inst.main, ...inst.aux]) {
+        if (!ch || ch.closed || !ch.synced || ch.role !== "app") continue;
+        const next = this.computeInterest(ch);
+        const add = [...next].filter((p) => !ch.interest.has(p));
+        const del = [...ch.interest].filter((p) => !next.has(p));
+        if (!add.length && !del.length) continue;
+        for (const p of add) ch.interest.add(p);
+        for (const p of del) ch.interest.delete(p);
+        const id = ch.nextId++;
+        acks.push(
+          new Promise<void>((resolve) => {
+            const t = setTimeout(() => {
+              ch.outgoing.delete(id);
+              resolve();
+            }, this.options.interestAckMs ?? 1000);
+            ch.outgoing.set(id, {
+              resolve: () => {
+                clearTimeout(t);
+                resolve();
+              },
+              reject: () => {
+                clearTimeout(t);
+                resolve();
+              },
+            });
+            ch.link.send({ t: "interest", id, add, del });
+          }),
+        );
+      }
+    }
+    return Promise.all(acks).then(() => undefined);
+  }
+
+  /** Subscriptions that receive one emission, in chain order. */
+  private chainFor(emitter: Source, emitterCh: Channel | null, name: string, payload: unknown, wait: boolean, cancelable: boolean, decl: EventMeta | undefined, to: string[] | undefined): Sub[] {
+    const def = emitter.kind === "host" ? this.hostEvents.get(name) : undefined;
+    const waitable = wait || cancelable;
+    return this.allSubs()
+      .filter((sub) => {
+        if (!matchPattern(sub.pattern, name) || !fromMatches(sub.from, emitter)) return false;
+        if (sub.owner === emitterCh && !wait) return false;
+        if (to) {
+          if (sub.owner === "host") return false;
+          if (!to.includes(sub.owner.inst.id) && !to.includes(sub.owner.inst.appId)) return false;
+        }
+        if (!this.mayReceive(this.ownerSource(sub.owner), emitter, name, waitable, decl)) return false;
+        if (def?.match && sub.filter !== undefined && !def.match(sub.filter, payload, { source: this.ownerSource(sub.owner), pattern: sub.pattern })) return false;
+        return true;
+      })
+      .sort((a, b) => b.prio - a.prio || a.seq - b.seq);
+  }
+
+  /** Fire-and-forget: one message per document; transferables go to the first only. */
+  private deliverFire(chain: Sub[], emitter: Source, name: string, payload: unknown, xs: Transferable[]): void {
+    const groups = new Map<Owner, number[]>();
+    for (const sub of chain) {
+      const list = groups.get(sub.owner);
+      if (list) list.push(sub.sid);
+      else groups.set(sub.owner, [sub.sid]);
+    }
+    let transferred = false;
+    for (const [owner, sids] of groups) {
+      if (owner === "host") {
+        for (const sid of sids) {
+          const sub = this.hostSubs.get(sid);
+          if (sub?.fn) this.invokeHost(sub, payload, emitter, name, false, false, undefined).catch((e) => this.logger.warn?.(`host subscriber of '${name}' threw`, e));
+        }
+        continue;
+      }
+      const msg: PortMessage = { t: "ev", ev: name, p: payload, from: emitter, sids, wait: false, cancelable: false };
+      try {
+        if (!transferred && xs.length) {
+          transferred = true;
+          owner.link.send({ ...msg, xs }, xs);
+        } else {
+          owner.link.send(msg);
+        }
+      } catch (e) {
+        this.logger.warn?.(`event '${name}' could not be delivered to ${owner.inst.id}`, e);
+      }
+    }
+  }
+
+  private incomingEmit(ch: Channel, msg: Extract<PortMessage, { t: "emit" }>): void {
+    try {
+      if (ch.role !== "app") throw new GraftError("E_ACCESS_DENIED", "loader documents do not emit");
+      assertName(msg.ev, "event name");
+    } catch (e) {
+      if (msg.id !== undefined) ch.link.send({ t: "err", id: msg.id, e: this.wireError(e) });
+      return;
+    }
+    const emitter = ch.source;
+    const decl = ch.events.get(msg.ev);
+    const chain = this.chainFor(emitter, ch, msg.ev, msg.p, msg.wait, msg.cancelable, decl, undefined);
+    if (!msg.wait || msg.id === undefined) {
+      this.deliverFire(chain, emitter, msg.ev, msg.p, msg.xs ?? []);
+      return;
+    }
+    const id = msg.id;
+    if (ch.inflight.size >= this.limits.inflight) {
+      ch.link.send({ t: "err", id, e: { code: "E_BACKPRESSURE", message: "too many requests in flight" } });
+      return;
+    }
+    const controller = new AbortController();
+    ch.inflight.set(id, { cancel: (e) => controller.abort(e) });
+    const runOpts: ChainOptions = {
+      cancelable: msg.cancelable,
+      timeoutMs: this.effectiveTimeout(msg.dl ?? 0),
+      subscriberTimeoutMs: msg.st ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS,
+      onError: msg.onError ?? "continue",
+      signal: controller.signal,
+    };
+    this.runChain(chain, emitter, msg.ev, msg.p, msg.xs ?? [], runOpts).then(
+      (r) => {
+        if (!ch.inflight.delete(id)) return;
+        const out: PortMessage = { t: "evret", id, p: r.p, cancelled: r.cancelled, errs: r.errs.map((x) => ({ by: x.by, e: this.wireError(x.error) })) };
+        if (r.by) out.by = r.by;
+        if (r.reason !== undefined) out.reason = r.reason;
+        try {
+          if (r.xs.length) ch.link.send({ ...out, xs: r.xs }, r.xs);
+          else ch.link.send(out);
+        } catch (e) {
+          ch.link.send({ t: "err", id, e: this.wireError(e) });
+        }
+      },
+      (e) => {
+        if (!ch.inflight.delete(id)) return;
+        ch.link.send({ t: "err", id, e: this.wireError(e) });
+      },
+    );
+  }
+
+  /** Run an awaited event through its chain, segment by segment (docs/design/02 §6.3). */
+  private async runChain(chain: Sub[], emitter: Source, name: string, payload: unknown, xs: Transferable[], opts: ChainOptions): Promise<ChainResult> {
+    const errs: EmitErrors = [];
+    let p = payload;
+    let pxs = xs;
+    const started = Date.now();
+    const remaining = () => (opts.timeoutMs > 0 ? opts.timeoutMs - (Date.now() - started) : Infinity);
+    const segments: Sub[][] = [];
+    for (const sub of chain) {
+      const last = segments[segments.length - 1];
+      if (last && last[0]!.owner === sub.owner) last.push(sub);
+      else segments.push([sub]);
+    }
+    for (const seg of segments) {
+      if (opts.signal?.aborted) throw abortError(opts.signal);
+      const left = remaining();
+      if (left <= 0) throw new GraftError("E_TIMEOUT", `event '${name}' timed out`);
+      const owner = seg[0]!.owner;
+      const by = this.ownerSource(owner);
+      const segTimeout = Math.min(opts.subscriberTimeoutMs * seg.length, left);
+      if (owner === "host") {
+        for (const sub of seg) {
+          try {
+            let r = await this.invokeHost(sub, p, emitter, name, true, opts.cancelable, Math.min(opts.subscriberTimeoutMs, remaining()), opts.signal);
+            if (isCancelMark(r)) {
+              const out: ChainResult = { p, xs: pxs, cancelled: true, by, errs };
+              if (r.reason !== undefined) out.reason = r.reason;
+              return out;
+            }
+            if (isTransferred(r)) {
+              pxs = [...r.list];
+              r = r.value;
+            }
+            if (r !== undefined) p = r;
+          } catch (error) {
+            const e = graftError(error);
+            if (opts.signal?.aborted) throw abortError(opts.signal);
+            if (opts.onError === "abort") throw e;
+            errs.push({ by, error: e });
+          }
+        }
+        continue;
+      }
+      let ack: Extract<PortMessage, { t: "evack" }>;
+      try {
+        ack = await this.deliverSegment(owner, seg, emitter, name, p, pxs, opts.cancelable, segTimeout, left, opts.signal);
+      } catch (error) {
+        const e = graftError(error);
+        if (opts.signal?.aborted) throw abortError(opts.signal);
+        if (opts.onError === "abort") throw e;
+        errs.push({ by, error: e });
+        continue;
+      }
+      if (ack.p !== undefined || "p" in ack) {
+        p = ack.p;
+        pxs = ack.xs ?? [];
+      }
+      if (ack.errs?.length) {
+        const first = fromWireError(ack.errs[0]!.e);
+        if (opts.onError === "abort") throw first;
+        for (const x of ack.errs) errs.push({ by, error: fromWireError(x.e) });
+      }
+      if (ack.cancelled) {
+        if (!opts.cancelable) continue;
+        const out: ChainResult = { p, xs: pxs, cancelled: true, by, errs };
+        if (ack.reason !== undefined) out.reason = ack.reason;
+        return out;
+      }
+    }
+    return { p, xs: pxs, cancelled: false, errs };
+  }
+
+  private deliverSegment(ch: Channel, seg: Sub[], emitter: Source, name: string, p: unknown, xs: Transferable[], cancelable: boolean, timeoutMs: number, deadlineMs: number, signal?: AbortSignal): Promise<Extract<PortMessage, { t: "evack" }>> {
+    const id = ch.nextId++;
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        ch.outgoing.delete(id);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const giveUp = (e: GraftError) => {
+        if (!ch.outgoing.has(id)) return;
+        cleanup();
+        ch.link.send({ t: "cancel", id, reason: e.code });
+        reject(e);
+      };
+      const onAbort = () => giveUp(abortError(signal!));
+      const timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `subscriber of '${name}' in instance '${ch.inst.id}' timed out`)), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      ch.outgoing.set(id, {
+        resolve: (m) => {
+          cleanup();
+          resolve(m as Extract<PortMessage, { t: "evack" }>);
+        },
+        reject: (e) => {
+          cleanup();
+          reject(e);
+        },
+      });
+      const msg: PortMessage = { t: "ev", id, ev: name, p, from: emitter, sids: seg.map((s) => s.sid), wait: true, cancelable, dl: Number.isFinite(deadlineMs) ? Math.max(1, Math.floor(deadlineMs)) : 0 };
+      try {
+        if (xs.length) ch.link.send({ ...msg, xs }, xs);
+        else ch.link.send(msg);
+      } catch (e) {
+        cleanup();
+        reject(e);
+      }
+    });
+  }
+
+  private invokeHost(sub: Sub, payload: unknown, source: Source, name: string, awaitable: boolean, cancelable: boolean, timeoutMs: number | undefined, parent?: AbortSignal): Promise<unknown> {
+    const controller = new AbortController();
+    const onParent = () => controller.abort(parent!.reason);
+    parent?.addEventListener("abort", onParent, { once: true });
+    const ev: EventContext = {
+      source,
+      name,
+      awaitable,
+      cancelable,
+      signal: controller.signal,
+      cancel: (reason?: string) => {
+        if (!cancelable || !awaitable) throw new GraftError("E_ABORTED", `event '${name}' is not cancelable`);
+        const mark = { cancelled: true as const, [CANCEL]: true as const } as CancelMark;
+        if (reason !== undefined) (mark as { reason?: string }).reason = reason;
+        return mark;
+      },
+    };
+    const run = Promise.resolve().then(() => sub.fn!(payload, ev));
+    if (!timeoutMs || !Number.isFinite(timeoutMs)) return run.finally(() => parent?.removeEventListener("abort", onParent));
+    let timer: ReturnType<typeof setTimeout>;
+    return Promise.race([
+      run,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const e = new GraftError("E_TIMEOUT", `host subscriber of '${name}' timed out`);
+          controller.abort(e);
+          reject(e);
+        }, timeoutMs);
+      }),
+    ]).finally(() => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParent);
+    });
+  }
+
+  // ---------------------------------------------------------- diagnostics
+
+  stats(): RouterStats {
+    const now = Date.now();
+    const channelList: ChannelStats[] = [];
+    const perInstance: RouterStats["perInstance"] = {};
+    let pendingCalls = 0;
+    let oldest = now;
+    let subscriptions = this.hostSubs.size;
+    for (const inst of this.instances.values()) {
+      let instPending = 0;
+      let instOldest = now;
+      for (const ch of [inst.main, ...inst.aux]) {
+        if (!ch || ch.closed) continue;
+        subscriptions += ch.subs.size;
+        for (const r of [...ch.inflight.values(), ...ch.outgoing.values()]) {
+          instPending++;
+          if (r.at !== undefined && r.at < instOldest) instOldest = r.at;
+        }
+        channelList.push({
+          instanceId: inst.id,
+          appId: inst.appId,
+          docSeq: ch.docSeq,
+          role: ch.role,
+          aux: ch.aux,
+          inflight: ch.inflight.size,
+          outgoing: ch.outgoing.size,
+          methods: ch.methods.size,
+          subscriptions: ch.subs.size,
+          unresponsive: ch.unresponsive,
+        });
+      }
+      perInstance[inst.id] = { pendingCalls: instPending, oldestPendingMs: now - instOldest };
+      pendingCalls += instPending;
+      if (instOldest < oldest) oldest = instOldest;
+    }
+    const second = Math.floor(now / 1000);
+    const messagesPerSecond = second === this.rxSecond + 1 ? this.rxCount : second === this.rxSecond ? this.rxLast : 0;
+    return {
+      instances: this.instances.size,
+      channels: channelList.length,
+      pendingCalls,
+      oldestPendingMs: now - oldest,
+      subscriptions,
+      messagesPerSecond,
+      bytesPerSecond: 0,
+      perInstance,
+      hostMethods: this.hostMethods.size,
+      hostSubscriptions: this.hostSubs.size,
+      channelList,
+    };
+  }
+
+  /** Requests in flight to and from an instance. */
+  pendingFor(instanceId: string): number {
+    const inst = this.instances.get(instanceId);
+    if (!inst) return 0;
+    let n = 0;
+    for (const ch of [inst.main, ...inst.aux]) if (ch && !ch.closed) n += ch.inflight.size + ch.outgoing.size;
+    return n;
+  }
+}
+
+interface RouteOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  waitForProviderMs?: number;
+  role: Role;
+  callerVersion?: string;
+}
+
+interface ChainOptions {
+  cancelable: boolean;
+  timeoutMs: number;
+  subscriberTimeoutMs: number;
+  onError: "continue" | "abort";
+  signal?: AbortSignal;
+}
+
+export function createRouter(options: RouterOptions): Router {
+  return new Router(options);
+}
