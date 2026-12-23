@@ -335,3 +335,36 @@ test("two tabs share IndexedDB and see each other's changes", async () => {
   expect(await code(a2.file("shared.txt").open({ mode: "rw", ifAvailable: true }))).toBe("E_STORAGE_BUSY");
   await h.close();
 });
+
+test("a storage the browser cleared is reported lost", async () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  try {
+    const factory = new IDBFactory();
+    const open = async (f: IDBFactory) => {
+      const s = await StorageService.create({ backend: await idbBackend({ indexedDB: f }), broadcast: null });
+      services.push(s);
+      return s;
+    };
+    const first = await open(factory);
+    await (await first.storage.domain("app:l.app").root()).file("f").writeText("x");
+    await first.close();
+    services.splice(services.indexOf(first), 1);
+    expect(store.has("graft-storage:seen")).toBe(false);
+    const second = await open(factory);
+    expect(store.has("graft-storage:seen")).toBe(true);
+    await second.close();
+    services.splice(services.indexOf(second), 1);
+    const cleared = await open(new IDBFactory());
+    const lost: unknown[] = [];
+    cleared.storage.on("lost", (d) => lost.push(d));
+    await tick(1);
+    expect(lost.length).toBe(1);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});

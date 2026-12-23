@@ -161,6 +161,9 @@ export class StorageService {
   readonly #host: StorageSession;
   readonly #systems = new Map<string, Promise<ContentStore>>();
   readonly #degraded = new Set<(d: unknown) => void>();
+  readonly #lostFns = new Set<(d: unknown) => void>();
+  #lost: { since: number; seen: number } | null = null;
+  #unlisten: (() => void) | null = null;
 
   private constructor(engine: EngineHandle, o: StorageServiceOptions) {
     this.engine = engine;
@@ -179,6 +182,50 @@ export class StorageService {
     engine.onChanges((records) => this.#dispatch(records));
     this.storage = this.#hostStorage();
     if (o.router) this.#register(o.router);
+    this.#listenPageCache();
+  }
+
+  /**
+   * A page put in the back/forward cache keeps its workers frozen with their OPFS handles
+   * and Web Locks, which would block the host's other tabs (docs/design/03 §3.8): every
+   * session ends as the page goes in; apps reconnect on their next call.
+   */
+  #listenPageCache(): void {
+    const w = globalThis as { addEventListener?: Window["addEventListener"]; removeEventListener?: Window["removeEventListener"]; document?: unknown };
+    if (typeof w.addEventListener !== "function" || !w.document) return;
+    const onHide = (ev: Event) => {
+      if (!(ev as PageTransitionEvent).persisted) return;
+      for (const id of [...this.#sessions.keys()]) void this.disconnect(id, "page hidden");
+    };
+    w.addEventListener("pagehide", onHide);
+    this.#unlisten = () => w.removeEventListener?.("pagehide", onHide);
+  }
+
+  /**
+   * The browser may clear the host's storage on its own (docs/design/03 §3.9): a note in
+   * localStorage says the storage held data; finding it empty with the note there is a loss.
+   */
+  async #checkLost(): Promise<void> {
+    const ls = (globalThis as { localStorage?: Storage }).localStorage;
+    if (!ls || !this.#info.caps.persistent) return;
+    const KEY = "graft-storage:seen";
+    try {
+      const raw = ls.getItem(KEY);
+      const note = raw ? (JSON.parse(raw) as { since: number; seen: number }) : null;
+      const domains = await this.engine.listDomains();
+      const now = Date.now();
+      if (domains.length === 0) {
+        if (note) {
+          this.#lost = note;
+          ls.removeItem(KEY);
+          for (const fn of this.#lostFns) fn(note);
+        }
+        return;
+      }
+      ls.setItem(KEY, JSON.stringify({ since: note?.since ?? now, seen: now }));
+    } catch {
+      // localStorage refused: nothing noted, nothing reported
+    }
   }
 
   static async create(o: StorageServiceOptions = {}): Promise<StorageService> {
@@ -187,7 +234,9 @@ export class StorageService {
       const wo: Parameters<typeof workerEngine>[1] = {};
       if (typeof o.backend === "string") wo.backend = o.backend;
       if (o.coalesceMs !== undefined) wo.coalesceMs = o.coalesceMs;
-      return new StorageService(await workerEngine(o.worker, wo), o);
+      const service = new StorageService(await workerEngine(o.worker, wo), o);
+      await service.#checkLost();
+      return service;
     }
     let backend: StorageBackend;
     let info: BackendInfo;
@@ -207,7 +256,9 @@ export class StorageService {
     if (o.coalesceMs !== undefined) engineOpts.coalesceMs = o.coalesceMs;
     const handle = localEngine(new FsEngine(engineOpts), info);
     void handle.sweep().catch(() => undefined);
-    return new StorageService(handle, o);
+    const service = new StorageService(handle, o);
+    await service.#checkLost();
+    return service;
   }
 
   get info(): BackendInfo {
@@ -299,9 +350,9 @@ export class StorageService {
   }
 
   /** Ends an instance's session (its document went away: docs/design/02 §3.3). */
-  async disconnect(instanceId: string): Promise<void> {
+  async disconnect(instanceId: string, reason = "disconnected"): Promise<void> {
     this.#sessions.delete(instanceId);
-    await this.engine.detach(instanceId, "disconnected");
+    await this.engine.detach(instanceId, reason);
   }
 
   /** Takes access to a domain away from every session of an app (an ACL change, an uninstall). */
@@ -321,6 +372,7 @@ export class StorageService {
   }
 
   async close(): Promise<void> {
+    this.#unlisten?.();
     await this.engine.close();
   }
 
@@ -432,7 +484,12 @@ export class StorageService {
       info: () => structuredClone(this.#info),
       watch: (id, path, cb, options = {}) => host.watch({ domain: id, path, recursive: options.recursive ?? false }, cb),
       on: (type, fn) => {
-        if (type !== "degraded") return wrapSubscription(() => undefined);
+        if (type === "lost") {
+          this.#lostFns.add(fn);
+          const lost = this.#lost;
+          if (lost) queueMicrotask(() => fn(lost));
+          return wrapSubscription(() => this.#lostFns.delete(fn));
+        }
         this.#degraded.add(fn);
         if (this.#info.degraded) queueMicrotask(() => fn(this.#info.degraded));
         return wrapSubscription(() => this.#degraded.delete(fn));
