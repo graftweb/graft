@@ -1,27 +1,35 @@
 import { GraftError } from "./deps.js";
 import { browserDom } from "./dom.js";
 import { createHostWith, type CreateHostOptions, type GraftHost, type HostComponents } from "./host.js";
+import { createRouter, type WindowLike } from "./rpc/index.js";
 
 /**
- * Create a host (docs/design/04 §SDK.3.1). The router, registry, runtime provider and storage service
- * are assembled here; until a component is wired in, createHost reports which one is missing.
+ * Create a host (docs/design/04 §SDK.3.1): the router, registry, runtime provider and storage
+ * service are assembled here. A component that is not wired in yet is reported when used.
  */
 export async function createHost(options: CreateHostOptions): Promise<GraftHost> {
-  return createHostWith(options, await defaultComponents(options));
+  return createHostWith(options, defaultComponents(options));
 }
 
-async function defaultComponents(_options: CreateHostOptions): Promise<HostComponents> {
+function defaultComponents(_options: CreateHostOptions): HostComponents {
   const missing = (part: string): never => {
     throw new GraftError("E_RUNTIME_UNSUPPORTED", "this build of @graft/host has no " + part + " yet", {
       detail: { reason: "component-missing", part },
     });
   };
-  const dom = browserDom();
   return {
-    router: () => missing("router"),
+    router: (o) =>
+      createRouter({
+        window: window as unknown as WindowLike,
+        policy: o.policy,
+        debug: o.debug,
+        logger: o.logger,
+        onDemand: o.onDemand,
+      }),
     registry: missing("registry"),
     runtime: missing("runtime"),
     storage: missing("storage"),
-    dom,
+    dom: browserDom(),
   };
 }
+
