@@ -251,6 +251,8 @@ export class AppInstance {
       const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? app.name });
       this.#frame = frame;
       this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
+      // An iframe has a contentWindow only once it is in the document: place it, then attach that window.
+      this.#env.dom.place(frame, container);
       this.#env.router.attach({
         instanceId: this.id,
         appId: this.appId,
@@ -260,7 +262,6 @@ export class AppInstance {
         ...(hasLoadEvents(frame) ? { frame } : {}),
         context: () => this.#env.context(this),
       });
-      this.#env.dom.place(frame, container);
       this.#mark("frameCreated");
       this.#armReadyTimer();
     } catch (e) {
