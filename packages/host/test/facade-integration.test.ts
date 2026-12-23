@@ -1,63 +1,11 @@
 // The SDK facade over the real router and endpoint, with in-process windows.
 import { afterEach, describe, expect, test } from "vitest";
-import { connectEndpoint } from "../../app/src/rpc/index.js";
-import { GraftApp } from "../../app/src/app.js";
-import type { AppEndpoint } from "../../app/src/deps.js";
-import type { Dom, FrameLike, FramePlan, InstalledApp, Registry, RegistryEvent, Runtime } from "../src/deps.js";
+import type { InstalledApp, Registry, RegistryEvent, Runtime } from "../src/deps.js";
+import { FakeWindow, fakeDom, until, type Frame } from "./facade-harness.js";
 import { createHostWith, type GraftHost } from "../src/host.js";
 import { createRouter } from "../src/rpc/index.js";
 
-const HOST = "https://erp.example";
-type Listener = (event: MessageEvent) => void;
-
-class FakeWindow {
-  listeners = new Set<Listener>();
-  addEventListener(_t: "message", l: Listener) {
-    this.listeners.add(l);
-  }
-  removeEventListener(_t: "message", l: Listener) {
-    this.listeners.delete(l);
-  }
-  dispatch(data: unknown, origin: string, source: unknown, transfer: Transferable[] = []) {
-    const ports = transfer.filter((t): t is MessagePort => t instanceof MessagePort);
-    const cloned = structuredClone(data);
-    queueMicrotask(() => {
-      for (const l of [...this.listeners]) l({ data: cloned, origin, source, ports } as unknown as MessageEvent);
-    });
-  }
-}
-
 const hostWindow = new FakeWindow();
-
-/** An iframe as the host and its document see it. */
-class Frame implements FrameLike {
-  self = new FakeWindow();
-  loads = new Set<() => void>();
-  contentWindow: { postMessage(m: unknown, o: string, t?: Transferable[]): void };
-  parent: { postMessage(m: unknown, o: string): void };
-  container: unknown;
-  constructor(readonly plan: FramePlan) {
-    this.contentWindow = {
-      postMessage: (m, targetOrigin, transfer) => {
-        if (targetOrigin === "*" || targetOrigin === plan.origin) this.self.dispatch(m, HOST, this.parent, transfer);
-      },
-    };
-    this.parent = { postMessage: (m) => hostWindow.dispatch(m, plan.origin, this.contentWindow) };
-  }
-  addEventListener(_t: "load", l: () => void) {
-    this.loads.add(l);
-  }
-  removeEventListener(_t: "load", l: () => void) {
-    this.loads.delete(l);
-  }
-  /** A document in this frame connects, as @graft/app's connect() does. */
-  async open(): Promise<GraftApp> {
-    this.self = new FakeWindow();
-    for (const l of this.loads) l();
-    const ep = await connectEndpoint({ parent: this.parent, self: this.self, expectedHostOrigins: [HOST], timeoutMs: 2000 });
-    return new GraftApp(ep as unknown as AppEndpoint, { autoRoute: false, diagnostics: false });
-  }
-}
 
 function app(id: string, extra: Partial<InstalledApp["manifest"]> = {}, version = "1.0.0"): InstalledApp {
   return { appId: id, name: id, activeVersion: version, manifest: { id, name: id, version, ...extra }, contentHash: "h", installedAt: 0, size: 1 };
@@ -88,19 +36,8 @@ async function setup(apps: InstalledApp[]) {
     }),
     prewarm: async () => {},
   };
-  const dom: Dom = {
-    createFrame: (plan) => {
-      const f = new Frame(plan);
-      frames.push(f);
-      return f;
-    },
-    place: (f, c) => void ((f as Frame).container = c),
-    move: () => false,
-    remove: (f) => void (frames = frames.filter((x) => x !== f)),
-    isVisible: () => false,
-    now: () => performance.now(),
-    deviceMemory: () => 8,
-  };
+  const dom = fakeDom(hostWindow);
+  frames = dom.frames;
   const host = await createHostWith(
     { runtime: { origin: "https://{app}.run.example" }, name: "Acme ERP", logger: { debug() {}, info() {}, warn() {}, error() {} } },
     {
@@ -115,13 +52,6 @@ async function setup(apps: InstalledApp[]) {
   return host;
 }
 
-const until = async (cond: () => boolean, ms = 1000) => {
-  const end = performance.now() + ms;
-  while (!cond()) {
-    if (performance.now() > end) throw new Error("timed out");
-    await new Promise((r) => setTimeout(r, 2));
-  }
-};
 const lastFrame = () => frames[frames.length - 1]!;
 
 afterEach(async () => {
