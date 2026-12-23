@@ -7,6 +7,7 @@ import {
   type BatchOp,
   type ChangeRecord,
   type DomainId,
+  type Lease,
   type NodeInfo,
   type StorageEstimate,
   type SubscribeOptions,
@@ -26,7 +27,14 @@ export interface StorageSessionOptions {
   requestShared?: (name: string, access?: Access) => Promise<{ domain: DomainId; access: Access }>;
   /** Delivers changes of a domain (the graft.fs.change event, or the host's change hub). */
   watch?: WatchSource;
+  /** graft.fs.share / graft.fs.borrow / graft.fs.revokeShare (docs/design/03 §3.13 D4). */
+  share?: (target: { domain: DomainId; path: string }, to: string, options: { access: Access; ttlMs: number | null; persistAcrossNavigation: boolean }) => Promise<Lease>;
+  borrow?: (leaseId: string) => Promise<Lease>;
+  revokeShare?: (leaseId: string) => Promise<void>;
 }
+
+/** A lease as the lender holds it: the lease, and how to end it. */
+export type LeaseHandle = Lease & { revoke(): Promise<void> };
 
 export interface LockOptions extends CallOpts {
   mode?: "exclusive" | "shared";
@@ -71,6 +79,7 @@ export class StorageSession implements StorageContext {
   #client: Promise<StorageClient> | null = null;
   #current: StorageClient | null = null;
   readonly #revoked = new Set<(domain: DomainId) => void>();
+  readonly #leaseRevoked = new Set<(leaseId: string) => void>();
 
   constructor(options: StorageSessionOptions) {
     this.#o = options;
@@ -86,6 +95,7 @@ export class StorageSession implements StorageContext {
         const c = new StorageClient(init);
         c.onNotice = (n) => {
           if (n.notice === "revoked") for (const fn of this.#revoked) fn(n.domain);
+          if (n.notice === "lease-revoked") for (const fn of this.#leaseRevoked) fn(n.lease);
         };
         this.#current = c;
         return c;
@@ -213,6 +223,44 @@ export class StorageSession implements StorageContext {
     };
   }
 
+  /**
+   * Lends a file or directory to another app until revoked, expired (`ttlMs`) or this
+   * document goes away (docs/design/03 §3.13 D4); with `persistAcrossNavigation`, until this
+   * instance has been gone for 10 s instead. Hand the lease to the other app; it opens
+   * it with borrow(lease).
+   */
+  async share(node: File | Directory, options: { to: string; access?: Access; ttlMs?: number; persistAcrossNavigation?: boolean }): Promise<LeaseHandle> {
+    if (!this.#o.share) throw storageError("E_STORAGE_UNSUPPORTED", "this session cannot lend storage");
+    await this.client();
+    const lease = await this.#o.share({ domain: node.domain, path: node.path }, options.to, {
+      access: options.access ?? "r",
+      ttlMs: options.ttlMs ?? null,
+      persistAcrossNavigation: options.persistAcrossNavigation ?? false,
+    });
+    const revoke = this.#o.revokeShare;
+    return Object.assign(lease, { revoke: () => (revoke ? revoke(lease.id) : Promise.resolve()) });
+  }
+
+  async revokeShare(lease: string | Lease): Promise<void> {
+    if (!this.#o.revokeShare) throw storageError("E_STORAGE_UNSUPPORTED", "this session cannot lend storage");
+    await this.#o.revokeShare(typeof lease === "string" ? lease : lease.id);
+  }
+
+  /** Opens what another app lent this one: a File or a Directory bound to this session. */
+  async borrow(lease: Lease | string): Promise<File | Directory> {
+    if (!this.#o.borrow) throw storageError("E_STORAGE_UNSUPPORTED", "this session cannot borrow storage");
+    const c = await this.client();
+    const l = await this.#o.borrow(typeof lease === "string" ? lease : lease.id);
+    if (!c.leases.has(l.id)) c.leases.set(l.id, { id: l.id, domain: l.domain, path: l.path, access: l.access });
+    return l.kind === "directory" ? new Directory(this, l.domain, l.path) : new File(this, l.domain, l.path);
+  }
+
+  /** Called with a lease id when a loan to this app ends. */
+  onLeaseRevoked(fn: (leaseId: string) => void): () => void {
+    this.#leaseRevoked.add(fn);
+    return () => this.#leaseRevoked.delete(fn);
+  }
+
   /** Called with a domain when the host takes this session's access to it away. */
   onRevoked(fn: (domain: DomainId) => void): () => void {
     this.#revoked.add(fn);
@@ -229,7 +277,7 @@ export class StorageSession implements StorageContext {
         : (e as GraftError);
     const subscribed = (async () => {
       const c = await this.client();
-      if (!c.access(filter.domain)) throw storageError("E_STORAGE_DENIED", `no access to "${filter.domain}"`, { domain: filter.domain });
+      if (!c.accessTo(filter.domain, filter.path)) throw storageError("E_STORAGE_DENIED", `no access to "${filter.domain}"`, { domain: filter.domain });
       if (!this.#o.watch) throw storageError("E_STORAGE_UNSUPPORTED", "changes cannot be watched here");
       if (stopped) return;
       inner = this.#o.watch(filter, (records) => {
@@ -267,6 +315,9 @@ export function createAppStorage(endpoint: StorageEndpoint): AppStorage {
   return new StorageSession({
     connect: async () => (await endpoint.call("host", "graft.fs.connect")) as SessionInit,
     requestShared: async (name, access) => (await endpoint.call("host", "graft.fs.requestShared", name, access ?? null)) as { domain: DomainId; access: Access },
+    share: async (target, to, options) => (await endpoint.call("host", "graft.fs.share", target, to, options)) as Lease,
+    borrow: async (leaseId) => (await endpoint.call("host", "graft.fs.borrow", leaseId)) as Lease,
+    revokeShare: async (leaseId) => void (await endpoint.call("host", "graft.fs.revokeShare", leaseId)),
     watch: (filter, onChanges) =>
       endpoint.on(
         "graft.fs.change",

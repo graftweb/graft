@@ -95,7 +95,7 @@
 
 ### 3.3.3 访问检查位置
 
-- 每个端口在 Worker 中带一张授权表 `grants: Map<domainId, "r"|"rw">`；每个请求先查表（O(1)），再做路径规范化。
+- 每个端口在 Worker 中带一张授权表 `grants: Map<domainId, "r"|"rw">`，以及别的 App 借给它的路径租约（§3.13 D4）；每个请求先查域授权（O(1)），没有时再看是否有租约覆盖该路径。
 - **路径规范化**在 Worker 内完成：以 `/` 分隔；拒绝 `..`、`.`、空段、`\0`、`\`；名称做 Unicode NFC；单段 ≤ 255 UTF-8 字节，路径 ≤ 4096 字节。域根之外无法表达，因此不存在目录穿越。
 - Host SDK 拥有全部域的访问权，用于管理、备份、导入导出、调试面板：
   ```ts
@@ -598,7 +598,19 @@ type FsResponse =
 - **D1 卸载时的私有域**：默认移入 Host 的“已卸载”区保留 30 天（`createHost` 可配置，0 = 立即删除），同 appId 重装可恢复；Host 管理界面可立即清除；`uninstall(appId, { deleteStorage: true })` 立即删除（04 §SDK.3.3）。
 - **D2 共享域默认策略**：`policy.sharedStorage` 默认 `"acl"`，未在清单声明的共享域一律拒绝；只有 appId 前缀与命名空间匹配的 App 才能**创建**共享域；全部 App 均可信的内网场景可设 `"declared"`。
 - **D3 共享域配额**：计在共享域本身（独立配额，默认 `policy.storageQuota.shared`），不计入任何 App 的私有配额；Host 可为每个共享域单独设上限。
-- **D4 跨 App 临时授权**（把单个文件借给另一个 App）：后续阶段提供 Host 方法 `graft.fs.share(file, toAppId, { access, ttlMs })`，生成仅含该文件的临时授权；首期不做。
+- **D4 跨 App 临时授权**（把文件或目录借给另一个 App）：已实现为 Host 内置方法 `graft.fs.share` / `graft.fs.borrow` / `graft.fs.revokeShare`：
+  ```ts
+  // 出借方 A
+  const lease = await app.storage.share(dirOrFile, { to: "com.acme.b", access: "r" | "rw", ttlMs?: 600_000, persistAcrossNavigation?: false });
+  // lease: { id, domain, path, kind, access, from, to, expiresAt }，可结构化克隆，A 经方法调用或事件交给 B
+  await lease.revoke();                       // 或 app.storage.revokeShare(lease.id)
+  // 借入方 B
+  const f = await app.storage.borrow(lease);  // File | Directory，绑定 B 自己的会话
+  (await app.storage.session()).onLeaseRevoked((id) => { /* 借期结束 */ });
+  ```
+  - Host 检查：A 对该域持有至少所借的权限（只能以域授权出借，借来的不能转借）、目标 App 已安装、节点存在、`policy.shareStorage?(req)` 不拒绝（默认允许：数据是 A 的）。租约只在内存中、不写 ACL；A 撤销、到期（`ttlMs`，最长 7 天）或 A 出借时的会话结束（文档消失）即失效；`{ persistAcrossNavigation: true }` 时按实例计：A 整页导航后重新连接即保留，A 的实例离开超过 10 s 才失效。B 的所有实例（包括之后连接的）都得到它。
+  - 引擎按“路径租约”授权：只允许租约路径本身（文件）或其子树（目录）；`move/copy` 两端、`batch` 每个操作都要在授权内；`estimate`、`lock` 需要域授权。撤销时 B 收到 `{ notice: "lease-revoked" }`，经该租约打开的句柄、读流、写流被关闭（写流丢弃）。
+  - 变更通知：借入方单独投递，记录按租约路径过滤，看不到域内其他路径。
 - **D5 运行域 SW 直接提供存储文件 URL**：作为可选能力 `"storage": { "serve": true }`，默认关闭（避免存储路径被 App 内任意第三方脚本引用的意外暴露）；对媒体类 App 收益大。依赖 SW 获得数据面端口（02 §3.4 附加 port），与 01 的按需拉取同期（后续阶段）。
 - **D6 与 WebPod 的关系**：Graft 不依赖 WebPod，也不提供 WebPod 相关包。需要时由应用自行在必要页面引入 WebPod，并用 Host SDK 的 `host.storage.domain(id)` 读写数据——例如把 pod 中构建出的 App 包经 `host.apps.install` 安装，或在 pod 里读写某个存储域做调试/迁移。这些作为**应用侧集成示例**提供，不属于 Graft 的 API 面。
 - **D7 多设备同步**：不在本期；后端接口允许自定义实现（如以 `journal` 为增量源的同步后端），因此 `journal` 记录格式在 v1 即保持稳定，作为未来同步的基础。

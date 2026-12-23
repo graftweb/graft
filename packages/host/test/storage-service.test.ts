@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, test } from "vitest";
-import { createAppStorage, Directory, type AppStorage } from "@graft/app/storage";
+import { createAppStorage, Directory, type AppStorage, type File } from "@graft/app/storage";
 import type { ChangeRecord } from "@graft/protocol";
 import { idbBackend, memoryBackend } from "../src/storage/backends.js";
 import type { BroadcastLike } from "../src/storage/engine.js";
@@ -20,7 +20,8 @@ async function setup(manifests: Record<string, ManifestStorage> = {}, policy: St
     backend: memoryBackend(),
     router,
     policy,
-    resolveApp: (id) => ({ storage: manifests[id] ?? {} }),
+    // With manifests given, only their apps are installed.
+    resolveApp: (id) => (id in manifests || Object.keys(manifests).length === 0 ? { storage: manifests[id] ?? {} } : undefined),
     broadcast: null,
     coalesceMs: 1,
   });
@@ -369,4 +370,96 @@ test("a storage the browser cleared is reported lost", async () => {
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+});
+
+describe("graft.fs.share", () => {
+  test("lend a directory read-only, see only it, revoke", async () => {
+    const { storage, router } = await setup({ "lend.a": {}, "lend.b": {} });
+    const a = storage("lend.a");
+    const b = storage("lend.b");
+    const ra = await a.app();
+    await ra.file("docs/one.txt").writeText("1", { createParents: true });
+    await ra.file("secret.txt").writeText("s");
+    await b.app();
+    const lease = await a.share(ra.dir("docs"), { to: "lend.b", access: "r" });
+    expect(lease).toMatchObject({ domain: "app:lend.a", path: "docs", kind: "directory", access: "r", from: "lend.a", to: "lend.b", expiresAt: null });
+    const docs = (await b.borrow(structuredClone({ ...lease, revoke: undefined }) as never)) as Directory;
+    expect(await docs.file("one.txt").readText()).toBe("1");
+    expect((await docs.entries()).map((e) => e.name)).toEqual(["one.txt"]);
+    expect(await code(docs.file("one.txt").writeText("x"))).toBe("E_STORAGE_DENIED");
+    expect(await code(new Directory(b, "app:lend.a", "").file("secret.txt").readText())).toBe("E_STORAGE_DENIED");
+    expect(await code(docs.parent()!.entries())).toBe("E_STORAGE_DENIED");
+    // A borrower sees changes under the lease only.
+    const seen: string[] = [];
+    await docs.watch((c) => seen.push(...c.map((r) => r.path)), { recursive: true }).subscribed;
+    const leaked: unknown[] = [];
+    router.endpoint(app("lend.b")).on("graft.fs.change", (p) => void leaked.push(...(p as { path: string }[]).map((r) => r.path)), { from: "host", filter: { domain: "app:lend.a", path: "", recursive: true } });
+    await ra.file("docs/two.txt").writeText("2");
+    await ra.file("secret.txt").writeText("s2");
+    await tick(20);
+    expect(seen).toEqual(["docs/two.txt"]);
+    expect(leaked.every((p) => String(p).startsWith("docs/"))).toBe(true);
+    // Only the lender revokes; then the borrower is out.
+    expect(await code(b.revokeShare(lease.id))).toBe("E_STORAGE_DENIED");
+    const revoked: string[] = [];
+    b.onLeaseRevoked((id) => revoked.push(id));
+    await lease.revoke();
+    await tick(5);
+    expect(revoked).toEqual([lease.id]);
+    expect(await code(docs.file("one.txt").readText())).toBe("E_STORAGE_DENIED");
+    expect(await code(b.borrow(lease.id))).toBe("E_STORAGE_DENIED");
+  });
+
+  test("read-write loans, handles closed on revoke, expiry, the lender's session end", async () => {
+    const { storage, service } = await setup({ "lend.c": {}, "lend.d": {} });
+    const c = storage("lend.c", "c1");
+    const d = storage("lend.d");
+    const rc = await c.app();
+    await rc.file("shared.db").writeText("v1");
+    await d.app();
+    const lease = await c.share(rc.file("shared.db"), { to: "lend.d", access: "rw" });
+    const f = (await d.borrow(lease)) as File;
+    await f.writeText("v2");
+    expect(await rc.file("shared.db").readText()).toBe("v2");
+    expect(await code(f.parent()!.file("other").writeText("x"))).toBe("E_STORAGE_DENIED");
+    const h = await f.open({ mode: "rw" });
+    await lease.revoke();
+    await tick(5);
+    expect(await code(h.read(0, 1))).toBe("E_STORAGE_CLOSED");
+    expect(await rc.file("shared.db").readText()).toBe("v2");
+
+    const short = await c.share(rc.file("shared.db"), { to: "lend.d", access: "r", ttlMs: 20 });
+    const g = (await d.borrow(short)) as File;
+    expect(await g.readText()).toBe("v2");
+    await tick(40);
+    expect(await code(g.readText())).toBe("E_STORAGE_DENIED");
+
+    const last = await c.share(rc.file("shared.db"), { to: "lend.d", access: "r" });
+    const k = (await d.borrow(last)) as File;
+    expect(await k.readText()).toBe("v2");
+    await rc.file("kept.txt").writeText("kept");
+    const kept = await c.share(rc.file("kept.txt"), { to: "lend.d", access: "r", persistAcrossNavigation: true });
+    const kk = (await d.borrow(kept)) as File;
+    await service.disconnect("c1");
+    await tick(5);
+    expect(await code(k.readText())).toBe("E_STORAGE_DENIED");
+    // A kept lease outlives the lender's document while the instance comes back.
+    expect(await kk.readText()).toBe("kept");
+    await (await storage("lend.c", "c1").app()).stat();
+    expect(service.leases().map((l) => l.id)).toEqual([kept.id]);
+  });
+
+  test("the lender needs the access it lends, and the policy may refuse", async () => {
+    const { storage } = await setup({ "lend.e": { shared: [{ name: "team/x", access: "r" }] }, "lend.f": {} }, { sharedStorage: "declared", shareStorage: (r) => r.access === "r" });
+    const e = storage("lend.e");
+    const root = await e.app();
+    await root.file("a").writeText("a");
+    expect(await code(e.share(root.file("a"), { to: "lend.f", access: "rw" }))).toBe("E_STORAGE_DENIED");
+    expect(await code(e.share(root.file("a"), { to: "nobody.app", access: "r" }))).toBe("E_STORAGE_INVALID");
+    expect(await code(e.share(root.file("missing"), { to: "lend.f", access: "r" }))).toBe("E_STORAGE_NOT_FOUND");
+    const team = await e.shared("team/x");
+    expect(await code(e.share(team.file("z"), { to: "lend.f", access: "rw" }))).toBe("E_STORAGE_DENIED");
+    const ok = await e.share(root.file("a"), { to: "lend.f", access: "r" });
+    expect(ok.access).toBe("r");
+  });
 });

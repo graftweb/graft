@@ -23,7 +23,7 @@ interface WorkerScope {
   onmessage: ((ev: MessageEvent) => void) | null;
 }
 
-const CALLS = new Set(["update", "detach", "domainInfo", "ensureDomain", "setAcl", "setQuota", "deleteDomain", "listDomains", "estimate", "sweep", "close"]);
+const CALLS = new Set(["update", "detach", "addLease", "removeLease", "domainInfo", "ensureDomain", "setAcl", "setQuota", "deleteDomain", "listDomains", "estimate", "sweep", "close"]);
 
 /**
  * The storage worker's side (docs/design/03 §3.2): OPFS sync access handles exist only in
@@ -103,6 +103,8 @@ export function workerEngine(target: Worker | WorkerScope, o: WorkerEngineOption
             attach: (port, spec) => worker.postMessage({ t: "attach", port: port as MessagePort, spec } satisfies ToWorker, [port as MessagePort]),
             update: (id, grants) => void call("update", id, grants),
             detach: async (id, reason) => void (await call("detach", id, reason)),
+            addLease: (id, lease) => void call("addLease", id, lease),
+            removeLease: async (id, lease) => void (await call("removeLease", id, lease)),
             onChanges: (fn) => {
               listeners.add(fn);
               return () => listeners.delete(fn);

@@ -48,6 +48,9 @@ export interface LazyStorage {
   acquire: AppStorage["acquire"];
   estimate: AppStorage["estimate"];
   info: AppStorage["info"];
+  share: AppStorage["share"];
+  borrow: AppStorage["borrow"];
+  revokeShare: AppStorage["revokeShare"];
   session(): Promise<AppStorage>;
   /** False when the host's storage fell back to memory; true until the client has loaded. */
   readonly persistent: boolean;

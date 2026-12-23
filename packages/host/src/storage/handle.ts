@@ -1,4 +1,4 @@
-import type { Access, ChangeRecord, DomainId } from "@graft/protocol";
+import type { Access, ChangeRecord, DomainId, LeaseGrant } from "@graft/protocol";
 import type { BackendInfo, DomainAcl, DomainInfo } from "./backend.js";
 import type { FsEngine, PortLike, SessionSpec } from "./engine.js";
 
@@ -11,6 +11,8 @@ export interface EngineHandle {
   attach(port: MessagePort | PortLike, spec: SessionSpec): void;
   update(sessionId: string, grants: Record<string, Access> | "all"): void;
   detach(sessionId: string, reason?: string): Promise<void>;
+  addLease(sessionId: string, lease: LeaseGrant): void;
+  removeLease(sessionId: string, leaseId: string): Promise<void>;
   onChanges(fn: (records: ChangeRecord[]) => void): () => void;
   domainInfo(id: DomainId): Promise<DomainInfo | null>;
   /** Opens (creating if needed) a domain and returns its info. */
@@ -30,6 +32,8 @@ export function localEngine(engine: FsEngine, info: BackendInfo): EngineHandle {
     attach: (port, spec) => engine.attach(port as PortLike, spec),
     update: (id, grants) => engine.update(id, grants),
     detach: (id, reason) => engine.detach(id, reason),
+    addLease: (id, lease) => engine.addLease(id, lease),
+    removeLease: (id, lease) => engine.removeLease(id, lease),
     onChanges: (fn) => engine.onChanges(fn),
     domainInfo: (id) => engine.backend.domainInfo(id),
     ensureDomain: async (id) => (await engine.domain(id, true)).info(),

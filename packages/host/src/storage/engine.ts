@@ -3,6 +3,7 @@ import {
   GraftError,
   pipePortTo,
   pumpReadable,
+  isWithin,
   normalizePath,
   parseDomainId,
   storageError,
@@ -14,6 +15,7 @@ import {
   type FsRequest,
   type FsResponse,
   type FsServerMessage,
+  type LeaseGrant,
   type SessionLimits,
   type Source,
   type StorageEstimate,
@@ -42,6 +44,8 @@ export interface SessionSpec {
   source: Source;
   /** Domains and access, or every domain (the host's own session). */
   grants: Record<string, Access> | "all";
+  /** Paths lent to this session's app by others (graft.fs.share). */
+  leases?: LeaseGrant[];
   limits?: Partial<SessionLimits>;
 }
 
@@ -58,9 +62,11 @@ interface Session {
   spec: SessionSpec;
   port: PortLike;
   limits: SessionLimits;
-  handles: Map<number, { file: BackendFile; domain: DomainId; path: string; lock?: HeldLock }>;
-  uploads: Map<number, Upload & { domain?: DomainId; piped?: Promise<void>; port?: MessagePort }>;
+  handles: Map<number, { file: BackendFile; domain: DomainId; path: string; lock?: HeldLock; lease?: string | null }>;
+  uploads: Map<number, Upload & { domain?: DomainId; piped?: Promise<void>; port?: MessagePort; lease?: string | null }>;
   readers: Set<() => void>;
+  leases: Map<string, LeaseGrant>;
+  leaseReaders: Map<() => void, string>;
   locks: Map<number, HeldLock>;
   inflight: Map<number, AbortController>;
   nextId: number;
@@ -129,6 +135,8 @@ export class FsEngine {
       handles: new Map(),
       uploads: new Map(),
       readers: new Set(),
+      leases: new Map((spec.leases ?? []).map((l) => [l.id, { ...l, path: normalizePath(l.path) }])),
+      leaseReaders: new Map(),
       locks: new Map(),
       inflight: new Map(),
       nextId: 1,
@@ -157,6 +165,40 @@ export class FsEngine {
         if (!(d in grants)) this.#post(s, { notice: "revoked", domain: d as DomainId });
       }
     }
+  }
+
+  /** Lends a path to a session (graft.fs.share). */
+  addLease(sessionId: string, lease: LeaseGrant): void {
+    const s = this.#sessions.get(sessionId);
+    if (!s) return;
+    const l = { ...lease, path: normalizePath(lease.path) };
+    s.leases.set(l.id, l);
+    this.#post(s, { notice: "lease", lease: l });
+  }
+
+  /** Ends a lease: what was opened through it is closed. */
+  async removeLease(sessionId: string, leaseId: string): Promise<void> {
+    const s = this.#sessions.get(sessionId);
+    if (!s || !s.leases.delete(leaseId)) return;
+    for (const [h, entry] of s.handles) {
+      if (entry.lease !== leaseId) continue;
+      s.handles.delete(h);
+      try {
+        this.#report(entry.domain, await entry.file.close(), s.spec.source);
+      } catch {
+        // closing what the lease opened; nothing to answer
+      } finally {
+        entry.lock?.release();
+      }
+    }
+    for (const [ws, up] of s.uploads) {
+      if (up.lease !== leaseId) continue;
+      s.uploads.delete(ws);
+      up.port?.close();
+      await up.abort().catch(() => undefined);
+    }
+    for (const [stop, id] of s.leaseReaders) if (id === leaseId) stop();
+    this.#post(s, { notice: "lease-revoked", lease: leaseId });
   }
 
   grantsOf(sessionId: string): Record<string, Access> | "all" | undefined {
@@ -221,16 +263,25 @@ export class FsEngine {
 
   // --- requests -------------------------------------------------------------------------
 
-  #access(s: Session, domain: DomainId, need: Access): void {
+  /**
+   * Checks a request against the session's grants: the whole domain, or, with a path, a
+   * lease covering it. Returns the lease used (null: a domain grant).
+   */
+  #access(s: Session, domain: DomainId, need: Access, path?: string): string | null {
     parseDomainId(domain);
     const g = s.spec.grants === "all" ? "rw" : s.spec.grants[domain];
-    if (!g || (need === "rw" && g !== "rw")) {
-      throw storageError("E_STORAGE_DENIED", g ? `"${domain}" is read-only for this app` : `no access to "${domain}"`, { domain });
+    if (g && (need === "r" || g === "rw")) return null;
+    if (path !== undefined) {
+      const p = normalizePath(path);
+      for (const l of s.leases.values()) {
+        if (l.domain === domain && isWithin(p, l.path) && (need === "r" || l.access === "rw")) return l.id;
+      }
     }
+    throw storageError("E_STORAGE_DENIED", g ? `"${domain}" is read-only for this app` : `no access to "${path === undefined ? domain : domain + "/" + path}"`, { domain, ...(path === undefined ? {} : { path }) });
   }
 
-  async #store(s: Session, domain: DomainId, need: Access): Promise<DomainStore> {
-    this.#access(s, domain, need);
+  async #store(s: Session, domain: DomainId, need: Access, path?: string): Promise<DomainStore> {
+    this.#access(s, domain, need, path);
     return this.domain(domain);
   }
 
@@ -267,33 +318,37 @@ export class FsEngine {
     const by = s.spec.source;
     switch (r.op) {
       case "stat":
-        return { value: await (await this.#store(s, r.domain, "r")).stat(r.path) };
+        return { value: await (await this.#store(s, r.domain, "r", r.path)).stat(r.path) };
       case "list":
-        return { value: await (await this.#store(s, r.domain, "r")).list(r.path, pick(r, ["cursor", "limit"])) };
+        return { value: await (await this.#store(s, r.domain, "r", r.path)).list(r.path, pick(r, ["cursor", "limit"])) };
       case "mkdir":
-        return { value: this.#commit(r.domain, await (await this.#store(s, r.domain, "rw")).mkdir(r.path, pick(r, ["recursive"])), by) };
+        return { value: this.#commit(r.domain, await (await this.#store(s, r.domain, "rw", r.path)).mkdir(r.path, pick(r, ["recursive"])), by) };
       case "remove":
-        this.#commit(r.domain, await (await this.#store(s, r.domain, "rw")).remove(r.path, pick(r, ["recursive"])), by);
+        this.#commit(r.domain, await (await this.#store(s, r.domain, "rw", r.path)).remove(r.path, pick(r, ["recursive"])), by);
         return {};
       case "setMeta":
-        return { value: this.#commit(r.domain, await (await this.#store(s, r.domain, "rw")).setMeta(r.path, r.meta, r.type), by) };
+        return { value: this.#commit(r.domain, await (await this.#store(s, r.domain, "rw", r.path)).setMeta(r.path, r.meta, r.type), by) };
       case "move":
       case "copy":
         return { value: await this.#moveOrCopy(s, r.op, r.domain, r.path, r.to.domain, r.to.path, r.overwrite ?? false) };
       case "read": {
-        const { data, info } = await (await this.#store(s, r.domain, "r")).read(r.path, r.offset, r.length);
+        const { data, info } = await (await this.#store(s, r.domain, "r", r.path)).read(r.path, r.offset, r.length);
         const own = ownBuffer(data);
         return { value: { data: own, info }, transfer: [own.buffer as ArrayBuffer] };
       }
       case "blob":
-        return { value: await (await this.#store(s, r.domain, "r")).blob(r.path) };
+        return { value: await (await this.#store(s, r.domain, "r", r.path)).blob(r.path) };
       case "write": {
-        const d = await this.#store(s, r.domain, "rw");
+        const d = await this.#store(s, r.domain, "rw", r.path);
         return { value: this.#commit(r.domain, await d.write(r.path, r.data, r.options), by) };
       }
       case "batch": {
-        const d = await this.#store(s, r.domain, "rw");
         if (!Array.isArray(r.ops)) throw storageError("E_STORAGE_INVALID", "ops must be an array");
+        for (const op of r.ops) {
+          this.#access(s, r.domain, "rw", op.path);
+          if (op.op === "move") this.#access(s, r.domain, "rw", op.to);
+        }
+        const d = await this.domain(r.domain);
         return { value: this.#commit(r.domain, await d.batch(r.ops), by) };
       }
       case "estimate":
@@ -331,9 +386,10 @@ export class FsEngine {
           r.port?.close();
           throw storageError("E_STORAGE_BUSY", `at most ${s.limits.maxStreams} writes may stream at once`);
         }
-        let up: Upload & { domain?: DomainId; piped?: Promise<void>; port?: MessagePort };
+        let up: Upload & { domain?: DomainId; piped?: Promise<void>; port?: MessagePort; lease?: string | null };
         try {
-          up = await (await this.#store(s, r.domain, "rw")).upload(r.path, r.options);
+          up = await (await this.#store(s, r.domain, "rw", r.path)).upload(r.path, r.options);
+          up.lease = this.#access(s, r.domain, "rw", r.path);
         } catch (e) {
           r.port?.close();
           throw e;
@@ -403,7 +459,7 @@ export class FsEngine {
   async #readStream(s: Session, domain: DomainId, path: string, offset: number, length: number | undefined, port: MessagePort) {
     let file: BackendFile;
     try {
-      file = await (await this.#store(s, domain, "r")).open(path, "r");
+      file = await (await this.#store(s, domain, "r", path)).open(path, "r");
     } catch (e) {
       port.postMessage({ t: "error", e: toWireError(e instanceof GraftError ? e : toStorageError(e)) });
       port.close();
@@ -418,9 +474,12 @@ export class FsEngine {
       if (closed) return;
       closed = true;
       s.readers.delete(close);
+      s.leaseReaders.delete(close);
       void file.close().catch(() => undefined);
     };
     s.readers.add(close);
+    const lease = this.#access(s, domain, "r", path);
+    if (lease) s.leaseReaders.set(close, lease);
     // Reads run ahead of the consumer, a window of chunks at a time.
     const ahead: Array<Promise<Uint8Array>> = [];
     const fill = () => {
@@ -457,7 +516,8 @@ export class FsEngine {
   async #open(s: Session, domain: DomainId, path: string, mode: Access, create: boolean, ifAvailable: boolean, signal: AbortSignal) {
     if (mode !== "r" && mode !== "rw") throw storageError("E_STORAGE_INVALID", `mode must be "r" or "rw"`);
     if (s.handles.size >= s.limits.maxHandles) throw storageError("E_STORAGE_BUSY", `at most ${s.limits.maxHandles} files may be open`);
-    const d = await this.#store(s, domain, mode);
+    const d = await this.#store(s, domain, mode, path);
+    const viaLease = this.#access(s, domain, mode, path);
     let held: HeldLock | undefined;
     const lock =
       mode === "rw"
@@ -485,7 +545,7 @@ export class FsEngine {
       throw storageError("E_STORAGE_CLOSED", "storage session closed");
     }
     const h = s.nextId++;
-    const entry: { file: BackendFile; domain: DomainId; path: string; lock?: HeldLock } = { file, domain, path: normalizePath(path) };
+    const entry: { file: BackendFile; domain: DomainId; path: string; lock?: HeldLock; lease?: string | null } = { file, domain, path: normalizePath(path), lease: viaLease };
     if (held) entry.lock = held;
     s.handles.set(h, entry);
     return { h, size: await file.size(), info: await d.stat(path) };
@@ -518,8 +578,8 @@ export class FsEngine {
 
   async #moveOrCopy(s: Session, op: "move" | "copy", from: DomainId, path: string, to: DomainId, toPath: string, overwrite: boolean) {
     const by = s.spec.source;
-    const src = await this.#store(s, from, op === "move" ? "rw" : "r");
-    const dst = await this.#store(s, to, "rw");
+    const src = await this.#store(s, from, op === "move" ? "rw" : "r", path);
+    const dst = await this.#store(s, to, "rw", toPath);
     if (from === to) {
       const m = op === "move" ? await src.move(path, toPath, { overwrite }) : await src.copy(path, toPath, { overwrite });
       return this.#commit(from, m, by);
