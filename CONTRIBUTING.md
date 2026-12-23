@@ -11,6 +11,7 @@
 | `packages/vite-plugin` | `@graft/vite-plugin`: graft.json, the simulated host at `/__graft/dev`, a `.graft` after build. |
 | `packages/create-graft-app` | `create-graft-app`: app templates (vanilla, vite-ts). |
 | `packages/runtime` | `@graft/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
+| `packages/react` | `@graft/react`: React bindings, `@graft/react/host` and `@graft/react/app`. |
 | `docs/design` | The design. Implementation follows it; a change of behavior changes the design in the same pull request. |
 
 ## Commands

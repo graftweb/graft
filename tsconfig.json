@@ -27,8 +27,12 @@
       ],
       "@graft/pack/*": [
         "packages/pack/src/*"
+      ],
+      "@graft/react/*": [
+        "packages/react/src/*"
       ]
-    }
+    },
+    "jsx": "react-jsx"
   },
   "include": [
     "packages/*/src",

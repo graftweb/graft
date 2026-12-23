@@ -464,7 +464,8 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graft/r
 
 - `<GraftApp>` 在 StrictMode 下的双挂载做了防抖（同一 effect 周期内的 mount→unmount→mount 复用实例），避免启动两次。
 - 组件卸载：默认 `terminate`；`keepAlive` 时 `hibernate`，并按 `instanceId`（默认 = appId + 组件 key）在下次挂载时 resume。
-- `useInstance(appId)` 返回实例与 `state`，`useHostMethod(name, fn, deps)` 在组件生命周期内注册宿主方法。
+- `useInstance(appId | instanceId)` 返回实例与 `state`，`useHostMethod(name, fn, opts?)`、`useHostEvent(name, fn, opts?)` 在组件生命周期内注册宿主方法与订阅（总是调用最新的 fn）。
+- `params` 变化经 `instance.setParams()` 以 `graft.context` 事件送达 App；受控的 `route` 变化调用 `instance.navigate()`；`errorFallback(error, retry)` 在实例崩溃时显示，`autoRestart={n}` 先自动重启 n 次。
 
 ### SDK.6.2 React（App 侧）
 
@@ -483,11 +484,11 @@ function Page() {
 }
 ```
 
-路由适配：`@graft/react/app/router` 提供 react-router 的 `useGraftRouteSync()`（双向同步 `reportRoute`/`navigate`），vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
+路由适配：`useGraftRouteSync(location, navigate)`（双向同步：上报路由器的位置，Host 的 `instance.navigate()` 调用 `navigate`），不依赖具体路由库；react-router 中写 `useGraftRouteSync(loc.pathname + loc.search + loc.hash, useNavigate())`，vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
 
 ### SDK.6.3 其他框架
 
-Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`，首期即可提供，因为它几乎只是 `mount` 的封装。
+Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
 
 ## SDK.7 AI 生成 App 的友好性
 
