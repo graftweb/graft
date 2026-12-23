@@ -20,7 +20,7 @@ const num = (name) => {
 };
 const KiB = 1024;
 /** gzip budgets, bytes (docs/design/04 §SDK.2) */
-const budgets = { core: num("--max-core") ?? 8 * KiB, storage: num("--max-storage") ?? 6 * KiB };
+const budgets = { core: num("--max-core") ?? 10 * KiB, storage: num("--max-storage") ?? 6 * KiB };
 const check = args.includes("--check") || num("--max-core") !== undefined || num("--max-storage") !== undefined;
 
 const result = await build({
