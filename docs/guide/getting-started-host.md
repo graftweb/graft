@@ -8,7 +8,7 @@ A host installs app packages and mounts them. This page builds a page that insta
 npm install @graft/host
 ```
 
-You also need a **runtime origin**: where apps run. Use the public one, or serve `@graft/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, the repository's test server serves one on `http://{app}.localhost:<port>` (below).
+You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graft/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, the repository's test server serves one on `http://{app}.localhost:<port>` (below).
 
 ## 2. Create the host
 
@@ -17,7 +17,7 @@ import { createHost } from "@graft/host";
 
 const host = await createHost({
   name: "Acme ERP",                                  // apps see it as app.context.host.name
-  runtime: { origin: "https://{app}.graftrun.example" }, // {app} becomes a key derived from the app id
+  runtime: { origin: "https://{app}.graftrun.top" },    // the public runtime origin; {app} becomes a key derived from the app id
 });
 ```
 

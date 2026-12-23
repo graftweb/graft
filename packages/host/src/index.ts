@@ -59,6 +59,7 @@ export type {
   Mutation,
   NodeLockHook,
   RandomFile,
+  ShareRequest,
   SharedStorageRequest,
   StorageBackend,
   StoragePolicy,
