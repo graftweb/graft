@@ -34,6 +34,19 @@ async function storageBundle(entry) {
 }
 const storageBundles = { "/storage.js": storageBundle("./src/storage-page.ts"), "/storage-worker.js": storageBundle("./src/storage-worker.ts") };
 
+// The benchmark pages (bench/bench.spec.ts): a real createHost, and the app it installs.
+const benchAlias = {
+  ...storageAlias,
+  "@graft/host": here("../host/src/index.ts"),
+  "@graft/app": here("../app/src/index.ts"),
+};
+async function benchBundle(entry) {
+  const r = await build({ entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, alias: benchAlias });
+  return r.outputFiles[0].contents;
+}
+let benchBundles = null;
+const benchFiles = () => (benchBundles ??= { "/bench.js": benchBundle("./bench/host.ts"), "/bench-app.js": benchBundle("./bench/app.ts") });
+
 const loaderHeaders = {
   "content-security-policy": "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors " + hostOrigin,
   "cross-origin-embedder-policy": "require-corp",
@@ -72,6 +85,16 @@ async function host(_req, res, url) {
   if (url.pathname === "/storage.html") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end('<!doctype html><meta charset="utf-8"><title>storage</title><body><script type="module" src="/storage.js"></script></body>');
+    return;
+  }
+  if (url.pathname === "/bench.html") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    res.end('<!doctype html><meta charset="utf-8"><title>bench</title><body><script type="module" src="/bench.js"></script></body>');
+    return;
+  }
+  if (url.pathname === "/bench.js" || url.pathname === "/bench-app.js") {
+    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
+    res.end(await benchFiles()[url.pathname]);
     return;
   }
   if (url.pathname in storageBundles) {
