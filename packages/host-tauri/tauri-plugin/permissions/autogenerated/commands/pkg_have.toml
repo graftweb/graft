@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pkg-have"
+description = "Enables the pkg_have command without any pre-configured scope."
+commands.allow = ["pkg_have"]
+
+[[permission]]
+identifier = "deny-pkg-have"
+description = "Denies the pkg_have command without any pre-configured scope."
+commands.deny = ["pkg_have"]

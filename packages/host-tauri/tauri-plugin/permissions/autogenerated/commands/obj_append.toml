@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-obj-append"
+description = "Enables the obj_append command without any pre-configured scope."
+commands.allow = ["obj_append"]
+
+[[permission]]
+identifier = "deny-obj-append"
+description = "Denies the obj_append command without any pre-configured scope."
+commands.deny = ["obj_append"]

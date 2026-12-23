@@ -2,6 +2,7 @@
 import { GraftError } from "@graft/protocol";
 import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime } from "../deps.js";
 import type { InstalledApp, Registry } from "../registry/registry.js";
+import { buildCsp } from "./csp.js";
 import { createLoaderService, localStorageHints } from "./loader.js";
 import type { DeliveryHints, LoaderService, LoaderTarget } from "./loader.js";
 import type { RuntimeProvider } from "./provider.js";
@@ -67,11 +68,12 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   const targets = new Map<string, LoaderTarget>();
   const waiting = new Map<string, { resolve(): void; reject(e: unknown): void }>();
   const coi = opts.coi ?? !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
+  const hostOrigins = opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []);
   const loader = createLoaderService({
     registry,
     runtime: provider,
     hints: opts.hints ?? localStorageHints(),
-    hostOrigins: opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []),
+    hostOrigins,
     coi,
     ...(opts.coep ? { coep: opts.coep } : {}),
     ...(opts.baselineCsp ? { baselineCsp: opts.baselineCsp } : {}),
@@ -92,12 +94,25 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     const origin = await provider.originFor(app.appId, isolation === "instance" ? o.instanceId : undefined);
     const direct = loader.hints.get(origin) === index.contentHash;
     targets.set(o.instanceId, { appId: app.appId, version: o.version, isolation, instanceKey: o.instanceId });
-    const spec = await provider.frameFor(app.appId, { grant, route: o.route, direct, coi, isolation, instanceKey: o.instanceId });
+    const pkg = provider.pushesPackages
+      ? undefined
+      : { index, blob: (h: string) => registry.blob(h), csp: buildCsp(grant, hostOrigins, opts.baselineCsp), hostOrigins };
+    const spec = await provider.frameFor(app.appId, { grant, route: o.route, direct, coi, isolation, instanceKey: o.instanceId, ...(pkg ? { pkg } : {}) });
     return { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct };
   }
 
   /** Opens the loader in a hidden frame for one operation and waits for it to report. */
   async function operate(appId: string, version: string | undefined, op: "prefetch" | "purge"): Promise<void> {
+    if (!provider.pushesPackages) {
+      // A provider that serves packages itself has no loader: prefetching is handing it the package; its origins
+      // keep no package cache of their own to purge.
+      if (op === "prefetch") {
+        const index = await registry.index(appId, version);
+        const grant = await registry.grant(appId);
+        await provider.frameFor(appId, { grant, coi, pkg: { index, blob: (h) => registry.blob(h), csp: buildCsp(grant, hostOrigins, opts.baselineCsp), hostOrigins } });
+      }
+      return;
+    }
     if (!router || !dom) throw new GraftError("E_RUNTIME_UNSUPPORTED", "the runtime is not bound to a router yet");
     const id = "graft-" + op + "-" + (++seq).toString(36);
     const v = version ?? (await registry.get(appId))?.activeVersion;

@@ -6,6 +6,7 @@ export const PACKAGES = [
   { dir: "app-fs", name: "@graft/app-fs" },
   { dir: "sqlite", name: "@graft/sqlite" },
   { dir: "host", name: "@graft/host" },
+  { dir: "host-tauri", name: "@graft/host-tauri" },
   { dir: "runtime", name: "@graft/runtime" },
   { dir: "react", name: "@graft/react" },
   { dir: "vite-plugin", name: "@graft/vite-plugin" },

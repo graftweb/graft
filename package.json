@@ -9,6 +9,7 @@
     "packages/app-fs",
     "packages/sqlite",
     "packages/host",
+    "packages/host-tauri",
     "packages/runtime",
     "packages/vite-plugin",
     "packages/create-graft-app",

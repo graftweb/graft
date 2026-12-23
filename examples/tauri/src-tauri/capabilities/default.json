@@ -3,5 +3,7 @@
   "windows": [
     "main"
   ],
-  "permissions": []
+  "permissions": [
+    "graft:default"
+  ]
 }
