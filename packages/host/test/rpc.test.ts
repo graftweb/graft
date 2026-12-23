@@ -496,6 +496,23 @@ describe("documents and ports", () => {
     await expect(app.call("host", "erp.getOrder")).resolves.toBe("order");
   });
 
+  test("a live app document cannot become a loader; a new document after it can", async () => {
+    h = harness({ loaderGateMs: 30 });
+    h.router.expose("graft.boot.status", () => "boot", { loader: true });
+    h.router.expose("erp.ping", () => "pong");
+    const inst = h.instance("com.acme.crm", "b1");
+    const app = await inst.open();
+    app.ready();
+    await sleep(5);
+    // The same, still running document says hello as a loader: refused, and it keeps working.
+    await expect(inst.open({ role: "loader" })).rejects.toMatchObject({ code: "E_ACCESS_DENIED" });
+    await expect(app.call("host", "erp.ping")).resolves.toBe("pong");
+    // Its document is gone (no bye: a navigation), then a loader comes: accepted.
+    (app as unknown as { link: { port: MessagePort } }).link.port.close();
+    const loader = await inst.open({ role: "loader" });
+    await expect(loader.call("host", "graft.boot.status")).resolves.toBe("boot");
+  });
+
   test("diag messages from a known window are reported, others ignored", async () => {
     h = harness();
     const items: unknown[] = [];
