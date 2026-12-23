@@ -92,12 +92,13 @@ test("routing: SPA fallback, static 404, redirects", async ({ page }) => {
   const { frame } = await mount(page, "com.acme.routes");
   await appVersion(frame);
   const r = await frame.evaluate(async () => {
-    const get = async (p: string, init?: RequestInit) => { const x = await fetch(p, init); return [x.status, (await x.text()).slice(0, 20), x.redirected ? new URL(x.url).pathname : ""]; };
+    // The final URL, not Response.redirected: WebKit does not set it for redirects a service worker answers.
+    const get = async (p: string, init?: RequestInit) => { const x = await fetch(p, init); return [x.status, (await x.text()).slice(0, 20), new URL(x.url).pathname]; };
     return { about: await get("/about"), docs: await get("/docs"), missingAsset: await get("/missing.js"), envOk: (await fetch("/__graft/env.json")).status };
   });
-  expect(r.about).toEqual([200, "about", ""]);
+  expect(r.about).toEqual([200, "about", "/about"]);
   expect(r.docs).toEqual([200, "docs", "/docs/"]);
-  expect(r.missingAsset).toEqual([404, "custom 404", ""]);
+  expect(r.missingAsset).toEqual([404, "custom 404", "/missing.js"]);
 });
 
 test("range requests on large files", async ({ page }) => {
