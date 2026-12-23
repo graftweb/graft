@@ -440,7 +440,7 @@ export const Erp = defineContract("erp", {
 
 App 之间没有共享的构建过程（AI 各自生成、独立发布）。方案：
 1. 契约是普通 TS 源文件，Host 可以在注册表中"发布契约"（`host.contracts.publish(Erp)` 保存其 `.d.ts` 文本与 JSON Schema），AI 生成新 App 时从 Host 获取并放入工程（如 `graft add-contract erp`，在任何能运行 `@graft/pack` CLI 的环境中执行）。
-2. 运行时自省：`app.call("host", "graft.describe")` 返回 Host 和各 App 暴露的方法名、事件、允许名单（按调用者可见性过滤）及 JSON Schema。这是 AI 动态发现能力的入口，也可以生成文档。
+2. 运行时自省：`app.call("host", "graft.describe")` 返回 `CapabilityDescription`（`@graft/protocol`）：调用者可调用的 Host 方法、可订阅的 Host 事件、正在运行的其他 App 中它可调用的方法与可订阅的已声明事件、已发布的契约（`host.contracts.publish(Erp, { source })`）。只列调用者有权访问的项；允许名单只在给 Host 的描述中出现；`graft.*` 不列出（由 SDK 文档说明）。说明与 JSON Schema 来自 `expose(name, fn, { description, schema: { params, returns } })`、`declareEvent(name, { description, schema: { payload } })`、`host.defineEvent` 或契约的 `method({ description, jsonSchema })`。这是 AI 动态发现能力的入口，也可以生成文档；`createRouter({ describe: false })` 可关闭。
 
 ## SDK.6 框架绑定
 
@@ -464,7 +464,8 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graft/r
 
 - `<GraftApp>` 在 StrictMode 下的双挂载做了防抖（同一 effect 周期内的 mount→unmount→mount 复用实例），避免启动两次。
 - 组件卸载：默认 `terminate`；`keepAlive` 时 `hibernate`，并按 `instanceId`（默认 = appId + 组件 key）在下次挂载时 resume。
-- `useInstance(appId)` 返回实例与 `state`，`useHostMethod(name, fn, deps)` 在组件生命周期内注册宿主方法。
+- `useInstance(appId | instanceId)` 返回实例与 `state`，`useHostMethod(name, fn, opts?)`、`useHostEvent(name, fn, opts?)` 在组件生命周期内注册宿主方法与订阅（总是调用最新的 fn）。
+- `params` 变化经 `instance.setParams()` 以 `graft.context` 事件送达 App；受控的 `route` 变化调用 `instance.navigate()`；`errorFallback(error, retry)` 在实例崩溃时显示，`autoRestart={n}` 先自动重启 n 次。
 
 ### SDK.6.2 React（App 侧）
 
@@ -483,11 +484,11 @@ function Page() {
 }
 ```
 
-路由适配：`@graft/react/app/router` 提供 react-router 的 `useGraftRouteSync()`（双向同步 `reportRoute`/`navigate`），vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
+路由适配：`useGraftRouteSync(location, navigate)`（双向同步：上报路由器的位置，Host 的 `instance.navigate()` 调用 `navigate`），不依赖具体路由库；react-router 中写 `useGraftRouteSync(loc.pathname + loc.search + loc.hash, useNavigate())`，vue-router 类似。无适配器时 SDK 通过监听 `popstate` 和包装 `history.pushState` 自动上报（可关闭）。
 
 ### SDK.6.3 其他框架
 
-Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`，首期即可提供，因为它几乎只是 `mount` 的封装。
+Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
 
 ## SDK.7 AI 生成 App 的友好性
 
@@ -533,7 +534,7 @@ my-app/
 ### SDK.7.2 给 AI 的上下文
 
 - `@graft/app` 随包发布 `llms.txt`（API 速查、10 条规则：先 expose 再 ready、文件存储用 app.storage 而不是 localStorage、方法名命名空间等）与完整 `.d.ts`。
-- Host 运行时可生成"本 Host 能力说明"：`host.describeForAI({ forApp?: appId })` 输出 Markdown（可调用的 Host 方法及其签名/JSON Schema、可订阅事件、可用的共享存储域、其他 App 暴露且允许调用的方法）。ERP 的 AI 助手把它放进提示词即可，无需人工写文档。
+- Host 运行时可生成"本 Host 能力说明"：`host.describeForAI({ forApp?: appId })` 输出 Markdown（`describeToMarkdown(host.describe({ forApp }))`：可调用的 Host 方法及其签名/JSON Schema 与调用写法、可订阅事件与订阅写法、其他 App 暴露且允许调用的方法、已发布契约的源码）。ERP 的 AI 助手把它放进提示词即可，无需人工写文档。可用的共享存储域尚未列入（后续）。
 
 ### SDK.7.3 应用侧集成示例：用 WebPod 在浏览器内构建并发布
 

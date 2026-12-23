@@ -1,0 +1,42 @@
+{
+  "name": "@graft/react",
+  "version": "0.0.0",
+  "description": "React bindings for Graft hosts and apps",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/react"
+  },
+  "type": "module",
+  "exports": {
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
+    "./app": {
+      "types": "./dist/app.d.ts",
+      "default": "./dist/app.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "@graft/host": "0.0.0",
+    "@graft/app": "0.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@graft/host": {
+      "optional": true
+    },
+    "@graft/app": {
+      "optional": true
+    }
+  }
+}

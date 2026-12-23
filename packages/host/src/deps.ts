@@ -5,6 +5,9 @@
 import type {
   CallContext,
   CallOptions,
+  CapabilityDescription,
+  Contract,
+  MethodSchema,
   EmitOptions,
   EmitResult,
   EventHandler,
@@ -39,6 +42,9 @@ export interface ExposeOptions {
   allow?: AccessList;
   concurrency?: number;
   instances?: "primary" | "any";
+  /** For capability descriptions (graft.describe, host.describeForAI). */
+  description?: string;
+  schema?: MethodSchema;
 }
 
 /** Host-only: deliver to one instance, every instance of an app, or several (docs/design/02 §6.5). */
@@ -120,6 +126,9 @@ export interface Router {
   emit(name: string, payload: unknown, opts?: HostEmitOptions): Promise<EmitResult> | void;
   on(name: string, fn: EventHandler, opts?: SubscribeOptions): Subscription;
   stats(): RouterStats;
+  /** What a caller may call and subscribe to (docs/design/04 §SDK.5.4); the host by default. */
+  describe(caller?: import("@graft/protocol").Source): CapabilityDescription;
+  publishContract(contract: Contract, opts?: { source?: string }): Unsubscribe;
   dispose(): void;
 }
 

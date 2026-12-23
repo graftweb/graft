@@ -7,6 +7,7 @@ import type { CallContext, CallOptions } from "./api.js";
 import { assertName, isReservedName } from "./names.js";
 import { GraftError } from "./errors.js";
 import type { Untransfer } from "./transfer.js";
+import type { EventSchema, MethodSchema } from "./wire.js";
 
 /** The Standard Schema interface (standardschema.dev), declared here to avoid a dependency. */
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
@@ -27,6 +28,10 @@ type AnyFn = (...args: any[]) => any;
 export interface MethodOptions {
   args?: readonly StandardSchemaV1[];
   returns?: StandardSchemaV1;
+  /** For capability descriptions (graft.describe, describeForAI). */
+  description?: string;
+  /** JSON Schemas of the parameters and result, for capability descriptions. */
+  jsonSchema?: MethodSchema;
 }
 
 export interface MethodSpec<F extends AnyFn = AnyFn> {
@@ -39,6 +44,8 @@ export interface MethodSpec<F extends AnyFn = AnyFn> {
 export interface EventOptions {
   await?: boolean;
   cancelable?: boolean;
+  description?: string;
+  jsonSchema?: EventSchema;
 }
 
 export interface EventSpec<P = unknown, O extends EventOptions = EventOptions> {
@@ -66,6 +73,8 @@ export interface EventRef<P = unknown, O extends EventOptions = EventOptions> {
   readonly name: string;
   readonly await: boolean;
   readonly cancelable: boolean;
+  readonly description?: string;
+  readonly jsonSchema?: EventSchema;
   readonly __payload?: P;
   readonly __options?: O;
 }
@@ -103,7 +112,10 @@ export function defineContract<const S extends ContractSpec>(namespace: string, 
     if (e.kind !== "event") throw new GraftError("E_INVALID_NAME", `'${key}' is not an event()`);
     const name = `${namespace}.${key}`;
     assertName(name, "event name", true);
-    events[key] = Object.freeze({ name, await: e.options.await === true, cancelable: e.options.cancelable === true });
+    const ref: { name: string; await: boolean; cancelable: boolean; description?: string; jsonSchema?: EventSchema } = { name, await: e.options.await === true, cancelable: e.options.cancelable === true };
+    if (e.options.description !== undefined) ref.description = e.options.description;
+    if (e.options.jsonSchema !== undefined) ref.jsonSchema = e.options.jsonSchema;
+    events[key] = Object.freeze(ref);
   }
   return Object.freeze({ namespace, methods: Object.freeze(methods), events: Object.freeze(events) }) as unknown as Contract<S>;
 }

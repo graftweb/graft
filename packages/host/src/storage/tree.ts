@@ -37,6 +37,11 @@ const LIST_MAX = 1000;
 const JOURNAL_KEEP = 10_000;
 const WRITING_STALE_MS = 60 * 60 * 1000;
 const COPY_CHUNK = 1024 * 1024;
+/** Parent of the subtrees waiting for background deletion (no path reaches them). */
+const TRASH_N = -1;
+/** Removals of more nodes than this go to the trash and are deleted in the background (docs/design/03 §3.7.1). */
+export const INLINE_DELETE_MAX = 1000;
+const DRAIN_STEP = 500;
 
 export interface TreeBackendOptions {
   kind: string;
@@ -48,6 +53,8 @@ export interface TreeBackendOptions {
   /** How long a replaced or deleted object stays readable (Blobs handed out may still read it). */
   graceMs?: number;
   inlineMax?: number;
+  /** Removals of more nodes than this are finished in the background. */
+  trashOver?: number;
   estimate?: () => Promise<{ usage: number; quota: number; persisted: boolean }>;
 }
 
@@ -83,6 +90,8 @@ function checkMeta(meta: Record<string, string> | undefined | null): void {
 
 class Ctx {
   readonly changes: BaseChange[] = [];
+  trashed = false;
+  trashOver = INLINE_DELETE_MAX;
   readonly doomed: string[] = [];
   readonly live: string[] = [];
   usageDelta = 0;
@@ -137,6 +146,52 @@ class Ctx {
 
   async isEmpty(dir: NodeRow): Promise<boolean> {
     return (await this.tx.listChildren(this.d, dir.n, undefined, 1)).length === 0;
+  }
+
+  /** Counts the nodes of a subtree, stopping once there are more than `limit`. */
+  async countUpTo(row: NodeRow, limit: number): Promise<number> {
+    let n = 1;
+    if (row.kind !== "directory") return n;
+    let after: string | undefined;
+    for (;;) {
+      const kids = await this.tx.listChildren(this.d, row.n, after, 256);
+      for (const k of kids) {
+        n += await this.countUpTo(k, limit - n);
+        if (n > limit) return n;
+      }
+      if (kids.length < 256) return n;
+      after = kids[kids.length - 1]!.name;
+    }
+  }
+
+  /** Removes a subtree now, or, when it is large, unlinks it into the trash for the background. */
+  async removeOrTrash(row: NodeRow): Promise<void> {
+    if (row.kind !== "directory" || (await this.countUpTo(row, this.trashOver)) <= this.trashOver) {
+      await this.removeTree(row);
+      return;
+    }
+    this.tx.putNode({ ...row, parent: TRASH_N, name: `${this.now}-${row.n}` });
+    this.trashed = true;
+  }
+
+  /** Removes at most `budget` nodes of a subtree, leaves first; returns how many it removed. */
+  async removeSome(row: NodeRow, budget: number): Promise<number> {
+    let removed = 0;
+    if (row.kind === "directory") {
+      for (;;) {
+        if (removed >= budget) return removed;
+        const kids = await this.tx.listChildren(this.d, row.n, undefined, 64);
+        if (kids.length === 0) break;
+        for (const k of kids) {
+          removed += await this.removeSome(k, budget - removed);
+          if (removed >= budget) return removed;
+        }
+      }
+    }
+    this.release(row.content);
+    this.usageDelta -= NODE_OVERHEAD + (row.kind === "file" ? row.size : 0);
+    this.tx.deleteNode(this.d, row.n);
+    return removed + 1;
   }
 
   async removeTree(row: NodeRow): Promise<void> {
@@ -226,7 +281,7 @@ async function removeNode(ctx: Ctx, path: string, recursive: boolean): Promise<v
   if (row.kind === "directory" && !recursive && !(await ctx.isEmpty(row))) {
     throw storageError("E_STORAGE_NOT_EMPTY", `"${path}" is not empty`, { path, domain: ctx.dom.id });
   }
-  await ctx.removeTree(row);
+  await ctx.removeOrTrash(row);
   ctx.changes.push({ type: "delete", path, kind: row.kind });
 }
 
@@ -277,6 +332,8 @@ export class TreeBackend implements StorageBackend {
   readonly inlineMax: number;
   readonly #estimate: TreeBackendOptions["estimate"];
   readonly #timers = new Set<ReturnType<typeof setTimeout>>();
+  readonly #draining = new Set<string>();
+  readonly trashOver: number;
   #closed = false;
 
   constructor(o: TreeBackendOptions) {
@@ -286,6 +343,7 @@ export class TreeBackend implements StorageBackend {
     this.locks = o.locks;
     this.graceMs = o.graceMs ?? 30_000;
     this.inlineMax = o.inlineMax ?? INLINE_MAX;
+    this.trashOver = o.trashOver ?? INLINE_DELETE_MAX;
     this.#estimate = o.estimate;
     this.caps = {
       randomAccess: true,
@@ -331,6 +389,7 @@ export class TreeBackend implements StorageBackend {
       const ctx = new Ctx(tx, dom);
       const root = await tx.getNode(dom.no, ROOT_N);
       if (root) await ctx.removeTree(root);
+      for (const t of await tx.listChildren(dom.no, TRASH_N)) await ctx.removeTree(t);
       for (const o of ctx.doomed) tx.putObject({ id: o, state: "doomed", since: ctx.now });
       tx.deleteDomain(id);
       return ctx.doomed;
@@ -351,12 +410,13 @@ export class TreeBackend implements StorageBackend {
 
   /** Runs fn in one write transaction of a domain, with its quota check, journal and object states. */
   async mutate<T>(id: DomainId, fn: (ctx: Ctx) => Promise<T>, onAbort?: () => Promise<void>): Promise<Mutation<T>> {
-    let out: { value: T; changes: BaseChange[]; seq?: number; doomed: string[] };
+    let out: { value: T; changes: BaseChange[]; seq?: number; doomed: string[]; trashed?: boolean };
     try {
       out = await this.meta.write(async (tx) => {
         const dom = await tx.getDomain(id);
         if (!dom) throw storageError("E_STORAGE_NOT_FOUND", `storage domain "${id}" does not exist`, { domain: id });
         const ctx = new Ctx(tx, dom);
+        ctx.trashOver = this.trashOver;
         const value = await fn(ctx);
         if (ctx.usageDelta > 0 && dom.quota !== null && dom.usage + ctx.usageDelta > dom.quota) {
           throw storageError("E_STORAGE_QUOTA", `storage domain "${id}" is full (${dom.quota} bytes)`, { domain: id, reason: "domain-quota" });
@@ -370,7 +430,8 @@ export class TreeBackend implements StorageBackend {
           seq = await tx.appendJournal(id, ctx.changes);
           if (seq % 1000 === 0) tx.trimJournal(seq - JOURNAL_KEEP);
         }
-        const r: { value: T; changes: BaseChange[]; seq?: number; doomed: string[] } = { value, changes: ctx.changes, doomed: ctx.doomed };
+        const r: { value: T; changes: BaseChange[]; seq?: number; doomed: string[]; trashed?: boolean } = { value, changes: ctx.changes, doomed: ctx.doomed };
+        if (ctx.trashed) r.trashed = true;
         if (seq !== undefined) r.seq = seq;
         return r;
       });
@@ -379,6 +440,7 @@ export class TreeBackend implements StorageBackend {
       throw toStorageError(e, { domain: id });
     }
     this.scheduleCollect(out.doomed);
+    if (out.trashed) this.#later(() => this.drain(id));
     const m: Mutation<T> = { value: out.value, changes: out.changes };
     if (out.seq !== undefined) m.seq = out.seq;
     return m;
@@ -436,7 +498,37 @@ export class TreeBackend implements StorageBackend {
     }
   }
 
+  #later(fn: () => Promise<void>): void {
+    if (this.#closed) return;
+    const t = setTimeout(() => {
+      this.#timers.delete(t);
+      void fn().catch(() => undefined);
+    }, 0);
+    this.#timers.add(t);
+  }
+
+  /** Deletes what removals left in a domain's trash, a few hundred nodes per transaction. */
+  async drain(id: DomainId): Promise<void> {
+    if (this.#draining.has(id)) return;
+    this.#draining.add(id);
+    try {
+      for (;;) {
+        if (this.#closed) return;
+        const { value: more } = await this.mutate(id, async (ctx) => {
+          const roots = await ctx.tx.listChildren(ctx.d, TRASH_N, undefined, 1);
+          if (roots.length === 0) return false;
+          await ctx.removeSome(roots[0]!, DRAIN_STEP);
+          return true;
+        });
+        if (!more) return;
+      }
+    } finally {
+      this.#draining.delete(id);
+    }
+  }
+
   async sweep(): Promise<void> {
+    for (const d of await this.listDomains()) await this.drain(d.id).catch(() => undefined);
     const now = Date.now();
     const [doomed, writing] = await this.meta.read(async (tx) => [await tx.objectsIn("doomed"), await tx.objectsIn("writing")] as const);
     await this.collect([
