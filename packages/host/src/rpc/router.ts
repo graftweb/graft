@@ -32,6 +32,12 @@ import {
   withPorts,
   type AccessList,
   type CallContext,
+  type CapabilityDescription,
+  type DescribedApp,
+  type DescribedEvent,
+  type DescribedMethod,
+  type EventSchema,
+  type MethodSchema,
   type CallOptions,
   type Cancellation,
   type Contract,
@@ -124,6 +130,10 @@ export interface RouterOptions {
   interestAckMs?: number;
   /** The host page's origin as told in welcomes; default location.origin. */
   hostOrigin?: string;
+  /** Offer graft.describe to apps (default true). */
+  describe?: boolean;
+  /** The host's name in capability descriptions. */
+  name?: string;
 }
 
 export interface FrameLike {
@@ -180,12 +190,17 @@ export interface HostExposeOptions {
   allow?: AccessList;
   /** Offered only to loader documents (graft.boot.*), and only those. */
   loader?: boolean;
+  /** For capability descriptions (graft.describe, describeForAI). */
+  description?: string;
+  schema?: MethodSchema;
 }
 
 export interface HostEventDefinition {
   allow?: AccessList;
   await?: boolean;
   cancelable?: boolean;
+  description?: string;
+  schema?: EventSchema;
   /** Targeted delivery: called for every subscription that carries a filter. */
   match?(filter: unknown, payload: unknown, sub: { source: Source; pattern: string }): boolean;
 }
@@ -347,6 +362,13 @@ function graftError(e: unknown): GraftError {
   return e instanceof GraftError ? e : fromWireError(toWireError(e));
 }
 
+function docOf(o: { description?: string; jsonSchema?: MethodSchema }): { description?: string; schema?: MethodSchema } {
+  const d: { description?: string; schema?: MethodSchema } = {};
+  if (o.description !== undefined) d.description = o.description;
+  if (o.jsonSchema !== undefined) d.schema = o.jsonSchema;
+  return d;
+}
+
 function timerUnref(t: ReturnType<typeof setInterval>): void {
   (t as { unref?: () => void }).unref?.();
 }
@@ -375,6 +397,7 @@ export class Router {
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly listeners = new Map<string, Set<(e: ChannelEvent) => void>>();
   private readonly roundRobin = new Map<string, number>();
+  private readonly contracts = new Map<string, { contract: Contract; source?: string }>();
   private nextHostSid = 1;
   private subSeq = 0;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -391,6 +414,7 @@ export class Router {
     this.logger = options.logger ?? {};
     this.onWindowMessage = (event) => this.windowMessage(event);
     options.window.addEventListener("message", this.onWindowMessage);
+    if (options.describe !== false) this.expose("graft.describe", (ctx: CallContext) => this.describe(ctx.caller));
   }
 
   // ------------------------------------------------------------ instances
@@ -940,7 +964,7 @@ export class Router {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, f.bind(impl), opts);
+        return this.expose(ref.name, f.bind(impl), { ...docOf(ref.options), ...opts });
       });
       return () => offs.forEach((off) => off());
     }
@@ -1428,6 +1452,92 @@ export class Router {
       clearTimeout(timer);
       parent?.removeEventListener("abort", onParent);
     });
+  }
+
+  // ------------------------------------------------- capability description
+
+  /** Publish a contract (and its TypeScript source) in capability descriptions. */
+  publishContract(contract: Contract, options: { source?: string } = {}): () => void {
+    const entry: { contract: Contract; source?: string } = { contract };
+    if (options.source !== undefined) entry.source = options.source;
+    this.contracts.set(contract.namespace, entry);
+    return () => {
+      if (this.contracts.get(contract.namespace) === entry) this.contracts.delete(contract.namespace);
+    };
+  }
+
+  /**
+   * What caller may call and subscribe to (docs/design/04 §SDK.5.4): host methods and
+   * events, the methods and declared events of running apps, published contracts.
+   * Allow lists are shown to the host only. graft.* is left out (the SDK documents it).
+   */
+  describe(caller: Source = HOST_SOURCE): CapabilityDescription {
+    const forHost = caller.kind === "host";
+    const callable = (allow: AccessList | undefined, appId: string | undefined, method: string, target: Target): boolean => {
+      if (caller.kind === "host") return true;
+      if (appId !== undefined && caller.appId === appId) return true;
+      const allowed = allow !== undefined ? matchAccess(allow, caller) : appId === undefined || this.policy.defaultMethodAccess === "open";
+      return allowed && this.policy.canCall?.(caller, target, method) !== false;
+    };
+    const method = (name: string, doc: { description?: string; schema?: MethodSchema; allow?: AccessList }): DescribedMethod => {
+      const m: DescribedMethod = { name };
+      if (doc.description !== undefined) m.description = doc.description;
+      if (doc.schema !== undefined) m.schema = doc.schema;
+      if (forHost && doc.allow !== undefined) m.allow = doc.allow;
+      return m;
+    };
+    const event = (name: string, d: { await?: boolean; cancelable?: boolean; description?: string; schema?: EventSchema; allow?: AccessList }): DescribedEvent => {
+      const e: DescribedEvent = { name, await: !!d.await, cancelable: !!d.cancelable };
+      if (d.description !== undefined) e.description = d.description;
+      if (d.schema !== undefined) e.schema = d.schema;
+      if (forHost && d.allow !== undefined) e.allow = d.allow;
+      return e;
+    };
+    const hostMethods = [...this.hostMethods]
+      .filter(([name, hm]) => !isReservedName(name) && !hm.opts.loader && callable(hm.opts.allow, undefined, name, "host"))
+      .map(([name, hm]) => method(name, hm.opts))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const hostEvents = [...this.hostEvents]
+      .filter(([name, def]) => !isReservedName(name) && this.mayReceive(caller, HOST_SOURCE, name, !!(def.await || def.cancelable), undefined))
+      .map(([name, def]) => event(name, def))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const apps = new Map<string, DescribedApp & { m: Map<string, DescribedMethod>; e: Map<string, DescribedEvent> }>();
+    for (const inst of this.instances.values()) {
+      if (caller.kind === "app" && caller.appId === inst.appId) continue;
+      let app = apps.get(inst.appId);
+      if (!app) {
+        app = { appId: inst.appId, instances: 0, methods: [], events: [], m: new Map(), e: new Map() };
+        if (inst.version !== undefined) app.version = inst.version;
+        apps.set(inst.appId, app);
+      }
+      if (inst.main && !inst.main.closed) app.instances++;
+      for (const ch of [inst.main, ...inst.aux]) {
+        if (!ch || ch.closed || ch.role !== "app") continue;
+        for (const [name, meta] of ch.methods) {
+          if (app.m.has(name) || !callable(meta.allow, inst.appId, name, { app: inst.appId, instance: inst.id })) continue;
+          app.m.set(name, method(name, meta));
+        }
+        for (const [name, meta] of ch.events) {
+          if (app.e.has(name) || !this.mayReceive(caller, ch.source, name, !!(meta.await || meta.cancelable), meta)) continue;
+          app.e.set(name, event(name, meta));
+        }
+      }
+    }
+    const appList: DescribedApp[] = [...apps.values()]
+      .map(({ m, e, ...a }) => ({ ...a, methods: [...m.values()].sort((x, y) => x.name.localeCompare(y.name)), events: [...e.values()].sort((x, y) => x.name.localeCompare(y.name)) }))
+      .sort((a, b) => a.appId.localeCompare(b.appId));
+    const contracts = [...this.contracts.values()].map(({ contract, source }) => {
+      const c: CapabilityDescription["contracts"][number] = {
+        namespace: contract.namespace,
+        methods: Object.values(contract.methods as Record<string, MethodRef>).map((r) => r.name),
+        events: Object.values(contract.events as Record<string, { name: string }>).map((r) => r.name),
+      };
+      if (source !== undefined) c.source = source;
+      return c;
+    });
+    const host: CapabilityDescription["host"] = { methods: hostMethods, events: hostEvents };
+    if (this.options.name !== undefined) host.name = this.options.name;
+    return { for: caller.kind === "host" ? { kind: "host" } : { kind: "app", appId: caller.appId }, host, apps: appList, contracts };
   }
 
   // ---------------------------------------------------------- diagnostics

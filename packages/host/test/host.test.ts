@@ -73,6 +73,12 @@ class FakeRouter implements Router {
   stats() {
     return { channels: this.attached.size, pendingCalls: 0, oldestPendingMs: 0, subscriptions: 0, messagesPerSecond: 0, bytesPerSecond: 0 };
   }
+  describe() {
+    return { for: { kind: "host" as const }, host: { methods: [...this.methods.keys()].map((name) => ({ name })), events: [] }, apps: [], contracts: [] };
+  }
+  publishContract() {
+    return () => {};
+  }
   dispose() {}
 
   /** The app SDK of an instance calls a host built-in. */

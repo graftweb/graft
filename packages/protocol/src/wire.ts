@@ -108,15 +108,31 @@ export type WireTarget = { kind: "host" } | { kind: "app"; appId: string; instan
 /** Which sources a subscription listens to. */
 export type SubFrom = "host" | "*" | string | string[];
 
+/** JSON Schemas of a method's parameters and result, for capability descriptions. */
+export interface MethodSchema {
+  params?: unknown[];
+  returns?: unknown;
+}
+
+/** JSON Schema of an event's payload, for capability descriptions. */
+export interface EventSchema {
+  payload?: unknown;
+}
+
 export interface MethodMeta {
   allow?: AccessList;
   instances?: "primary" | "any";
+  /** For graft.describe and describeForAI. */
+  description?: string;
+  schema?: MethodSchema;
 }
 
 export interface EventMeta {
   allow?: AccessList;
   await?: boolean;
   cancelable?: boolean;
+  description?: string;
+  schema?: EventSchema;
 }
 
 export interface MethodDecl {
@@ -334,11 +350,12 @@ const isWireErr = (v: unknown) => isObj(v) && isStr(v.code, 64) && typeof v.mess
 function isAccess(v: unknown): boolean {
   return v === undefined || v === "*" || v === "host" || isStrArr(v, 160);
 }
+const isDoc = (v: Record<string, unknown>) => isOptStr(v.description, 2000) && (v.schema === undefined || isObj(v.schema));
 function isMethodMeta(v: unknown): boolean {
-  return isObj(v) && isAccess(v.allow) && (v.instances === undefined || v.instances === "primary" || v.instances === "any");
+  return isObj(v) && isAccess(v.allow) && (v.instances === undefined || v.instances === "primary" || v.instances === "any") && isDoc(v);
 }
 function isEventMeta(v: unknown): boolean {
-  return isObj(v) && isAccess(v.allow) && isOptBool(v.await) && isOptBool(v.cancelable);
+  return isObj(v) && isAccess(v.allow) && isOptBool(v.await) && isOptBool(v.cancelable) && isDoc(v);
 }
 function isTarget(v: unknown): boolean {
   if (!isObj(v)) return false;
