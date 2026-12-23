@@ -171,7 +171,7 @@ describe("GraftApp", () => {
     ]);
   });
 
-  test("after ready, history changes are reported as routes", () => {
+  test("after ready, history changes are reported as routes", async () => {
     const ep = new FakeEndpoint();
     const listeners = new Map<string, () => void>();
     const loc = { pathname: "/", search: "", hash: "" };
@@ -191,6 +191,8 @@ describe("GraftApp", () => {
     } as unknown as Window;
     const app = new GraftApp(asEndpoint(ep), { window: win, diagnostics: false });
     app.ready();
+    // The route watcher is a chunk loaded at ready().
+    await vi.waitFor(() => expect(listeners.has("popstate")).toBe(true));
     win.history.pushState(null, "", "/orders/7");
     loc.pathname = "/back";
     listeners.get("popstate")!();

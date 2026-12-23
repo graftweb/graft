@@ -1,0 +1,74 @@
+# React and `<graft-app>`
+
+## Host: @graft/react/host
+
+```tsx
+import { GraftHostProvider, GraftApp, useHostMethod, useInstance } from "@graft/react/host";
+
+export function Erp() {
+  return (
+    <GraftHostProvider options={{ name: "Acme ERP", runtime: { origin: "https://{app}.graftrun.example" } }} fallback={<Spinner />}>
+      <HostMethods />
+      <GraftApp
+        appId="com.acme.report"
+        params={{ orderId }}                 // a change reaches the app as app.context.params
+        route={route}                        // controlled: a change asks the app to navigate
+        onRouteChange={setRoute}
+        keepAlive                            // unmount hibernates; mount again resumes
+        fallback={<Skeleton />}              // until the app is ready
+        errorFallback={(error, retry) => <Failed error={error} onRetry={retry} />}
+        autoRestart={1}
+        style={{ height: 600 }}
+      />
+    </GraftHostProvider>
+  );
+}
+
+function HostMethods() {
+  useHostMethod("erp.getOrder", (id: string) => orders.get(id));   // always calls the latest function
+  return null;
+}
+```
+
+`<GraftHostProvider>` creates the host once (or takes `host={…}`) and disposes it on unmount. `<GraftApp>` keeps one instance through React StrictMode's double mount and through quick remounts. Other hooks: `useGraftHost()`, `useInstance(appIdOrInstanceId)` → `{ instance, state }`, `useInstanceState(instance)`, `useHostEvent(name, fn, opts)`.
+
+## App: @graft/react/app
+
+```tsx
+import { GraftProvider, useGraftMethod, useGraftEvent, useRemote, useStorageFile, useGraftRouteSync } from "@graft/react/app";
+import { Erp } from "./contract";
+
+createRoot(root).render(
+  <GraftProvider options={{ fallback: "standalone" }} fallback={<p>Connecting…</p>}>
+    <App />
+  </GraftProvider>,
+);
+
+function App() {
+  const erp = useRemote("host", Erp);
+  const [notes, saveNotes] = useStorageFile("app", "notes.md");    // follows changes from elsewhere
+  useGraftMethod("report.count", () => rows.length, { allow: "*" });
+  useGraftEvent(Erp.events.orderChanged, (p) => refresh(p.id), { from: "host" });
+  const location = useLocation();
+  useGraftRouteSync(location.pathname + location.search + location.hash, useNavigate());
+  …
+}
+```
+
+`<GraftProvider>` connects, renders its children, then calls `app.ready()` — after the children's effects, so methods and subscriptions they register are in place. `useGraft()` gives the app, `useGraftContext()` its context (re-rendering on change). `useGraftRouteSync(location, navigate)` works with any router: it reports the location and calls `navigate` when the host asks.
+
+`react` is a peer dependency; so are `@graft/host` (for `/host`) and `@graft/app` (for `/app`).
+
+## Without a framework: <graft-app>
+
+```html
+<graft-app app-id="com.acme.report" route="/orders" params='{"orderId":"42"}' keep-alive style="height:600px"></graft-app>
+<script type="module">
+  import { createHost } from "@graft/host";
+  import { defineGraftElement } from "@graft/host/element";
+  defineGraftElement(await createHost({ runtime: { origin: "https://{app}.graftrun.example" } }));
+  document.querySelector("graft-app").addEventListener("graft-state", (e) => console.log(e.detail.state));
+</script>
+```
+
+Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON); changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
