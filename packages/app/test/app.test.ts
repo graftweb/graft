@@ -191,7 +191,8 @@ describe("GraftApp", () => {
     } as unknown as Window;
     const app = new GraftApp(asEndpoint(ep), { window: win, diagnostics: false });
     app.ready();
-    await tick(); // the route watcher is a chunk loaded at ready()
+    // The route watcher is a chunk loaded at ready().
+    await vi.waitFor(() => expect(listeners.has("popstate")).toBe(true));
     win.history.pushState(null, "", "/orders/7");
     loc.pathname = "/back";
     listeners.get("popstate")!();
