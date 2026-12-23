@@ -342,6 +342,29 @@ export class TreeBackend implements StorageBackend {
   readonly #timers = new Set<ReturnType<typeof setTimeout>>();
   readonly #draining = new Set<string>();
   readonly #groups = new Map<string, Group>();
+  readonly #reserved = new Map<string, number>();
+
+  /** Bytes open rw handles of a domain have grown by and not committed yet. */
+  reserved(id: DomainId): number {
+    return this.#reserved.get(id) ?? 0;
+  }
+
+  readonly #usage = new Map<string, number>();
+
+  /** The domain's usage as of its last commit seen here. */
+  usageOf(id: DomainId): number {
+    return this.#usage.get(id) ?? 0;
+  }
+
+  noteUsage(id: DomainId, usage: number): void {
+    this.#usage.set(id, usage);
+  }
+
+  reserve(id: DomainId, delta: number): void {
+    const v = (this.#reserved.get(id) ?? 0) + delta;
+    if (v <= 0) this.#reserved.delete(id);
+    else this.#reserved.set(id, v);
+  }
   readonly trashOver: number;
   #closed = false;
 
@@ -500,6 +523,7 @@ export class TreeBackend implements StorageBackend {
       outs.push(r);
     }
     tx.putDomain(dom);
+    this.#usage.set(id, dom.usage);
     return outs;
   }
 
@@ -933,7 +957,8 @@ class TreeDomain implements DomainStore {
       this.#read(async (ctx) => {
         const row = await ctx.resolve(p);
         const bytes = row?.content && "inline" in row.content ? await ctx.tx.getInline(row.content.inline) : undefined;
-        return { row, bytes, quota: ctx.dom.quota === null ? null : ctx.dom.quota - ctx.dom.usage };
+        this.backend.noteUsage(this.id, ctx.dom.usage);
+        return { row, bytes, quota: ctx.dom.quota };
       });
     let found = await look();
     if (!found.row) {
@@ -1002,8 +1027,29 @@ class TreeDomain implements DomainStore {
       throw toStorageError(e, { path: p, domain: this.id });
     }
     const startSize = row.size;
-    let room = found.quota === null ? null : found.quota;
+    // Growth of open rw handles counts against the domain's quota together, as it is not in
+    // its usage until a flush or close commits it: one handle per file cannot each take the room.
+    const quota = found.quota;
     let size = startSize;
+    let committed = 0; // growth since open that a flush put in the domain's usage
+    let reserved = 0; // growth since open not committed yet
+    const domainId = this.id;
+    const reserve = (newSize: number) => {
+      const need = Math.max(0, newSize - startSize) - committed - reserved;
+      if (need <= 0) return;
+      if (quota !== null && this.backend.usageOf(domainId) + this.backend.reserved(domainId) + need > quota) throw full();
+      this.backend.reserve(domainId, need);
+      reserved += need;
+    };
+    const settled = () => {
+      committed += reserved;
+      this.backend.reserve(domainId, -reserved);
+      reserved = 0;
+    };
+    const unreserve = () => {
+      this.backend.reserve(domainId, -reserved);
+      reserved = 0;
+    };
     const n = row.n;
     const full = () => storageError("E_STORAGE_QUOTA", `storage domain "${this.id}" is full`, { domain: this.id, path: p, reason: "domain-quota" });
     let written = false;
@@ -1029,14 +1075,14 @@ class TreeDomain implements DomainStore {
       read: (offset, length) => file.read(offset, length),
       write: async (offset, data) => {
         const end = offset + data.length;
-        if (room !== null && end > size && end - startSize > room) throw full();
+        if (end > size) reserve(end);
         const w = await file.write(offset, data);
         size = Math.max(size, end);
         written = true;
         return w;
       },
       truncate: async (to) => {
-        if (room !== null && to > size && to - startSize > room) throw full();
+        if (to > size) reserve(to);
         await file.truncate(to);
         size = to;
         written = true;
@@ -1044,7 +1090,9 @@ class TreeDomain implements DomainStore {
       // A flush makes the bytes durable and their size the node's, as fsync does.
       flush: async () => {
         await file.flush();
-        return commit(await file.size());
+        const m = await commit(await file.size());
+        settled();
+        return m;
       },
       close: async () => {
         try {
@@ -1053,7 +1101,7 @@ class TreeDomain implements DomainStore {
           await file.close();
           return await commit(finalSize);
         } finally {
-          room = 0;
+          unreserve();
           pin.release();
         }
       },

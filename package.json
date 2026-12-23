@@ -16,7 +16,8 @@
     "packages/e2e",
     "packages/react",
     "packages/vue",
-    "packages/svelte"
+    "packages/svelte",
+    "packages/devtools"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",

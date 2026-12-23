@@ -11,6 +11,7 @@ export const PACKAGES = [
   { dir: "react", name: "@graft/react" },
   { dir: "vue", name: "@graft/vue" },
   { dir: "svelte", name: "@graft/svelte" },
+  { dir: "devtools", name: "@graft/devtools" },
   { dir: "vite-plugin", name: "@graft/vite-plugin" },
   { dir: "create-graft-app", name: "create-graft-app" },
 ];

@@ -10,11 +10,7 @@ createHost({ runtime: { origin: "https://{app}.graftrun.example", originSalt: "<
 
 ## The public runtime origin
 
-The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge (it is being activated). Any host may embed it:
-
-```ts
-createHost({ runtime: { origin: "https://{app}.graftrun.top" } });
-```
+The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge (it is being activated), and the default of `createHost` (`DEFAULT_RUNTIME_ORIGIN`): a host that sets no `runtime.origin` uses it. It runs the latest runtime; hosts and the runtime agree through the handshake's protocol version range, and a host too old or too new for it gets `E_PROTOCOL_VERSION`. To pin a runtime version, self-host.
 
 Browsers partition the storage and service workers of embedded frames by the embedding site, so hosts sharing it do not see each other's apps; set an `originSalt` of your own so your apps' host names differ from other deployments'. Self-host when you need your own domain, a fixed list of host origins in `frame-ancestors`, or a runtime version of your choosing.
 
@@ -26,13 +22,30 @@ Build the site:
 npm run build -w @graft/runtime      # writes packages/runtime/dist/site/
 ```
 
-It is plain files with `_headers` and `_redirects` for Netlify and Cloudflare Pages, and `nginx.conf.example`; from npm, `siteDir()` of `@graft/runtime/node` is where they are, and each release has them as `graft-runtime-site-X.Y.Z.tgz`. You need:
+It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at the root that Cloudflare Pages serves for every unknown path, `netlify.toml` with the same rewrite for Netlify, and `nginx.conf.example`; the response headers of every deployment come from one table, `packages/runtime/deploy/headers.mjs`; from npm, `siteDir()` of `@graft/runtime/node` is where they are, and each release has them as `graft-runtime-site-X.Y.Z.tgz`. You need:
 
 1. **A domain of its own**, a different site from every host (not a subdomain of the host's domain): for example `graftrun.example` while the host is `erp.example.com`.
 2. **Wildcard DNS and a wildcard certificate** for `*.graftrun.example`.
 3. **The same files on every subdomain**, with the headers of `_headers`: `Cross-Origin-Resource-Policy: cross-origin`, `Origin-Agent-Cluster: ?1`, `nosniff`, no referrer and no cookies everywhere; on the loader page (every path that is not a file) a strict CSP and `Cross-Origin-Embedder-Policy: require-corp`; `Service-Worker-Allowed: /` on `/__graft/sw.js`.
-4. **Every unknown path answers with the loader page** (status 200).
+4. **Every unknown path answers with the loader page** (status 200). On Cloudflare Pages do not add a `_redirects` rule for it: Pages applies redirects before its files, so a `/*` rewrite would hide them; the root `index.html` does it.
 5. **`/__graft/runtime.json`** lists the host origins allowed to embed apps (`{ "hosts": ["https://erp.example.com"] }`; `"*"` for a public runtime origin), and the loader page's `frame-ancestors` says the same.
+
+### On Cloudflare Workers
+
+The public runtime origin runs this way: `packages/runtime/deploy/cloudflare/` is a Worker with static assets. The Worker maps every path outside `/__graft/` to the loader page and sets the headers itself; the assets are `dist/site`.
+
+1. In the Cloudflare dashboard: the zone of your domain, and a **proxied wildcard DNS record** `*` (any target, for example `AAAA 100::`), which the Worker route needs. Universal SSL covers `*.<domain>`.
+2. In `wrangler.jsonc`: the route `*.<domain>/*` with its `zone_name`, and `vars.FRAME_ANCESTORS` (`*` for a public runtime origin, else your host origins; keep `__graft/runtime.json` in step).
+3. Deploy, then check it:
+
+```sh
+npm run build
+npx wrangler@4 deploy --config packages/runtime/deploy/cloudflare/wrangler.jsonc
+node packages/runtime/deploy/cloudflare/smoke.mjs <domain>                 # a random <key>.<domain>: status codes and headers
+(cd packages/e2e && GRAFT_E2E_RUNTIME='https://{app}.<domain>' npx playwright test loading)   # the loading suite against it
+```
+
+`npx wrangler@4 dev --config …` runs the same Worker locally (then `smoke.mjs http://127.0.0.1:8787` and `GRAFT_E2E_RUNTIME='http://{app}.localhost:8787'`). The workflow `.github/workflows/deploy-runtime.yml` deploys on changes of the runtime on main, or by hand, with the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them it only checks the configuration (`wrangler deploy --dry-run`).
 
 ## Local development
 

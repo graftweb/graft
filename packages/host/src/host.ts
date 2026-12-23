@@ -23,6 +23,8 @@ import {
   type Registry,
   type RegistryEvent,
   type Router,
+  type RouterInspection,
+  type TraceEntry,
   type RouterOptions,
   type Runtime,
   type Subscription,
@@ -44,8 +46,10 @@ export interface HostContext {
 }
 
 export interface CreateHostOptions extends HostContext {
-  runtime: {
-    origin: string;
+  /** Where apps run (docs/guide/runtime-origin.md). Default: the public runtime origin, DEFAULT_RUNTIME_ORIGIN. */
+  runtime?: {
+    /** The origin template; {app} becomes a key derived from the app id. Default DEFAULT_RUNTIME_ORIGIN. */
+    origin?: string;
     originSalt?: string;
     provider?: unknown;
     sandbox?: string;
@@ -485,6 +489,16 @@ export class GraftHost {
       router: stats,
       policy: this.policy,
     };
+  }
+
+  /** What the router holds: methods, subscriptions, declared events and interest per instance (for tools). */
+  inspect(): RouterInspection | undefined {
+    return this.#router.inspect?.();
+  }
+
+  /** Every message through the router, summarized (no payloads), while fn is registered (for tools). */
+  trace(fn: (e: TraceEntry) => void): Unsubscribe | undefined {
+    return this.#router.tap?.(fn);
   }
 
   async dispose(): Promise<void> {

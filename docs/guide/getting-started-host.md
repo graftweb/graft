@@ -16,8 +16,8 @@ You also need a **runtime origin**: where apps run. Use the public one, `https:/
 import { createHost } from "@graft/host";
 
 const host = await createHost({
-  name: "Acme ERP",                                  // apps see it as app.context.host.name
-  runtime: { origin: "https://{app}.graftrun.top" },    // the public runtime origin; {app} becomes a key derived from the app id
+  name: "Acme ERP", // apps see it as app.context.host.name
+  // runtime: { origin: "https://{app}.graftrun.top" } is the default: the public runtime origin
 });
 ```
 
@@ -25,7 +25,7 @@ const host = await createHost({
 
 | Option | |
 |---|---|
-| `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own |
+| `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own. Default: the public `https://{app}.graftrun.top` |
 | `runtime.originSalt` | a fixed random string of your deployment, so origins cannot be predicted from app ids |
 | `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend |
 | `storageWorker` | a `Worker` running `@graft/host/storage-worker`; needed for OPFS random access |
@@ -85,6 +85,17 @@ host.on("report.generated", (payload, ev) => console.log(ev.source), { from: "*"
 ## 6. Resources
 
 Each running app is an iframe, often a process of its own. `policy.maxLiveInstances` (8 on desktops, 3 on small devices) bounds how many run: above it, the least recently used background instances hibernate — their app saves a small snapshot (`onSuspend`), the iframe goes, and the next call or `resume()` brings it back. Mark instances that must keep running with `keepAlive`. `host.prewarm(appIds)` pushes packages and starts service workers ahead of time; `host.diagnostics()` shows instances, timings and pending calls.
+
+## Debugging
+
+`@graft/devtools` is a panel for the host page — instances and their timings, calls in flight, subscriptions, a message log, storage domains and leases, the apps' errors, the capability description. Load it on demand:
+
+```ts
+const { mountDevtools } = await import("@graft/devtools");
+mountDevtools(host); // Ctrl+Shift+G
+```
+
+`createHost({ debug: true })` also makes access denials explain themselves and puts the host at `globalThis.__GRAFT__`.
 
 ## Try it locally
 
