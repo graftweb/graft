@@ -99,6 +99,7 @@ await probe("storage", "OPFS on the page", async () => {
 });
 
 await probe("storage", "OPFS in a worker (sync access handles)", async () => {
+  if (!navigator.storage?.getDirectory) return skip("no navigator.storage.getDirectory");
   const src = `onmessage = async () => {
     const out = {};
     try {

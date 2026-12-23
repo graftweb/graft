@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 test("browser check page", async ({ page, browserName }) => {
   page.on("pageerror", (e) => console.log("pageerror", e.message));
-  await page.goto("/examples/check/");
+  await page.goto("examples/check/");
   await expect(page).toHaveTitle("check done", { timeout: 90_000 });
   const report = await page.evaluate(() => (globalThis as unknown as { graftCheck: { results: Array<{ group: string; name: string; ok: boolean | null; error?: string }> } }).graftCheck);
   const failed = report.results.filter((r) => r.ok === false).map((r) => r.name + ": " + (r.error ?? ""));

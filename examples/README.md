@@ -25,3 +25,5 @@ Open http://localhost:8788/examples/host/ or http://localhost:8788/examples/erp/
 ## Demo site
 
 `node examples/build-site.mjs --out _site` lays out the example hosts, the check page and the packages' `dist/` they import as a static site, with the runtime origin set to `https://{app}.graftrun.top` (`--runtime` for another). `.github/workflows/pages.yml` builds it and deploys it to GitHub Pages on every push to `main`. The runtime origin must list the site's origin (`https://webpodjs.github.io`) among the hosts in its `__graft/runtime.json` (and its `frame-ancestors`), or it refuses to load apps for it.
+
+`GRAFT_E2E_BASE=https://webpodjs.github.io/graft/ npx playwright test` (in `packages/e2e`) runs the check, host and ERP scenarios against the deployed site and the public runtime origin instead of the local server.

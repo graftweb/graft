@@ -15,7 +15,7 @@ async function open(page: Page) {
     page.on("console", (m) => console.log("console", m.text().slice(0, 200)));
   }
   const rt = process.env.GRAFT_E2E_RUNTIME;
-  await page.goto("/examples/host/" + (rt ? "?runtime=" + encodeURIComponent(rt) : ""));
+  await page.goto("examples/host/" + (rt ? "?runtime=" + encodeURIComponent(rt) : ""));
   await expect(page.locator("#status")).toHaveText("ready", { timeout: 15_000 });
 }
 const log = (page: Page) => page.locator("#log");
