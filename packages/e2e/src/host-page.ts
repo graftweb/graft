@@ -1,11 +1,11 @@
-// The host page of the end-to-end tests: installs packages and mounts them, driven by Playwright through window.graftTest.
+// The host page of the end-to-end tests: installs packages and mounts them through the host router, driven by
+// Playwright through window.graftTest.
 import { BOOT_METHODS } from "@graft/protocol";
 import type { BootErrorReport } from "@graft/protocol";
 import { createRegistry, memoryContentStore } from "../../host/src/registry/index.js";
 import { createLoaderService, localStorageHints, swRuntime } from "../../host/src/runtime/index.js";
 import type { LoaderTarget } from "../../host/src/runtime/index.js";
-import { startShim } from "./shim.js";
-import type { ShimInstance } from "./shim.js";
+import { createRouter } from "../../host/src/rpc/index.js";
 
 const registry = createRegistry({ store: memoryContentStore() });
 const runtime = swRuntime({ origin: location.protocol + "//{app}." + location.host });
@@ -18,7 +18,10 @@ const loader = createLoaderService({
   onError: (_c, r) => errors.push(r),
   onReady: (_c, h) => readies.push(h),
 });
-const shim = startShim(loader.methods);
+const router = createRouter({ window });
+loader.register(router);
+const hellos: { instanceId: string; role: string }[] = [];
+router.onChannel("*", (ev) => { if (ev.type === "connected") hellos.push({ instanceId: ev.instanceId, role: ev.role }); });
 
 let seq = 0;
 
@@ -50,16 +53,15 @@ const api = {
     frame.id = instanceId;
     frame.style.width = "400px";
     frame.style.height = "200px";
-    const inst: ShimInstance = { instanceId, appId, frame, origin: spec.origin };
-    shim.instances.add(inst);
     document.body.append(frame);
+    router.attach({ instanceId, appId, version, window: frame.contentWindow, origin: spec.origin, frame });
     return { instanceId, src: spec.src, direct, sandbox: spec.sandbox };
   },
   unmount(instanceId: string) {
     document.getElementById(instanceId)?.remove();
   },
   state() {
-    return { errors, readies, hellos: shim.hellos };
+    return { errors, readies, hellos };
   },
   BOOT_METHODS,
 };
