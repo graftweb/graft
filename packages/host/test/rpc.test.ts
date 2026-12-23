@@ -266,6 +266,33 @@ describe("events", () => {
     expect(got).toHaveLength(1);
   });
 
+  test("a burst of host events reaches a document in a few batched messages", async () => {
+    h = harness();
+    const b = await h.instance("com.acme.crm", "b1").open();
+    let got = 0;
+    await b.on("demo.tick", () => { got++; }, { from: "host" }).subscribed;
+    let messages = 0;
+    (b as unknown as { link: { port: MessagePort } }).link.port.addEventListener("message", () => messages++);
+    for (let i = 0; i < 1000; i++) h.router.emit("demo.tick", { i });
+    await sleep(30);
+    expect(got).toBe(1000);
+    expect(messages).toBeLessThanOrEqual(8);
+  });
+
+  test("an event that cannot be cloned is dropped and reported, the others arrive", async () => {
+    const warnings: string[] = [];
+    h = harness({ logger: { warn: (m) => warnings.push(m) } });
+    const b = await h.instance("com.acme.crm", "b1").open();
+    const got: unknown[] = [];
+    await b.on("demo.*", (p) => { got.push(p); }, { from: "host" }).subscribed;
+    h.router.emit("demo.a", 1);
+    h.router.emit("demo.b", () => 2);
+    h.router.emit("demo.c", 3);
+    await sleep(20);
+    expect(got).toEqual([1, 3]);
+    expect(warnings.some((w) => w.includes("could not be sent"))).toBe(true);
+  });
+
   test("the emitter's own handlers run locally and are not echoed back", async () => {
     h = harness();
     const a = await h.instance("com.acme.erp", "a1").open();

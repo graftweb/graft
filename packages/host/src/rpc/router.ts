@@ -521,7 +521,7 @@ export class Router {
     inst.docSeq++;
     const ch = new Channel(inst, hello.role, inst.docSeq, false);
     const mc = new MessageChannel();
-    ch.link = new Link(mc.port1, (m) => this.receive(ch, m), { batching: hello.caps.includes(CAPS.batch) });
+    ch.link = new Link(mc.port1, (m) => this.receive(ch, m), { batching: hello.caps.includes(CAPS.batch), onSendError: (m, e) => this.logger.warn?.(`a '${m.t}' message to ${inst.id} could not be sent`, e) });
     inst.main = ch;
     const welcome: WelcomeMessage = { ...base, v: version, docSeq: inst.docSeq };
     welcome.host.origin = this.options.hostOrigin ?? (typeof location !== "undefined" ? location.origin : "");
@@ -608,7 +608,9 @@ export class Router {
       ch.rateWindow = second;
       ch.rateCount = 0;
     }
-    if (++ch.rateCount > this.limits.messageRate) {
+    const count = (raw as { t?: unknown; ms?: unknown } | null)?.t === "batch" && Array.isArray((raw as { ms: unknown[] }).ms) ? (raw as { ms: unknown[] }).ms.length : 1;
+    ch.rateCount += count;
+    if (ch.rateCount > this.limits.messageRate) {
       const id = (raw as { id?: unknown } | null)?.id;
       const t = (raw as { t?: unknown } | null)?.t;
       if (typeof id === "number" && (t === "call" || t === "sub" || t === "emit" || t === "port")) {
@@ -1249,7 +1251,8 @@ export class Router {
           transferred = true;
           owner.link.send({ ...msg, xs }, xs);
         } else {
-          owner.link.send(msg);
+          // Batched: a burst of small events reaches each document in a few messages.
+          owner.link.send(msg, undefined, true);
         }
       } catch (e) {
         this.logger.warn?.(`event '${name}' could not be delivered to ${owner.inst.id}`, e);

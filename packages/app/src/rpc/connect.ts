@@ -118,7 +118,7 @@ export async function connectEndpoint(options: ConnectOptions = {}): Promise<End
   const w = welcome.msg;
   const endpoint = new Endpoint(welcome.port, { appId: w.appId, instanceId: w.instanceId }, {
     batching: w.host.caps.includes(CAPS.batch),
-    info: { docSeq: w.docSeq, host: { origin: w.host.origin, caps: [...w.host.caps] }, context: w.context ?? {} },
+    info: { docSeq: w.docSeq, host: w.host, context: w.context ?? {} },
   });
   if (typeof addEventListener === "function" && self === (globalThis as unknown)) {
     addEventListener("pagehide", () => endpoint.close(), { once: true });

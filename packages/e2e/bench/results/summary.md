@@ -31,11 +31,11 @@ Versions: chromium 131.0.6778.33, firefox 132.0, webkit 18.2
 
 | case | chromium | firefox | webkit |
 | --- | --- | --- | --- |
-| awaitable, 1 segments (p50 / p99 ms) | 0.2 / 0.5 | 0 / 5 | 1 / 12 |
-| awaitable, 2 segments (p50 / p99 ms) | 0.3 / 0.9 | 1 / 2 | 1 / 2 |
-| awaitable, 5 segments (p50 / p99 ms) | 0.7 / 1.8 | 1 / 3 | 2 / 7 |
-| awaitable, 10 segments (p50 / p99 ms) | 1.7 / 3 | 3 / 13 | 3 / 8 |
-| 10 000 fire-and-forget to 10 apps: emit / all delivered (ms) | 1322.8 / 1330 | 1126 / 12596 | 306 / 1147 |
+| awaitable, 1 segments (p50 / p99 ms) | 0.2 / 0.8 | 0 / 1 | 0 / 1 |
+| awaitable, 2 segments (p50 / p99 ms) | 0.4 / 1.2 | 1 / 3 | 1 / 2 |
+| awaitable, 5 segments (p50 / p99 ms) | 0.8 / 2.4 | 2 / 8 | 2 / 9 |
+| awaitable, 10 segments (p50 / p99 ms) | 1.8 / 4.1 | 3 / 6 | 4 / 10 |
+| 10 000 fire-and-forget to 10 apps: emit / all delivered (ms) | 70.7 / 159 | 151 / 934 | 154 / 490 |
 
 #### Storage (an app in an iframe; engine on the host page or in the storage worker)
 

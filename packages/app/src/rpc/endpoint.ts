@@ -116,6 +116,11 @@ function holds(v: unknown, marker: boolean, depth = 0): boolean {
 }
 
 const CANCEL = Symbol("graft.cancel");
+/** The signal of deliveries nothing can abort. */
+const NEVER = new AbortController().signal;
+const notCancelable = (): never => {
+  throw new GraftError("E_ABORTED", "not cancelable");
+};
 type CancelMark = Cancellation & { [CANCEL]: true };
 
 function isCancelMark(v: unknown): v is CancelMark {
@@ -539,7 +544,7 @@ export class Endpoint {
     xs = withPorts([value], xs);
     if (!opts.await) {
       const local = this.localSubsFor(name);
-      for (const s of local) this.invoke(s, value, this.source, name, false, false, undefined).catch(() => {});
+      for (const s of local) this.notify(s, value, this.source, name);
       if (this.hasRemoteInterest(name)) {
         const msg: PortMessage = { t: "emit", ev: name, p: value, wait: false, cancelable: false };
         if (xs.length) msg.xs = xs;
@@ -594,6 +599,19 @@ export class Endpoint {
     return { value, xs, errs, cancel: undefined };
   }
 
+  /**
+   * A fire-and-forget delivery: the handler runs now, with a context that has nothing
+   * to cancel (cheap enough for bursts of thousands of events).
+   */
+  private notify(s: LocalSub, payload: unknown, source: Source, name: string): void {
+    try {
+      const r = s.fn(payload, { source, name, awaitable: false, cancelable: false, signal: NEVER, cancel: notCancelable }) as { then?: unknown } | undefined;
+      if (r && typeof r.then === "function") (r as Promise<unknown>).then(undefined, () => {});
+    } catch {
+      // a subscriber's error stays with it
+    }
+  }
+
   /** Run one handler; resolves to its result (new payload, a cancellation, or undefined). */
   private invoke(
     s: LocalSub,
@@ -640,7 +658,7 @@ export class Endpoint {
   private async runDelivery(msg: Extract<PortMessage, { t: "ev" }>): Promise<void> {
     const subs = msg.sids.map((sid) => this.subs.get(sid)).filter((s): s is LocalSub => !!s);
     if (!msg.wait || msg.id === undefined) {
-      for (const s of subs) this.invoke(s, msg.p, msg.from, msg.ev, false, false, undefined).catch(() => {});
+      for (const s of subs) this.notify(s, msg.p, msg.from, msg.ev);
       return;
     }
     const id = msg.id;
@@ -739,7 +757,7 @@ export class Endpoint {
       case "bye":
         // The host closed this channel (instance terminated or replaced).
         this.link.close();
-        this.fail(new GraftError("E_DISCONNECTED", "the host closed the channel"));
+        this.fail(new GraftError("E_DISCONNECTED", "channel closed"));
         break;
       default:
         break;
