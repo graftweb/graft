@@ -1,0 +1,63 @@
+import { describe, expect, test } from "vitest";
+import { BOOT_METHODS } from "@graft/protocol";
+import { createRegistry, memoryContentStore } from "../src/registry/index.js";
+import { facadeRegistry, graftRuntime, memoryHints, swRuntime } from "../src/runtime/index.js";
+import type { Dom, Router } from "../src/deps.js";
+
+const files = (v: string) => ({ files: { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.f", version: v }), "index.html": v } });
+
+describe("facade adapters", () => {
+  test("registry events carry the app", async () => {
+    const reg = createRegistry({ store: memoryContentStore() });
+    const purged: string[] = [];
+    const fr = facadeRegistry(reg, async (id, o) => { if (o.purgeRuntime) purged.push(id); });
+    const seen: string[] = [];
+    fr.subscribe((e) => seen.push(e.type + " " + (e.type === "uninstalled" ? e.appId : e.app.activeVersion + (e.type === "updated" ? " from " + e.previousVersion : ""))));
+    await fr.install(files("1.0.0"));
+    await fr.install(files("1.1.0"));
+    await fr.uninstall("com.acme.f", { purgeRuntime: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual(["installed 1.0.0", "updated 1.1.0 from 1.0.0", "uninstalled com.acme.f"]);
+    expect(purged).toEqual(["com.acme.f"]);
+  });
+
+  test("plans use the delivery hint; prewarm drives a hidden loader frame", async () => {
+    const registry = createRegistry({ store: memoryContentStore() });
+    const app = await registry.install(files("1.0.0"));
+    const provider = swRuntime({ origin: "https://{app}.run.example" });
+    const hints = memoryHints();
+    const rt = graftRuntime({ registry, provider, hints, hostOrigins: ["https://host.example"], coi: false });
+    const p1 = await rt.plan(app as never, { instanceId: "i1", version: "1.0.0", route: "/x" });
+    expect(p1.direct).toBe(false);
+    expect(p1.src).toBe(p1.origin + "/__graft/init?to=%2Fx");
+
+    const exposed = new Map<string, (...a: unknown[]) => unknown>();
+    const attached: string[] = [];
+    const router = {
+      expose: (n: string, fn: (...a: unknown[]) => unknown) => { exposed.set(n, fn); return () => undefined; },
+      attach: (i: { instanceId: string }) => {
+        attached.push(i.instanceId);
+        // The hidden frame's loader: begin, then ready.
+        queueMicrotask(async () => {
+          const ctx = { caller: { kind: "app", appId: "com.acme.f", instanceId: i.instanceId } };
+          const plan = (await exposed.get(BOOT_METHODS.begin)!({}, ctx)) as { contentHash: string };
+          await exposed.get(BOOT_METHODS.ready)!({ contentHash: plan.contentHash }, ctx);
+        });
+      },
+      detach: () => undefined,
+    } as unknown as Router;
+    const frames: string[] = [];
+    const dom = {
+      createFrame: (plan: { src: string }) => { frames.push(plan.src); return { contentWindow: {} }; },
+      place: () => undefined,
+      remove: () => undefined,
+    } as unknown as Dom;
+    rt.bind(router, dom);
+    expect([...exposed.keys()]).toEqual(Object.values(BOOT_METHODS));
+    await rt.prewarm(app as never);
+    expect(frames).toEqual([p1.origin + "/__graft/init?op=prefetch"]);
+    const p2 = await rt.plan(app as never, { instanceId: "i2", version: "1.0.0", route: "/x" });
+    expect(p2.direct).toBe(true);
+    expect(p2.src).toBe(p1.origin + "/x");
+  });
+});

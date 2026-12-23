@@ -1,0 +1,15 @@
+{
+  "name": "@graft/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests of Graft in Chromium, Firefox and WebKit",
+  "scripts": {
+    "test": "playwright test",
+    "serve": "node server.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1",
+    "esbuild": "^0.24.0"
+  }
+}
