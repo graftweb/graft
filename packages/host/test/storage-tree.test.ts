@@ -229,3 +229,11 @@ test("replaced objects are collected", async () => {
   await new Promise((r) => setTimeout(r, 5));
   expect(content.objects.size).toBe(0);
 });
+
+test("a database keeps its contents where they were first put", async () => {
+  const factory = new IDBFactory();
+  const b = await idbBackend({ indexedDB: factory });
+  await b.close?.();
+  const { webObjectBackend } = await import("../src/storage/backends.js");
+  await expect(webObjectBackend({ indexedDB: factory })).rejects.toThrow(/IndexedDB/);
+});

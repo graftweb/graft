@@ -57,6 +57,7 @@ export class MemoryLocks implements LockManagerLike {
 
   async request<T>(name: string, options: LockOptions, callback: (lock: { name: string } | null) => Promise<T> | T): Promise<T> {
     const mode = options.mode ?? "exclusive";
+    if (options.ifAvailable && options.signal) throw new DOMException("ifAvailable and signal cannot be used together", "NotSupportedError");
     if (!this.#grantable(name, mode)) {
       if (options.ifAvailable) return callback(null);
       await new Promise<void>((resolve, reject) => {

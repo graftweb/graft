@@ -12,9 +12,26 @@ export type {
 } from "./backend.js";
 export { detectBackend, idbBackend, memoryBackend, webObjectBackend } from "./backends.js";
 export type { BackendSpec, IdbBackendOptions, MemoryBackendOptions } from "./backends.js";
-export { contentStore } from "./cas.js";
-export type { ContentStore } from "./cas.js";
+export { casOnDirectory, casOnStore, contentStore } from "./cas.js";
+export type { CasDomain, ContentStore } from "./cas.js";
 export type { ContentBackend, ContentWriter, RandomFile } from "./content.js";
+export { FsEngine } from "./engine.js";
+export type { BroadcastLike, EngineOptions, PortLike, SessionSpec } from "./engine.js";
+export { localEngine } from "./handle.js";
+export type { EngineHandle } from "./handle.js";
 export { MemoryLocks } from "./locks.js";
 export type { LockManagerLike, LockOptions } from "./locks.js";
+export { StorageService, createStorageService, ownsNamespace, parseQuota } from "./service.js";
+export type {
+  HostDomain,
+  HostStorage as StorageServiceHost,
+  ManifestStorage,
+  SharedStorageRequest,
+  StoragePolicy,
+  StorageQuotaPolicy,
+  StorageRouter,
+  StorageServiceOptions,
+} from "./service.js";
 export { TreeBackend } from "./tree.js";
+export { serveStorageWorker, workerEngine } from "./worker.js";
+export type { WorkerEngineOptions } from "./worker.js";
