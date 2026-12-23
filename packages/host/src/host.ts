@@ -36,7 +36,7 @@ import { AppInstance, type FrameAttributes, type InstanceState } from "./instanc
 import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
-import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf } from "@graft/protocol";
+import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf } from "@graftweb/protocol";
 
 export interface HostContext {
   /** Shown to apps as app.context.host.name. */
@@ -58,7 +58,7 @@ export interface CreateHostOptions extends HostContext {
   /** A storage backend, or what to probe for: "auto" (default), "web-object", "idb", "memory" (docs/design/03 §3.4). */
   storage?: unknown;
   /**
-   * Run the storage engine in this worker (running "@graft/host/storage-worker"): OPFS random access
+   * Run the storage engine in this worker (running "@graftweb/host/storage-worker"): OPFS random access
    * needs a worker (docs/design/03 §3.2). Without one the engine runs on the page.
    */
   storageWorker?: Worker;

@@ -1,5 +1,5 @@
-import { BOOT_METHODS } from "@graft/protocol";
-import type { BootBeginRequest, BootPlan } from "@graft/protocol";
+import { BOOT_METHODS } from "@graftweb/protocol";
+import type { BootBeginRequest, BootPlan } from "@graftweb/protocol";
 import { connectLoader } from "./client.js";
 import type { BootClient } from "./client.js";
 import { BLOBS_CACHE, CURRENT_KEY, META_CACHE, PACK_LIMIT, PACK_THRESHOLD, blobKey, keysOf, packKey, pendingKey, pkgKey } from "./shared.js";

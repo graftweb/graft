@@ -1,7 +1,7 @@
 // The storage test page: a host's storage service on this page (main thread) or in a storage
 // worker, and app sessions on it, driven from tests/storage.spec.ts.
-import { StorageSession, type Directory } from "@graft/app/storage";
-import type { ChangeRecord } from "@graft/protocol";
+import { StorageSession, type Directory } from "@graftweb/app/storage";
+import type { ChangeRecord } from "@graftweb/protocol";
 import { StorageService, type StorageServiceOptions } from "../../host/src/storage/service.js";
 
 declare global {

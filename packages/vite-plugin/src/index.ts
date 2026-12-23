@@ -7,8 +7,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { formatIssues } from "@graft/pack";
-import { packDirectory } from "@graft/pack/node";
+import { formatIssues } from "@graftweb/pack";
+import { packDirectory } from "@graftweb/pack/node";
 import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";
 
@@ -68,7 +68,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
       // The dev host and the SDK are served from this plugin's dependencies, maybe outside the workspace.
       const root = resolve(user.root ?? process.cwd());
       const pkgDir = (name: string) => dirname(dirname(require.resolve(name)));
-      return { server: { fs: { allow: [searchForWorkspaceRoot(root), dirname(here), pkgDir("@graft/app"), pkgDir("@graft/host"), pkgDir("@graft/protocol")] } } };
+      return { server: { fs: { allow: [searchForWorkspaceRoot(root), dirname(here), pkgDir("@graftweb/app"), pkgDir("@graftweb/host"), pkgDir("@graftweb/protocol")] } } };
     },
     configResolved(c) {
       config = c;
@@ -89,7 +89,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
       return null;
     },
     load(id) {
-      if (id === SDK_ID) return `export * from ${JSON.stringify(require.resolve("@graft/app"))};\n`;
+      if (id === SDK_ID) return `export * from ${JSON.stringify(require.resolve("@graftweb/app"))};\n`;
       if (id === DEV_HOST_ID) {
         const stubs = stubsFile(config.root);
         // dist/dev-host/client.js once built; the source when run from the repository's tests.

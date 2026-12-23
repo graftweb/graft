@@ -1,7 +1,7 @@
 # Graft host in Tauri
 
 A Tauri 2 application that is a Graft host (docs/design/01 §10.2): createHost with the graft:// runtime and storage
-on disk from @graft/host-tauri, and the Rust plugin tauri-plugin-graft. Two apps are installed from files: one keeps
+on disk from @graftweb/host-tauri, and the Rust plugin tauri-plugin-graft. Two apps are installed from files: one keeps
 a run counter in its storage domain and exposes a method; the other calls that method through the host. The page
 checks the result, prints it on the Rust side and closes the window.
 

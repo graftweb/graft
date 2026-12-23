@@ -1,11 +1,11 @@
-# @graft/protocol
+# @graftweb/protocol
 
-> For SDK implementers and tooling. Apps and hosts import what they need from `@graft/app` and `@graft/host`, which re-export the contract helpers, `GraftError` and the shared types; the wire messages, links and stream encoding here may change between releases.
+> For SDK implementers and tooling. Apps and hosts import what they need from `@graftweb/app` and `@graftweb/host`, which re-export the contract helpers, `GraftError` and the shared types; the wire messages, links and stream encoding here may change between releases.
 
 What hosts and apps share: `GraftError` and its codes, `Source`, names and access lists, `transfer`, typed contracts, the wire messages, and the manifest's types, JSON Schema and validation.
 
 ```ts
-import { defineContract, method, event } from "@graft/protocol";   // also re-exported by @graft/app
+import { defineContract, method, event } from "@graftweb/protocol";   // also re-exported by @graftweb/app
 
 export const Erp = defineContract("erp", {
   methods: { getOrder: method<(id: string) => Order>() },

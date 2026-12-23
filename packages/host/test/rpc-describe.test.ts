@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { defineContract, describeToMarkdown, method, type CapabilityDescription } from "@graft/protocol";
+import { defineContract, describeToMarkdown, method, type CapabilityDescription } from "@graftweb/protocol";
 import { harness, sleep, type Harness } from "./rpc-harness.js";
 
 let h: Harness;

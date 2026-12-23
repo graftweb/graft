@@ -1,4 +1,4 @@
-import type { DomainId } from "@graft/protocol";
+import type { DomainId } from "@graftweb/protocol";
 import type { BaseChange } from "./backend.js";
 import type { ContentBackend, ContentWriter, RandomFile } from "./content.js";
 import type { DomainRow, JournalRow, MetaDb, MetaTxn, NodeRow, ObjectRow } from "./meta.js";

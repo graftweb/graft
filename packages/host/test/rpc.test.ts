@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { GraftError, transfer, type Source } from "@graft/protocol";
+import { GraftError, transfer, type Source } from "@graftweb/protocol";
 import { harness, sleep, type Harness } from "./rpc-harness.js";
 
 let h: Harness;
@@ -229,7 +229,7 @@ describe("methods", () => {
   });
 
   test("contracts and remote proxies", async () => {
-    const { defineContract, method } = await import("@graft/protocol");
+    const { defineContract, method } = await import("@graftweb/protocol");
     const Erp = defineContract("erp", { methods: { getOrder: method<(id: string) => { id: string }>() } });
     h = harness();
     h.router.expose(Erp, { getOrder: (id: string) => ({ id }) });

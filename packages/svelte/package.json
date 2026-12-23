@@ -1,5 +1,5 @@
 {
-  "name": "@graft/svelte",
+  "name": "@graftweb/svelte",
   "version": "0.0.0",
   "description": "Svelte bindings for Graft hosts and apps: stores, an action, context helpers",
   "keywords": [
@@ -37,14 +37,14 @@
   },
   "peerDependencies": {
     "svelte": ">=4",
-    "@graft/host": "0.0.0",
-    "@graft/app": "0.0.0"
+    "@graftweb/host": "0.0.0",
+    "@graftweb/app": "0.0.0"
   },
   "peerDependenciesMeta": {
-    "@graft/host": {
+    "@graftweb/host": {
       "optional": true
     },
-    "@graft/app": {
+    "@graftweb/app": {
       "optional": true
     }
   },

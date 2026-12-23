@@ -1,7 +1,7 @@
 // The host page of the end-to-end tests: installs packages and mounts them through the host router, driven by
 // Playwright through window.graftTest.
-import { BOOT_METHODS } from "@graft/protocol";
-import type { BootErrorReport } from "@graft/protocol";
+import { BOOT_METHODS } from "@graftweb/protocol";
+import type { BootErrorReport } from "@graftweb/protocol";
 import { createRegistry, memoryContentStore } from "../../host/src/registry/index.js";
 import { createLoaderService, localStorageHints, swRuntime } from "../../host/src/runtime/index.js";
 import type { LoaderTarget } from "../../host/src/runtime/index.js";

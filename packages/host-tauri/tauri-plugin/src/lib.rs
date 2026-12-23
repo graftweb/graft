@@ -1,6 +1,6 @@
 //! Graft for Tauri (docs/design/01 §10.2): the graft:// protocol serves each app's package on an origin of its own
 //! (graft://<key>/ on macOS and Linux), without a service worker, and the storage backend keeps file contents on disk.
-//! The JavaScript side is @graft/host-tauri: tauriRuntime() and tauriBackend().
+//! The JavaScript side is @graftweb/host-tauri: tauriRuntime() and tauriBackend().
 //!
 //! tauri::Builder::default().plugin(tauri_plugin_graft::init())
 //! and the capability "graft:default" for the host's window.

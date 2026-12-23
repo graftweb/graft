@@ -17,7 +17,7 @@ const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 async function hostBundle(entry) {
   const r = await build({
     entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline",
-    alias: { "@graft/protocol": here("../protocol/src/index.ts") },
+    alias: { "@graftweb/protocol": here("../protocol/src/index.ts") },
   });
   return r.outputFiles[0].contents;
 }
@@ -26,8 +26,8 @@ const pages = { "/": hostBundle("./src/host-page.ts"), "/full": hostBundle("./sr
 
 // The storage test page and its worker (tests/storage.spec.ts).
 const storageAlias = {
-  "@graft/protocol": here("../protocol/src/index.ts"),
-  "@graft/app/storage": here("../app/src/storage/index.ts"),
+  "@graftweb/protocol": here("../protocol/src/index.ts"),
+  "@graftweb/app/storage": here("../app/src/storage/index.ts"),
 };
 async function storageBundle(entry) {
   const r = await build({ entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline", alias: storageAlias });
@@ -38,9 +38,9 @@ const storageBundles = { "/storage.js": storageBundle("./src/storage-page.ts"), 
 // The benchmark pages (bench/bench.spec.ts): a real createHost, and the app it installs.
 const benchAlias = {
   ...storageAlias,
-  "@graft/sqlite": here("../sqlite/src/index.ts"),
-  "@graft/host": here("../host/src/index.ts"),
-  "@graft/app": here("../app/src/index.ts"),
+  "@graftweb/sqlite": here("../sqlite/src/index.ts"),
+  "@graftweb/host": here("../host/src/index.ts"),
+  "@graftweb/app": here("../app/src/index.ts"),
 };
 async function benchBundle(entry) {
   const r = await build({ entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, alias: benchAlias });

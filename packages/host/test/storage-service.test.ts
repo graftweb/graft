@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, test } from "vitest";
-import { createAppStorage, Directory, type AppStorage, type File } from "@graft/app/storage";
-import type { ChangeRecord } from "@graft/protocol";
+import { createAppStorage, Directory, type AppStorage, type File } from "@graftweb/app/storage";
+import type { ChangeRecord } from "@graftweb/protocol";
 import { idbBackend, memoryBackend } from "../src/storage/backends.js";
 import type { BroadcastLike } from "../src/storage/engine.js";
 import { MemoryLocks } from "../src/storage/locks.js";

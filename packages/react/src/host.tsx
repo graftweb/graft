@@ -21,7 +21,7 @@ import {
   type InstanceState,
   type MountOptions,
   type SubscribeOptions,
-} from "@graft/host";
+} from "@graftweb/host";
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 

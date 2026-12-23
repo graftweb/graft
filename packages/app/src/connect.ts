@@ -1,4 +1,4 @@
-import { GraftError, isGraftError } from "@graft/protocol";
+import { GraftError, isGraftError } from "@graftweb/protocol";
 import { GraftApp, type AppOptions } from "./app.js";
 import type { ConnectEndpoint, CreateAppStorage } from "./deps.js";
 

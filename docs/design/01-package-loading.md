@@ -174,7 +174,7 @@ interface FileEntry {
 | /__graft/init-<ver>.js | 加载器脚本（约 8–12 KB min），不可变文件名，长缓存 | 运行域服务器 |
 | /__graft/sw.js | Service Worker（约 10–15 KB min），Cache-Control: no-cache | 运行域服务器 |
 | /__graft/runtime.json | { "hosts": ["https://erp.example"] }：允许的 Host 源（"*" = 任意） | 运行域服务器 |
-| /__graft/sdk/app.js | @graft/app 的 ESM 构建（无构建步骤的 App 直接 import） | 运行域服务器，按版本目录长缓存 |
+| /__graft/sdk/app.js | @graftweb/app 的 ESM 构建（无构建步骤的 App 直接 import） | 运行域服务器，按版本目录长缓存 |
 | /__graft/early.js | 早期错误捕获脚本（diagnostics.early） | 运行域服务器 |
 | /__graft/env.json | 虚拟资源：hostOrigins、appId、version、contentHash、runtimeVersion | SW 生成（App SDK 校验 welcome 用，02） |
 | 其他任意路径 | App 的文件 | SW（来自包缓存）；SW 不在时服务器 catch-all 返回加载器页 |
@@ -220,10 +220,10 @@ Host SDK 创建的 iframe（默认值；Grant 决定增减）：
 
 ### 5.1 角色
 
-- **Host SDK（@graft/host）**：包注册表、Grant、包传输发送端、instanceId→appId 绑定、iframe 管理。
+- **Host SDK（@graftweb/host）**：包注册表、Grant、包传输发送端、instanceId→appId 绑定、iframe 管理。
 - **加载器（/__graft/init）**：运行域内的一次性页面：注册 SW、与 Host 握手（role:"loader"）、接收缺失 blob 写入缓存、切换当前版本、跳转或刷新。
 - **SW（/__graft/sw.js）**：按"该 client 绑定的版本"从包缓存响应 App 的所有同源请求，实现路由与响应头策略。
-- **App 页面**：普通 Web 应用；使用 @graft/app 时自行握手（role:"app"，02）。
+- **App 页面**：普通 Web 应用；使用 @graftweb/app 时自行握手（role:"app"，02）。
 
 ### 5.2 运行域内的存储布局（每个分区、每个 App 源一份）
 
@@ -245,7 +245,7 @@ Host SDK 创建的 iframe（默认值；Grant 决定增减）：
 
 ~~~mermaid
 sequenceDiagram
-  participant H as Host 页面 (@graft/host)
+  participant H as Host 页面 (@graftweb/host)
   participant F as iframe 文档（加载器页）
   participant S as SW (/__graft/sw.js)
   participant N as 运行域服务器
@@ -274,7 +274,7 @@ sequenceDiagram
   F->>H: graft.boot.ready {contentHash}
   F->>F: location.reload()（URL 不变，这次由 SW 响应；状态 → booting）
   Note over F,S: 导航请求 → SW 以 resultingClientId 绑定 current → 按路由规则返回 App 文档
-  Note over F,H: App 文档用 @graft/app 再次 hello(role:"app") 建立新 Channel，connect()+ready() 后状态 → ready；Host 以 iframe load 事件判定旧 Channel 关闭
+  Note over F,H: App 文档用 @graftweb/app 再次 hello(role:"app") 建立新 Channel，connect()+ready() 后状态 → ready；Host 以 iframe load 事件判定旧 Channel 关闭
 ~~~
 
 要点：
@@ -399,7 +399,7 @@ SW 给 App 文档加的 CSP（例如 connect-src 限制外连）能挡住大多�
 
 ### 7.3 休眠与回收（04 §SDK.8.4）
 
-每个活着的 iframe 都有渲染进程开销（12）。04 的 hibernate()（及 maxLiveInstances 的 LRU）移除 iframe、保留 AppInstance 记录与最后路由；resume() 以最后路由直达重建（5.5，通常是热启动）。最后路由由 @graft/app 在 history 变化时上报（instance.on("navigate")）；不用 SDK 的 App 回到入口。移除前 Host 定向发出可等待、不可取消的 graft.lifecycle.suspend（02；App 不能否决休眠，只能在时限内保存状态；App SDK 封装为 app.onSuspend，时限 3 s），恢复后发 graft.lifecycle.resume（app.onResume）。
+每个活着的 iframe 都有渲染进程开销（12）。04 的 hibernate()（及 maxLiveInstances 的 LRU）移除 iframe、保留 AppInstance 记录与最后路由；resume() 以最后路由直达重建（5.5，通常是热启动）。最后路由由 @graftweb/app 在 history 变化时上报（instance.on("navigate")）；不用 SDK 的 App 回到入口。移除前 Host 定向发出可等待、不可取消的 graft.lifecycle.suspend（02；App 不能否决休眠，只能在时限内保存状态；App SDK 封装为 app.onSuspend，时限 3 s），恢复后发 graft.lifecycle.resume（app.onResume）。
 
 ## 8. 版本、更新与缓存
 
@@ -494,7 +494,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 #### 10.2.1 验证结果与计划
 
-**实现**：@graft/host-tauri（packages/host-tauri）与其 Rust 插件 tauri-plugin-graft。tauriRuntime() 是 pushesPackages 为 false 的 RuntimeProvider：挂载前把包里尚缺的文件按内容 hash 复制进插件的包仓库（<app data>/graft/packages），再把 graft://<key> 绑定到该版本（路由、头规则、Grant 派生的 CSP、env.json）；没有加载器与 SW，prefetch 即复制与绑定。包文件因此在 Host 的注册表与插件包仓库各存一份（按 hash 去重，典型包很小），换来协议处理器与 Host 存储格式的解耦。tauriBackend() 是"IndexedDB 元数据 + 原生文件内容"的树后端（03 的 TreeBackend，内容在 <app data>/graft/objects）。无构建 App 用的 /__graft/sdk/ 由宿主应用随前端资源打包，协议处理器从应用资源中提供。examples/tauri 用它们跑完整的 createHost 流程：两个 App 经 Router 就绪、App 经 Host 调用另一个 App、存储跨重启保留、大文件内容落在磁盘对象目录，Linux 上全部通过。
+**实现**：@graftweb/host-tauri（packages/host-tauri）与其 Rust 插件 tauri-plugin-graft。tauriRuntime() 是 pushesPackages 为 false 的 RuntimeProvider：挂载前把包里尚缺的文件按内容 hash 复制进插件的包仓库（<app data>/graft/packages），再把 graft://<key> 绑定到该版本（路由、头规则、Grant 派生的 CSP、env.json）；没有加载器与 SW，prefetch 即复制与绑定。包文件因此在 Host 的注册表与插件包仓库各存一份（按 hash 去重，典型包很小），换来协议处理器与 Host 存储格式的解耦。tauriBackend() 是"IndexedDB 元数据 + 原生文件内容"的树后端（03 的 TreeBackend，内容在 <app data>/graft/objects）。无构建 App 用的 /__graft/sdk/ 由宿主应用随前端资源打包，协议处理器从应用资源中提供。examples/tauri 用它们跑完整的 createHost 流程：两个 App 经 Router 就绪、App 经 Host 调用另一个 App、存储跨重启保留、大文件内容落在磁盘对象目录，Linux 上全部通过。
 
 **Linux（已验证）**：最初的技术验证是一个最小的 Tauri 2 应用（tauri 2.13、wry 0.58、WebKitGTK 2.52，Ubuntu 24.04，xvfb 下运行）：自定义协议 graft:// 从内存出两个 App 的包，主页面（tauri://localhost）以与 Web 相同的 sandbox 嵌入 graft://appa/ 与 graft://appb/deep/link。全部检查通过：
 

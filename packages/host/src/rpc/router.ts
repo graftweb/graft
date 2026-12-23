@@ -61,7 +61,7 @@ import {
   type WelcomeMessage,
   type WireError,
   type WireTarget,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
 // ------------------------------------------------------------------ types
 

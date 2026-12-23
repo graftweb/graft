@@ -5,7 +5,7 @@ export type Invoke = <T = unknown>(cmd: string, args?: Record<string, unknown> |
 export function tauriInvoke(given?: Invoke): Invoke {
   if (given) return given;
   const internals = (globalThis as { __TAURI_INTERNALS__?: { invoke: Invoke } }).__TAURI_INTERNALS__;
-  if (!internals) throw new Error("@graft/host-tauri runs in a Tauri webview (no __TAURI_INTERNALS__ here)");
+  if (!internals) throw new Error("@graftweb/host-tauri runs in a Tauri webview (no __TAURI_INTERNALS__ here)");
   return (cmd, args, options) => internals.invoke(cmd, args, options);
 }
 

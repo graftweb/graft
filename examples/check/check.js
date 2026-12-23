@@ -1,7 +1,7 @@
 // The browser check (examples/README.md): runtime, communication and storage probes in this browser,
 // as a table and as JSON to send back. Each probe records ok (true/false, null when it does not apply),
 // a value and how long it took.
-import { createHost } from "@graft/host";
+import { createHost } from "@graftweb/host";
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);

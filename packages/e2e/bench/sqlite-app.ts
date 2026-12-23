@@ -1,13 +1,13 @@
 // An app with SQLite on Graft storage (tests/sqlite.spec.ts).
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
-import { connect } from "@graft/app";
-import { openDatabase } from "@graft/sqlite";
+import { connect } from "@graftweb/app";
+import { openDatabase } from "@graftweb/sqlite";
 
 const app = await connect();
 const t0 = performance.now();
 const sqlite3 = await (sqlite3InitModule as unknown as (o?: object) => Promise<any>)({ locateFile: () => "/sqlite3.wasm", print: () => undefined, printErr: () => undefined });
 const initMs = performance.now() - t0;
-const root = (await app.storage.app()) as import("@graft/app").Directory;
+const root = (await app.storage.app()) as import("@graftweb/app").Directory;
 const r = (x: number) => Math.round(x * 10) / 10;
 
 app.expose(

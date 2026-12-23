@@ -1,5 +1,5 @@
-import type { Directory, File, FileHandle as StorageFileHandle } from "@graft/app/storage";
-import type { NodeInfo } from "@graft/protocol";
+import type { Directory, File, FileHandle as StorageFileHandle } from "@graftweb/app/storage";
+import type { NodeInfo } from "@graftweb/protocol";
 
 /** An error shaped like Node's file system errors, with the Graft error as its cause. */
 export class FsError extends Error {

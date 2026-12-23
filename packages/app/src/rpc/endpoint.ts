@@ -38,7 +38,7 @@ import {
   type Subscription,
   type Target,
   type WireTarget,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 
 export type MethodImpl = (...args: any[]) => unknown;
 

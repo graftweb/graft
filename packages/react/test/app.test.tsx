@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { GraftApp } from "../../app/src/app.js";
 import { createStandaloneEndpoint } from "../../app/src/standalone.js";
-import type { GraftApp as GraftAppType } from "@graft/app";
+import type { GraftApp as GraftAppType } from "@graftweb/app";
 import { GraftProvider, useGraft, useGraftEvent, useGraftMethod, useGraftRouteSync, useStorageFile } from "../src/app.js";
 
 afterEach(() => cleanup());

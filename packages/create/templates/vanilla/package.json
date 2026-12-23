@@ -7,6 +7,6 @@
     "pack": "graft pack app -o {{id}}.graft"
   },
   "devDependencies": {
-    "@graft/pack": "^{{graftVersion}}"
+    "@graftweb/pack": "^{{graftVersion}}"
   }
 }

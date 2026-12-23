@@ -11,7 +11,7 @@ export const BOOT_METHODS = {
 } as const;
 
 export interface BootBeginRequest {
-  /** Version of @graft/runtime serving the loader. */
+  /** Version of @graftweb/runtime serving the loader. */
   runtime: string;
   /** Packages (contentHash) whose files the runtime origin's cache already holds completely. */
   have: Hash[];

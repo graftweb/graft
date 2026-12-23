@@ -106,7 +106,7 @@ fn range(h: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
 }
 
 /// The app SDK for apps without a build step (/__graft/sdk/app.js and its chunks): the host application ships the
-/// files of @graft/runtime's dist/site/__graft/sdk/ among its frontend assets, at the same path.
+/// files of @graftweb/runtime's dist/site/__graft/sdk/ among its frontend assets, at the same path.
 pub type SdkAsset<'a> = &'a dyn Fn(&str) -> Option<(Vec<u8>, String)>;
 
 pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request<Vec<u8>>) -> Response<Vec<u8>> {

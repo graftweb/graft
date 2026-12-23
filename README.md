@@ -10,16 +10,16 @@ Status: in development. Guide: [docs/guide](docs/guide/README.md). Design: [docs
 
 | Package | |
 |---|---|
-| [`@graft/host`](packages/host) | Host SDK, and `<graft-app>` (`@graft/host/element`) |
-| [`@graft/app`](packages/app) | App SDK |
-| [`@graft/protocol`](packages/protocol) | Shared protocol, contracts, manifest and error types |
-| [`@graft/runtime`](packages/runtime) | Runtime origin: loader and service worker |
-| [`@graft/react`](packages/react) | React bindings |
-| [`@graft/pack`](packages/pack) | Build and check packages; the `graft` command |
-| [`@graft/vite-plugin`](packages/vite-plugin) | Vite plugin: manifest, simulated host, `.graft` on build |
-| [`create-graft-app`](packages/create-graft-app) | `npm create graft-app` |
-| [`@graft/app-fs`](packages/app-fs) | `node:fs/promises`-style API over app storage |
-| [`@graft/devtools`](packages/devtools) | A debugging panel for host pages |
+| [`@graftweb/host`](packages/host) | Host SDK, and `<graft-app>` (`@graftweb/host/element`) |
+| [`@graftweb/app`](packages/app) | App SDK |
+| [`@graftweb/protocol`](packages/protocol) | Shared protocol, contracts, manifest and error types |
+| [`@graftweb/runtime`](packages/runtime) | Runtime origin: loader and service worker |
+| [`@graftweb/react`](packages/react) | React bindings |
+| [`@graftweb/pack`](packages/pack) | Build and check packages; the `graft` command |
+| [`@graftweb/vite-plugin`](packages/vite-plugin) | Vite plugin: manifest, simulated host, `.graft` on build |
+| [`@graftweb/create`](packages/create) | `npm create @graftweb` |
+| [`@graftweb/app-fs`](packages/app-fs) | `node:fs/promises`-style API over app storage |
+| [`@graftweb/devtools`](packages/devtools) | A debugging panel for host pages |
 
 ## Development
 

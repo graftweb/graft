@@ -19,7 +19,7 @@ import {
   type SessionLimits,
   type Source,
   type StorageEstimate,
-} from "@graft/protocol";
+} from "@graftweb/protocol";
 import type { BackendFile, BaseChange, DomainStore, Mutation, StorageBackend, Upload } from "./backend.js";
 import { acquire, type HeldLock, type LockManagerLike } from "./locks.js";
 

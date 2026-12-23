@@ -49,7 +49,7 @@ export class Frame implements FrameLike {
   removeEventListener(_t: "load", l: () => void) {
     this.loads.delete(l);
   }
-  /** A document in this frame connects, as @graft/app's connect() does. */
+  /** A document in this frame connects, as @graftweb/app's connect() does. */
   async open(): Promise<GraftApp> {
     this.self = new FakeWindow();
     for (const l of this.loads) l();

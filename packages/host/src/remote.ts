@@ -1,4 +1,4 @@
-import { isContract, type CallOptions, type Contract, type RemoteMethod, type RemoteOf } from "@graft/protocol";
+import { isContract, type CallOptions, type Contract, type RemoteMethod, type RemoteOf } from "@graftweb/protocol";
 
 /** A remote without a contract: any property is a method of that name. */
 export type DynamicRemote = Record<string, RemoteMethod<(...args: any[]) => any>>;

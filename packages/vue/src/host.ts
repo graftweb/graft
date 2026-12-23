@@ -1,5 +1,5 @@
 /**
- * Vue bindings for the host side (docs/design/04 §SDK.6.3), the counterpart of @graft/react/host.
+ * Vue bindings for the host side (docs/design/04 §SDK.6.3), the counterpart of @graftweb/react/host.
  */
 import {
   defineComponent,
@@ -28,7 +28,7 @@ import {
   type InstanceState,
   type MountOptions,
   type SubscribeOptions,
-} from "@graft/host";
+} from "@graftweb/host";
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 

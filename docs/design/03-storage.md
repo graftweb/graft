@@ -3,7 +3,7 @@
 > 返回 [设计总览](README.md)
 
 > 本章覆盖：宿主侧存储后端抽象、存储域（app 私有 / shared 命名共享）与权限、App 侧面向对象 API、协议、大文件流式读写与零拷贝、并发/原子性/锁、多标签页、配额、变更通知，以及风险、可优化点、资源/性能估算和设计决策。
-> 术语沿用共同约定：Host、App、实例（Instance）、Channel、存储域（Storage Domain：`app:<appId>`、`shared:<name>`）。包名：`@graft/host`、`@graft/app`、`@graft/protocol`。
+> 术语沿用共同约定：Host、App、实例（Instance）、Channel、存储域（Storage Domain：`app:<appId>`、`shared:<name>`）。包名：`@graftweb/host`、`@graftweb/app`、`@graftweb/protocol`。
 
 ## 3.1 目标与非目标
 
@@ -26,7 +26,7 @@
 ```text
  App iframe（运行域）                         Host 页面（Host 源，信任域）
 ┌──────────────────────┐   Channel(02)   ┌──────────────────────────────────────────┐
-│ @graft/app            │◄──────────────►│ @graft/host: StorageService（控制面）     │
+│ @graftweb/app            │◄──────────────►│ @graftweb/host: StorageService（控制面）     │
 │  storage.app() ────┐  │  graft.fs.connect│  · 身份 → 授权（域/ACL/策略/配额）       │
 │  storage.shared()  │  │                 │  · 为实例创建“存储端口”并绑定身份       │
 │  Directory / File  │  │                 └──────────────┬───────────────────────────┘
@@ -146,7 +146,7 @@
 - **WebObjectBackend（内置 Web 实现）**：内部不是“OPFS 目录树镜像”，而是“IndexedDB 元数据 + OPFS 内容对象”，对外仍实现树级接口。理由见 §3.4.3。
 
 ```ts
-// @graft/protocol（类型）· @graft/host 导出接口供自定义实现
+// @graftweb/protocol（类型）· @graftweb/host 导出接口供自定义实现
 export interface StorageBackend {
   readonly kind: string;                 // "web-object" | "idb" | "memory" | "tauri" | ...
   readonly caps: BackendCaps;
@@ -223,7 +223,7 @@ Storage Worker 启动时按顺序探测（结果写入 `host.storage.info()`，�
 3. IDB 也不可用/卡死（WebKit 站点数据损坏时可能永不返回，WebPod 项目有同样经验；超时 10 s）→ **MemoryBackend**，`info().persistent = false`，并发出 `storage-degraded` 事件，App 侧 `storage.persistent === false`。
 4. 已有数据的位置优先：若 IDB 元数据显示某域的内容在 OPFS 而本次 OPFS 打开失败，则**重试（250 ms × 20）后失败报错，而不是悄悄换到空的新后端**（WebPod 项目早期版本的教训：回退到空存储等于“数据丢失”）。
 
-- 实现：每个 IndexedDB 数据库在首次打开时记下内容位置（`counters.contents = "opfs" | "idb"`），之后只按记下的位置打开；OPFS 内容所在的库遇到 OPFS 拒绝时按上面第 4 条重试后报错。Host 主线程上没有 SAH，`auto` 在主线程选 IdbBackend；要用 OPFS 需以 `createStorageService({ worker })` 在 Storage Worker 中运行引擎（入口 `@graft/host/storage-worker`）。同一 Host 应始终用同一种方式，否则会停留在先记下的位置。
+- 实现：每个 IndexedDB 数据库在首次打开时记下内容位置（`counters.contents = "opfs" | "idb"`），之后只按记下的位置打开；OPFS 内容所在的库遇到 OPFS 拒绝时按上面第 4 条重试后报错。Host 主线程上没有 SAH，`auto` 在主线程选 IdbBackend；要用 OPFS 需以 `createStorageService({ worker })` 在 Storage Worker 中运行引擎（入口 `@graftweb/host/storage-worker`）。同一 Host 应始终用同一种方式，否则会停留在先记下的位置。
 
 Tauri：使用者传入 `createHost({ storage: tauriBackend({ root: "$APPDATA/graft" }) })`（与 04/对齐表一致；Web 内置后端对应 `webObjectBackend()`（默认）/ `idbBackend()` / `memoryBackend()`）。Tauri 后端可在 Host 主线程实现（调用 `invoke` 到 Rust），此时数据面端口连接到 Host 主线程的 FsEngine；接口不变。
 
@@ -263,14 +263,14 @@ OPFS：`graft/objects/<hh>/<contentId>`，`contentId` 为随机 128 bit（不是
 - 写入流程（整文件）：① 在 `objects` 记 `state:"writing"` → ② 写 OPFS 对象（`createWritable` 或 SAH）并 flush → ③ 一个 IDB 事务：检查 ifMatch、更新 node、新对象 `live`、旧对象 `refs--`（为 0 则 `doomed`）、更新域 usage、追加 journal。崩溃在 ③ 之前：留下 `writing` 孤儿，下次启动 GC 清除；③ 之后：新内容完整。
 - GC：`doomed` 对象在没有读者持有时删除（读者持有共享 Web Lock `graft:obj:<id>`，GC 用 `ifAvailable` 独占锁探测）。启动时与空闲时扫描 `byState`。
 
-## 3.5 App 侧面向对象 API（@graft/app）
+## 3.5 App 侧面向对象 API（@graftweb/app）
 
 ### 3.5.1 入口与对象模型
 
 `Directory` / `File` 是**值对象**：只包含 `{ domain, path }` 与对 SDK 会话的引用，可随意创建、比较、序列化，**无生命周期、不占 Host 资源**；不存在“句柄过期”问题。作为方法参数/事件 payload 传给另一个 App 时，只传 `{ domain, path }`：接收方 SDK 反序列化后绑定**接收方自己的**存储会话，每次操作按接收方的授权检查（无授权即 `E_STORAGE_DENIED`）——传递对象不能转授访问权；跨 App 借用单个文件走 §3.13 D4 的 `graft.fs.share`（后续阶段）。只有 `open()` 得到的 `FileHandle` 与流是 Host 侧资源，需要关闭（支持 `await using` / `Symbol.asyncDispose`；实例断开时 Host 兜底回收）。
 
 ```ts
-import { connect } from "@graft/app";
+import { connect } from "@graftweb/app";
 const app = await connect();
 const storage = app.storage;
 
@@ -285,7 +285,7 @@ const f = dir.file("inv-0001.json");
 // 读写（整文件，原子替换）
 await f.writeJSON({ total: 42 });
 await f.writeText("hello");
-await f.write(transfer(bytes));                 // 零拷贝：与方法调用一致的 transfer() 标记（@graft/protocol，02 §5.3），之后调用方 buffer 被 detach
+await f.write(transfer(bytes));                 // 零拷贝：与方法调用一致的 transfer() 标记（@graftweb/protocol，02 §5.3），之后调用方 buffer 被 detach
 await f.write(bytes, { transfer: true });       // 等价简写（存储 API 专有，对齐表 §1 登记）
 await f.write(blobFromInput);                   // Blob/File：字节不经 App JS
 await f.write(readableStream, { sizeHint });    // 流式
@@ -367,12 +367,12 @@ storage.persistent;         // 后端是否持久（Memory 回退时为 false）
 
 下文为简洁起见仍以 errno 名指代（如 ENOENT = `E_STORAGE_NOT_FOUND`）。
 
-### 3.5.3 适配层（可选包 `@graft/app-fs`）
+### 3.5.3 适配层（可选包 `@graftweb/app-fs`）
 
 为 AI 生成代码与现有库降低门槛：
 
 - `fs.promises` 子集映射到上面的对象 API（已实现：`createFs(directory)`，含 readFile/writeFile/appendFile/readdir(withFileTypes)/stat/lstat/mkdir/rm/rmdir/unlink/rename/copyFile/access/exists/open；错误带 Node 的 `code`/`syscall`/`path`，`cause` 为 GraftError；`rename` 按 Node 语义覆盖目标；权限与链接不支持）；
-- **SQLite**（包 `@graft/sqlite`，官方 `@sqlite.org/sqlite-wasm` 为 peer 依赖）：`openDatabase(sqlite3, file, { flushMs?, maxBytes?, readOnly?, snapshotBytes? })` 返回标准 `oo1.DB`，另有 `await db.flush()`、`await db.close()`。
+- **SQLite**（包 `@graftweb/sqlite`，官方 `@sqlite.org/sqlite-wasm` 为 peer 依赖）：`openDatabase(sqlite3, file, { flushMs?, maxBytes?, readOnly?, snapshotBytes? })` 返回标准 `oo1.DB`，另有 `await db.flush()`、`await db.close()`。
   - 约束：官方构建的 VFS 方法是同步的，Graft 存储是跨进程异步消息；没有跨源隔离（SAB + Atomics）就不能在 VFS 调用里等待。官方 `opfs` VFS 也因此要求 COOP/COEP，`opfs-sahpool` 则把数据放进 App 自己的运行域（与“数据在 Host 侧”相悖）。所以数据库**整个放在内存**（打开时整文件读入），变更**按序后写**。
   - **内存上限** `maxBytes`（默认 256 MiB）：打开时文件更大即报 `E_STORAGE_UNSUPPORTED`（`detail: { size, maxBytes }`），运行中写过上限 SQLite 得到 `SQLITE_FULL`。
   - **持久化滞后**：打开时 ≤ `snapshotBytes`（默认 16 MiB）的库在每次 sync 后整文件原子写入（多个提交合并为一次写，日志不落盘）；更大的库按页写：每个文件两次 sync 之间的写与截断成为一个有序操作（相邻脏页合并为 ≤ 64 KiB 的写，经 rw 句柄写入并 `flush`），回滚日志整文件写在它保护的页之前、删除在之后，所以落盘的总是 SQLite 请求序列的一个前缀，等价于在那一刻断电，由 SQLite 自己的日志恢复。两种方式下，已提交事务落盘的滞后都 ≤ `flushMs`（默认 50 ms）加写入时间；`await db.flush()` 等待落盘。某次写失败后不再写后续操作（否则不再是前缀），下一次 sync 向 SQLite 报 `SQLITE_IOERR`。
@@ -398,7 +398,7 @@ App                      Host(主线程)                         Storage Worker
 
 ### 3.6.2 消息格式
 
-数据面使用紧凑的请求/响应（不复用 02 的通用方法层，以便专门优化批处理与流；但沿用相同的错误序列化格式）。实现的完整类型见 `@graft/protocol` 的 `FsRequest` / `FsResponse` / `FsNotice`：整文件 `read`（可带 offset/length）/`write`/`blob`，句柄 `open` 与 `h.read|h.write|h.truncate|h.flush|h.stat|h.close`，流式写 `ws.open|ws.write|ws.close|ws.abort`，以及 `stat|list|mkdir|remove|move|copy|setMeta|batch|estimate|lock|unlock|cancel`；推送为 `{ notice: "revoked" | "closed" }`。设计时的草图如下：
+数据面使用紧凑的请求/响应（不复用 02 的通用方法层，以便专门优化批处理与流；但沿用相同的错误序列化格式）。实现的完整类型见 `@graftweb/protocol` 的 `FsRequest` / `FsResponse` / `FsNotice`：整文件 `read`（可带 offset/length）/`write`/`blob`，句柄 `open` 与 `h.read|h.write|h.truncate|h.flush|h.stat|h.close`，流式写 `ws.open|ws.write|ws.close|ws.abort`，以及 `stat|list|mkdir|remove|move|copy|setMeta|batch|estimate|lock|unlock|cancel`；推送为 `{ notice: "revoked" | "closed" }`。设计时的草图如下：
 
 ```ts
 type FsRequest =
@@ -633,7 +633,7 @@ type FsResponse =
 
 - **01 加载/运行域**：每 appId 独立运行源，instanceId→appId 由 Host 的包注册表确定；运行域只放可重建的包缓存（Cache Storage）与 SW，用户数据全在 Host 源；清单 `graft.json` 顶层 `storage` 段（`quota`、`shared[{ name, access: "r" | "rw" }]`、可选 `serve`）；派生 appId（草稿）有独立私有域；包仓库使用 `host.storage.system("packages")` 的内容寻址存储（§3.3.4）。
 - **02 通信**：`graft.fs.connect` / `graft.fs.requestShared` 为保留命名空间中的 Host 内置方法，调用者身份由 Host 注入；方法结果可转移 `MessagePort`（数据面端口）；实例断开钩子用于回收端口、句柄、锁、流。数据面端口协议由本章定义，错误形状沿用 `GraftError`；流在数据面上以请求流水线实现，语义同 PortStream（02 §8.1，§3.6.3）；变更通知用 Host 内置事件 `graft.fs.change` 的订阅 filter 定向投递（02 §6.5）。
-- **04 SDK**：App 侧 `app.storage.app()` / `app.storage.shared(name)`（`app = await connect()`，均 async，返回 `Directory`），存储 API 位于子入口 `@graft/app/storage`；Host 侧 `HostStorage`（§3.3.3，含 `domain(id).root()` / `usage()`）；`createHost({ storage, policy: { sharedStorage, storageQuota } })`，`storage` 省略时自动探测（§3.4.2），内置后端 `webObjectBackend()` / `idbBackend()` / `memoryBackend()`，Tauri 用 `tauriBackend()`；错误码 `E_STORAGE_*`（§3.5.2，附录 §4）；`useStorageFile` 基于 `file.watch()`；`watch()` 返回 `Subscription`（附录 §2）；`ChangeRecord.by` 用统一的 `Source` 形状（附录 §3）；时长选项统一以 `Ms` 结尾（`timeoutMs`、`maxHoldMs`）。
+- **04 SDK**：App 侧 `app.storage.app()` / `app.storage.shared(name)`（`app = await connect()`，均 async，返回 `Directory`），存储 API 位于子入口 `@graftweb/app/storage`；Host 侧 `HostStorage`（§3.3.3，含 `domain(id).root()` / `usage()`）；`createHost({ storage, policy: { sharedStorage, storageQuota } })`，`storage` 省略时自动探测（§3.4.2），内置后端 `webObjectBackend()` / `idbBackend()` / `memoryBackend()`，Tauri 用 `tauriBackend()`；错误码 `E_STORAGE_*`（§3.5.2，附录 §4）；`useStorageFile` 基于 `file.watch()`；`watch()` 返回 `Subscription`（附录 §2）；`ChangeRecord.by` 用统一的 `Source` 形状（附录 §3）；时长选项统一以 `Ms` 结尾（`timeoutMs`、`maxHoldMs`）。
 
 ## 3.15 实现阶段建议的基准与测试
 

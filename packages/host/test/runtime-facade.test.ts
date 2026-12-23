@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BOOT_METHODS } from "@graft/protocol";
+import { BOOT_METHODS } from "@graftweb/protocol";
 import { createRegistry, memoryContentStore } from "../src/registry/index.js";
 import { facadeRegistry, graftRuntime, memoryHints, swRuntime } from "../src/runtime/index.js";
 import type { Dom, Router } from "../src/deps.js";
