@@ -12,6 +12,7 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | [Storage](storage.md) | keep an app's files, share files between apps |
 | [The runtime origin](runtime-origin.md) | deploy where apps run, or use the public one |
 | [React and `<graft-app>`](react.md) | use the React bindings or the custom element |
+| [Vue and Svelte](vue-svelte.md) | use the Vue or Svelte bindings |
 | [Apps written by AI](ai-apps.md) | let an assistant generate, check, preview and publish apps |
 
 ## The pieces
@@ -35,6 +36,8 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | `@graft/protocol` | errors, contracts (`defineContract`), the manifest's types and JSON Schema |
 | `@graft/runtime` | the runtime origin's static site |
 | `@graft/react` | React bindings (`/host`, `/app`) |
+| `@graft/vue` | Vue bindings (`/host`, `/app`) |
+| `@graft/svelte` | Svelte bindings: an action and stores (`/host`, `/app`) |
 | `@graft/pack` | build and check packages, in the browser or with the `graft` command |
 | `@graft/vite-plugin` | `graft.json`, a simulated host in development, a `.graft` on build |
 | `create-graft-app` | `npm create graft-app` |

@@ -15,6 +15,8 @@
     "packages/create-graft-app",
     "packages/e2e",
     "packages/react",
+    "packages/vue",
+    "packages/svelte",
     "packages/devtools"
   ],
   "scripts": {
@@ -31,12 +33,15 @@
     "@types/node": "^22.20.8",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
+    "@vue/test-utils": "^2.6.0",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^15.11.7",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "svelte": "^5.63.0",
     "typescript": "^5.6.0",
     "vite": "^6.4.6",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "vue": "^3.5.48"
   }
 }

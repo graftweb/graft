@@ -489,7 +489,7 @@ function Page() {
 
 ### SDK.6.3 其他框架
 
-Vue（`provideGraft`/`useGraft` 组合式函数）、Svelte（store）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
+Vue（`@graft/vue`：`<GraftHostProvider>`/`<GraftApp>` 组件与 `provideGraftHost`/`useHostMethod` 等组合式函数；App 侧 `<GraftProvider>`、`useGraft`/`useRemote`/`useGraftEvent`/`useStorageFile`、`useGraftRouteSync(router)` 对接 vue-router）、Svelte（`@graft/svelte`：纯模块、兼容 Svelte 4/5——Host 侧 `use:graftApp` action 与 `instanceOf`/`instanceState` store，App 侧 `setGraft`/`getGraft`/`graftContext(app)`、`storageFile` store、`onGraftEvent`/`graftMethod`/`graftRouteSync`，在组件初始化中调用时随组件销毁自动清理）、Web Component `<graft-app app-id="...">`（Host 侧，免框架，适合嵌入任意页面）。Web Component 版本放在 `@graft/host/element`：`defineGraftElement(host, name = "graft-app")` 注册元素；属性 `app-id`、`instance-id`、`route`、`version`、`keep-alive`、`params`（JSON），`route`/`params` 变化即 `navigate`/`setParams`；在文档中移动元素保留实例，移除则终止（`keep-alive` 时休眠）；事件 `graft-state`、`graft-navigate`、`graft-error`，`element.instance` 为 `AppInstance`。
 
 ## SDK.7 AI 生成 App 的友好性
 

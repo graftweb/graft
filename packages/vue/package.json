@@ -1,0 +1,54 @@
+{
+  "name": "@graft/vue",
+  "version": "0.0.0",
+  "description": "Vue bindings for Graft hosts and apps",
+  "keywords": [
+    "graft",
+    "vue",
+    "sandbox",
+    "iframe",
+    "micro-frontends"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/vue"
+  },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/vue#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
+  "type": "module",
+  "exports": {
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
+    "./app": {
+      "types": "./dist/app.d.ts",
+      "default": "./dist/app.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "vue": ">=3.3",
+    "@graft/host": "0.0.0",
+    "@graft/app": "0.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@graft/host": {
+      "optional": true
+    },
+    "@graft/app": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
