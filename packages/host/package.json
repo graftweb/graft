@@ -15,6 +15,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./storage-worker": {
+      "types": "./dist/storage/worker-entry.d.ts",
+      "default": "./dist/storage/worker-entry.js"
     }
   },
   "files": [
@@ -25,6 +29,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@graft/protocol": "0.0.0"
+    "@graft/protocol": "0.0.0",
+    "@graft/app": "0.0.0"
   }
 }
