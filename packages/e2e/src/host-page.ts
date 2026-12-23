@@ -8,7 +8,8 @@ import type { LoaderTarget } from "../../host/src/runtime/index.js";
 import { createRouter } from "../../host/src/rpc/index.js";
 
 const registry = createRegistry({ store: memoryContentStore() });
-const runtime = swRuntime({ origin: location.protocol + "//{app}." + location.host });
+// ?runtime=<origin template> runs the tests against another runtime origin, such as a deployed one.
+const runtime = swRuntime({ origin: new URLSearchParams(location.search).get("runtime") ?? location.protocol + "//{app}." + location.host });
 const loads = new Map<string, LoaderTarget>();
 const errors: BootErrorReport[] = [];
 const readies: string[] = [];

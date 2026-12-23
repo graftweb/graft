@@ -17,8 +17,10 @@ const app = (id: string, version: string, extra: Record<string, string> = {}, ma
   ...extra,
 });
 
+/** GRAFT_E2E_RUNTIME=https://{app}.graftrun.top runs the suite against that runtime origin instead of the local one. */
 async function open(page: Page) {
-  await page.goto("/");
+  const rt = process.env.GRAFT_E2E_RUNTIME;
+  await page.goto("/" + (rt ? "?runtime=" + encodeURIComponent(rt) : ""));
   await expect(page).toHaveTitle("ready");
 }
 
