@@ -1,0 +1,36 @@
+/**
+ * Internals for Graft's own tooling (the Vite plugin's simulated host, tests, benchmarks): the router, the storage
+ * service and engine, and the host's assembly. No stability guarantee between releases; hosts use @graft/host.
+ */
+export * from "./rpc/index.js";
+export {
+  FsEngine,
+  MemoryLocks,
+  StorageService,
+  casOnDirectory,
+  casOnStore,
+  contentStore,
+  createStorageService,
+  localEngine,
+  ownsNamespace,
+  parseQuota,
+  serveStorageWorker,
+  workerEngine,
+} from "./storage/index.js";
+export type {
+  BroadcastLike,
+  CasDomain,
+  EngineHandle,
+  EngineOptions,
+  LockManagerLike,
+  LockOptions,
+  PortLike,
+  SessionSpec,
+  StorageRouter,
+  StorageServiceHost,
+  StorageServiceOptions,
+  WorkerEngineOptions,
+} from "./storage/index.js";
+export { assembleHost, capPlan, capRuntime } from "./create.js";
+export { createHostWith } from "./host.js";
+export type { HostComponents } from "./host.js";

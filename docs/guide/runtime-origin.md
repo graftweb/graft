@@ -20,7 +20,7 @@ Build the site:
 npm run build -w @graft/runtime      # writes packages/runtime/dist/site/
 ```
 
-It is plain files with `_headers` and `_redirects` for Netlify and Cloudflare Pages, and `nginx.conf.example`. You need:
+It is plain files with `_headers` and `_redirects` for Netlify and Cloudflare Pages, and `nginx.conf.example`; from npm, `siteDir()` of `@graft/runtime/node` is where they are, and each release has them as `graft-runtime-site-X.Y.Z.tgz`. You need:
 
 1. **A domain of its own**, a different site from every host (not a subdomain of the host's domain): for example `graftrun.example` while the host is `erp.example.com`.
 2. **Wildcard DNS and a wildcard certificate** for `*.graftrun.example`.

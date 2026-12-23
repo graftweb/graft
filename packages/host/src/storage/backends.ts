@@ -1,5 +1,5 @@
 import type { BackendInfo, StorageBackend } from "./backend.js";
-import { MemoryContent } from "./content.js";
+import { MemoryContent, type ContentBackend } from "./content.js";
 import { IdbContent, IdbMetaDb, openDatabase } from "./idb.js";
 import { defaultLocks, type LockManagerLike } from "./locks.js";
 import { MemoryMetaDb } from "./meta.js";
@@ -90,6 +90,29 @@ export async function webObjectBackend(o: IdbBackendOptions = {}): Promise<Stora
   }
   return new TreeBackend(
     treeOptions(o, { kind: "web-object", meta: new IdbMetaDb(db), content: new OpfsContent(), persistent: true, crossContext: true, estimate: browserEstimate }),
+  );
+}
+
+export interface IdbTreeBackendOptions extends IdbBackendOptions {
+  /** Where file contents live: a native object store (Tauri), a remote one, ... */
+  content: ContentBackend;
+  /** Backend kind, as BackendInfo reports it. */
+  kind: string;
+  persistent?: boolean;
+  estimate?: () => Promise<{ usage: number; quota: number; persisted: boolean }>;
+}
+
+/**
+ * Metadata in IndexedDB, file contents in the given content backend (docs/design/03 §3.4.1): the base of backends
+ * that keep contents outside the browser's storage, such as Tauri's. Use a database name of its own.
+ */
+export async function idbTreeBackend(o: IdbTreeBackendOptions): Promise<StorageBackend> {
+  const db = await openDatabase(o.indexedDB ?? indexedDB, o.name);
+  return new TreeBackend(
+    treeOptions(o, {
+      kind: o.kind, meta: new IdbMetaDb(db), content: o.content, persistent: o.persistent ?? true, crossContext: true,
+      estimate: o.estimate ?? browserEstimate,
+    }),
   );
 }
 

@@ -1,5 +1,7 @@
 # @graft/protocol
 
+> For SDK implementers and tooling. Apps and hosts import what they need from `@graft/app` and `@graft/host`, which re-export the contract helpers, `GraftError` and the shared types; the wire messages, links and stream encoding here may change between releases.
+
 What hosts and apps share: `GraftError` and its codes, `Source`, names and access lists, `transfer`, typed contracts, the wire messages, and the manifest's types, JSON Schema and validation.
 
 ```ts

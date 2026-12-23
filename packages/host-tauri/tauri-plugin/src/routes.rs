@@ -171,7 +171,7 @@ mod tests {
     /// protocol tests keep current).
     #[test]
     fn vectors() {
-        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../packages/protocol/test/route-vectors.compiled.json"))
+        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../protocol/test/route-vectors.compiled.json"))
             .expect("packages/protocol/test/route-vectors.compiled.json");
         let vectors: Vec<(Vector, CompiledRoutes)> = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
             .unwrap()
