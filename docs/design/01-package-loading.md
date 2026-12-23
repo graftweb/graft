@@ -619,6 +619,16 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 - 读：WebKit 从同一个 pack 顺序切片读较慢（约 0.7 ms/个），但页面并行请求时与逐文件读相当（113 ms/300 个）；Firefox 经 SW 并行取 300 个文件最慢（311 ms），主要是 SW 的请求分发而非 pack，属于浏览器的固定成本。
 - 直达比经加载器快 100–180 ms，5.5 的直达提示值得保留。
 
+**公共运行域**（https://{app}.graftrun.top，Cloudflare Workers）：e2e 以 GRAFT_E2E_RUNTIME 指向它（Host 仍在 http://localhost），loading、full、examples 三个套件在三引擎全部通过（Firefox 的存储 fixme 除外）。同一测量用例在真实网络上（经测试环境的出口网关，到 graftrun.top 的首字节约 0.3–0.6 s，每个 App 是新主机名，需各自建立 TLS 连接）：
+
+| 项 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 小 App 冷启动 | 899 | 466 | 924 |
+| 同一 App 直达 | 22 | 32 | 23 |
+| 300 个文件的 App 冷启动 | 877 | 893 | 375 |
+
+冷启动由到运行域的往返主导（加载器页、加载器脚本、sw.js、runtime.json，均为新主机名上的请求），包传输与写缓存只占其中很小一部分；直达不经网络，与本机回环时相同。所以 5.5 的直达提示与 11 的按 App 预热在公共运行域上收益更大。
+
 **已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败；需要在真实 Safari 上复核。
 
 ## 14. 对其他章节的接口假设
