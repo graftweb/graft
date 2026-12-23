@@ -27,9 +27,9 @@
 | `@graft/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
 | `@graft/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graft/react/host`、`@graft/react/app`） | 两侧 | 各 ≤ 2 KB |
 | `@graft/vue` · `@graft/svelte`（后续） | 同上 | 两侧 | 各 ≤ 2 KB |
-| `@graft/pack` | 打包/校验库 + CLI `graft`（`graft pack / check / dev`）；纯 JS，可在浏览器、Node、WebPod 中运行 | 构建期 | 不进入运行时 |
+| `@graft/pack` | 打包/校验库（与 Host 安装时的导入校验是同一份代码）+ CLI `graft`（`graft pack / check`，`--json` 输出结构化问题）；纯 JS，可在浏览器、Node、WebPod 中运行；Node 辅助在 `@graft/pack/node` | 构建期 | 不进入运行时 |
 | `@graft/vite-plugin` | App 开发：生成/校验 `graft.json`、dev 时用模拟 Host 运行、`build` 后产出 `.graft` 包 | 构建期 | — |
-| `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-react / vite-vue） | 构建期 | — |
+| `create-graft-app` | 模板脚手架（vanilla 无构建 / vite-ts；框架模板后续） | 构建期 | — |
 
 依据与说明：
 - App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）等同类库表明 RPC 核心 3–5 KB 可行；加上事件链、ACL 元数据，核心 5 KB 可行；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
@@ -528,7 +528,7 @@ my-app/
 
 - 清单字段（以 01 最终 schema 为准）尽量少且有默认值；`$schema` 指向公开 JSON Schema，AI 与编辑器都能校验与补全。
 - 运行域提供 `/__graft/sdk/app.js`，无构建 App 直接 import——这是 AI 生成"小程序"最稳的路径：没有依赖安装、没有构建失败。需要第三方库时，把库文件随包放入（如 `vendor/preact.mjs`，相对路径 import），或在 App 自己的 HTML 中写 importmap。（Host 统一注入 importmap 列为 v2 未决问题，见 §SDK.11。）
-- 也提供构建模板：`create-graft-app --template vite-react`；在 WebPod 中 `npm create graft-app` 可用（node-fast + hostExec，构建在浏览器内完成）。
+- 也提供构建模板：`create-graft-app --template vite-ts`（框架模板后续）；在 WebPod 中 `npm create graft-app` 可用（node-fast + hostExec，构建在浏览器内完成）。
 
 ### SDK.7.2 给 AI 的上下文
 

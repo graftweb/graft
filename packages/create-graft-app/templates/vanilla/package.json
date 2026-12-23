@@ -1,0 +1,12 @@
+{
+  "name": "{{name}}",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "check": "graft check app",
+    "pack": "graft pack app -o {{id}}.graft"
+  },
+  "devDependencies": {
+    "@graft/pack": "^{{graftVersion}}"
+  }
+}
