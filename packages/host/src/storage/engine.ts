@@ -340,7 +340,9 @@ export class FsEngine {
         if (r.port) {
           // The bytes come as a PortStream; ws.close commits once it has ended.
           up.port = r.port;
-          up.piped = pipePortTo(r.port, new WritableStream<Uint8Array>({ write: (chunk) => up.write(chunk) }), { chunkSize: s.limits.chunkBytes, window: s.limits.window });
+          // The sink queues a window of chunks, so the next ones arrive while one is written.
+          const sink = new WritableStream<Uint8Array>({ write: (chunk) => up.write(chunk) }, new CountQueuingStrategy({ highWaterMark: s.limits.window }));
+          up.piped = pipePortTo(r.port, sink, { chunkSize: s.limits.chunkBytes, window: s.limits.window });
           up.piped.catch(() => undefined);
         }
         s.uploads.set(id, up);
@@ -416,15 +418,26 @@ export class FsEngine {
       void file.close().catch(() => undefined);
     };
     s.readers.add(close);
+    // Reads run ahead of the consumer, a window of chunks at a time.
+    const ahead: Array<Promise<Uint8Array>> = [];
+    const fill = () => {
+      while (ahead.length < s.limits.window && at < end) {
+        const len = Math.min(chunk, end - at);
+        ahead.push(file.read(at, len).then(ownBuffer));
+        at += len;
+      }
+    };
     const source = new ReadableStream<Uint8Array>({
+      start: () => fill(),
       pull: async (c) => {
-        if (at >= end) {
+        const next = ahead.shift();
+        if (!next) {
           close();
           c.close();
           return;
         }
-        const data = ownBuffer(await file.read(at, Math.min(chunk, end - at)));
-        at += data.length;
+        const data = await next;
+        fill();
         if (data.length === 0) {
           close();
           c.close();

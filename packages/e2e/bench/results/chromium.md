@@ -43,8 +43,8 @@ PortStream host → app: 268435456 bytes in 176 ms (1525 MB/s)
 
 | where | backend | small files | writes/s (32 in flight) | sequential write ms | read all ms | list ms | delete ms | 100 MiB write MB/s | read MB/s | blob() ms |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| page | idb | 10000 × 1 KiB | 828 | 1.7 | 2899.2 | 222.2 | 15.1 | 45 | 78 | 256.9 |
-| worker | web-object | 10000 × 1 KiB | 750 | 1.8 | 2975.2 | 207.1 | 20 | 102 | 140 | 161.3 |
+| page | idb | 10000 × 1 KiB | 1248 | 1.8 | 2433.3 | 145.5 | 13.7 | 31 | 440 | 253 |
+| worker | web-object | 10000 × 1 KiB | 1223 | 1.7 | 2531.1 | 157.6 | 13.3 | 114 | 240 | 147.8 |
 
 ### Memory (PSS of all browser processes)
 

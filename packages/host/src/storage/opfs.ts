@@ -9,6 +9,7 @@ function webLocks(): StealableLocks | undefined {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const WRITE_BATCH = 4 * 1024 * 1024;
 
 interface SyncHandle {
   readonly mode?: string;
@@ -117,13 +118,32 @@ export class OpfsContent implements ContentBackend {
     let size = 0;
     if (typeof fh.createWritable === "function") {
       const w = await fh.createWritable();
+      // Each write is a call into the browser process: hand it a few MiB at a time.
+      let buf: Uint8Array[] = [];
+      let buffered = 0;
+      const flush = async () => {
+        if (buffered === 0) return;
+        const parts = buf;
+        buf = [];
+        const all = new Uint8Array(buffered);
+        let at = 0;
+        for (const p of parts) {
+          all.set(p, at);
+          at += p.length;
+        }
+        buffered = 0;
+        await w.write(all);
+      };
       return {
         id,
         write: async (chunk) => {
-          await w.write(chunk);
+          buf.push(chunk);
+          buffered += chunk.length;
           size += chunk.length;
+          if (buffered >= WRITE_BATCH) await flush();
         },
         close: async () => {
+          await flush();
           await w.close();
           return size;
         },

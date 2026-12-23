@@ -326,8 +326,9 @@ export class File extends Node {
     const result = new Promise<NodeInfo>((resolve, reject) => (settle = { resolve, reject }));
     result.catch(() => undefined);
     const stream = new WritableStream<Uint8Array>({
+      // A copy goes: the PortStream transfers what it sends, and a writer may reuse its buffer.
       write: async (chunk) => {
-        await inner.write(chunk instanceof Uint8Array ? chunk : toBytes(chunk as ArrayBuffer));
+        await inner.write((chunk instanceof Uint8Array ? chunk : toBytes(chunk as ArrayBuffer)).slice());
       },
       close: async () => {
         try {
