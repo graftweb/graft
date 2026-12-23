@@ -286,8 +286,15 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
   }
 
   async function renderStorage(): Promise<Node> {
-    const s = host.storage as typeof host.storage & { leases?: () => Promise<{ id: string; from: unknown; to: string; domain: string; path: string; access: string; expiresAt?: number }[]> };
-    const [domains, estimate, leases] = await Promise.all([s.domains(), s.estimate().catch(() => undefined), s.leases ? s.leases().catch(() => []) : Promise.resolve(undefined)]);
+    type Lease = { id: string; from: string; to: string; domain: string; path: string; access: string; expiresAt: number | null };
+    type Session = { instanceId: string; appId: string; grants: Record<string, string>; leases: string[] };
+    const s = host.storage as typeof host.storage & { leases?: () => Promise<Lease[]>; sessions?: () => Promise<Session[]> };
+    const [domains, estimate, leases, sessions] = await Promise.all([
+      s.domains(),
+      s.estimate().catch(() => undefined),
+      s.leases ? s.leases().catch(() => []) : Promise.resolve(undefined),
+      s.sessions ? s.sessions().catch(() => []) : Promise.resolve(undefined),
+    ]);
     const info = s.info();
     const out = el(
       "div",
@@ -299,10 +306,20 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
         "No domains.",
       ),
     );
+    if (sessions) {
+      out.append(
+        el("h4", {}, "Sessions"),
+        table(
+          ["App", "Instance", "Grants", "Leases"],
+          sessions.map((x) => [x.appId, el("span", { class: "muted" }, x.instanceId), Object.entries(x.grants).map(([d, a]) => d + " " + a).join(", "), x.leases.join(", ")]),
+          "No app has opened its storage.",
+        ),
+      );
+    }
     if (leases) {
       out.append(
         el("h4", {}, "Leases"),
-        table(["Id", "To", "Domain", "Path", "Access", "Expires"], leases.map((l) => [l.id, l.to, l.domain, l.path, l.access, l.expiresAt ? time(l.expiresAt) : ""]), "No leases."),
+        table(["Id", "From", "To", "Domain", "Path", "Access", "Expires"], leases.map((l) => [l.id, l.from, l.to, l.domain, l.path, l.access, l.expiresAt ? time(l.expiresAt) : ""]), "No leases."),
       );
     }
     return out;

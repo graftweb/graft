@@ -54,7 +54,8 @@ function fakeHost() {
       domains: async () => [{ id: "app:com.acme.report", created: 0, usage: 2048, quota: 100 * 1024 * 1024, acl: null }],
       estimate: async () => ({ usage: 4096, quota: 1 << 30, persisted: true }),
       info: () => ({ kind: "memory", caps: {} }),
-      leases: async () => [{ id: "l1", from: { kind: "app" }, to: "com.acme.viewer", domain: "app:com.acme.report", path: "/a.txt", access: "r" }],
+      leases: async () => [{ id: "l1", from: "com.acme.report", to: "com.acme.viewer", domain: "app:com.acme.report", path: "/a.txt", kind: "file", access: "r", expiresAt: null }],
+      sessions: async () => [{ instanceId: "i1", appId: "com.acme.report", grants: { "app:com.acme.report": "rw" }, leases: [] }],
     },
     describeForAI: () => "# Capabilities of the test host",
   };
@@ -100,6 +101,7 @@ describe("devtools", () => {
     expect(text()).toContain("app:com.acme.report");
     expect(text()).toContain("2.0 KB");
     expect(text()).toContain("com.acme.viewer");
+    expect(text()).toContain("app:com.acme.report rw");
     click('[data-tab="capabilities"]');
     await flush();
     expect(text()).toContain("# Capabilities of the test host");
