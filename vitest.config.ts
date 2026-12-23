@@ -10,6 +10,7 @@ export default defineConfig({
     alias: [
       { find: /^@graft\/host\/rpc$/, replacement: path("host/src/rpc/index.ts") },
       { find: /^@graft\/pack\/node$/, replacement: path("pack/src/node.ts") },
+      { find: /^@graft\/app\/storage$/, replacement: path("app/src/storage/index.ts") },
       { find: /^@graft\/protocol$/, replacement: src("protocol") },
       { find: /^@graft\/app$/, replacement: src("app") },
       { find: /^@graft\/host$/, replacement: src("host") },

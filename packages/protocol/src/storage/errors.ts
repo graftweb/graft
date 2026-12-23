@@ -1,6 +1,8 @@
+import { GraftError, isGraftError, type GraftErrorCode } from "../errors.js";
+
 /**
- * Storage error codes (docs/design/03 §3.5.2). Every storage failure is a GraftError
- * whose code is one of these; `detail.errno` carries the POSIX name for fs-style adapters.
+ * POSIX names of the storage error codes (docs/design/03 §3.5.2). Every storage failure is
+ * a GraftError with one of these codes; `detail.errno` carries the POSIX name.
  */
 export const STORAGE_ERRNO = {
   E_STORAGE_NOT_FOUND: "ENOENT",
@@ -16,11 +18,9 @@ export const STORAGE_ERRNO = {
   E_STORAGE_CLOSED: "EBADF",
   E_STORAGE_IO: "EIO",
   E_STORAGE_UNSUPPORTED: "ENOTSUP",
-} as const;
+} as const satisfies Partial<Record<GraftErrorCode, string>>;
 
 export type StorageErrorCode = keyof typeof STORAGE_ERRNO;
-/** Codes shared with the rest of Graft that storage calls can also fail with. */
-export type StorageCallErrorCode = StorageErrorCode | "E_TIMEOUT" | "E_ABORTED" | "E_DISCONNECTED";
 
 export interface StorageErrorDetail {
   errno?: string;
@@ -33,65 +33,29 @@ export interface StorageErrorDetail {
   [key: string]: unknown;
 }
 
-/** The structured-clone form of a storage error, as sent on the data-plane port. */
-export interface WireStorageError {
-  code: StorageCallErrorCode;
-  message: string;
-  detail?: StorageErrorDetail;
-  hint?: string;
+export function storageError(code: GraftErrorCode, message: string, detail: StorageErrorDetail = {}, hint?: string): GraftError {
+  const errno = (STORAGE_ERRNO as Record<string, string>)[code];
+  const d = errno && detail.errno === undefined ? { errno, ...detail } : detail;
+  return new GraftError(code, message, hint === undefined ? { detail: d } : { detail: d, hint });
 }
 
-export class StorageError extends Error {
-  override readonly name = "GraftError";
-  readonly code: StorageCallErrorCode;
-  readonly detail: StorageErrorDetail;
-  readonly hint: string | undefined;
-
-  constructor(code: StorageCallErrorCode, message: string, detail: StorageErrorDetail = {}, hint?: string) {
-    super(message);
-    this.code = code;
-    const errno = (STORAGE_ERRNO as Record<string, string>)[code];
-    this.detail = errno && detail.errno === undefined ? { errno, ...detail } : detail;
-    this.hint = hint;
-  }
-
-  toWire(): WireStorageError {
-    const w: WireStorageError = { code: this.code, message: this.message, detail: this.detail };
-    if (this.hint !== undefined) w.hint = this.hint;
-    return w;
-  }
-
-  static fromWire(w: WireStorageError): StorageError {
-    return new StorageError(w.code, w.message, w.detail ?? {}, w.hint);
-  }
-}
-
-export function storageError(
-  code: StorageCallErrorCode,
-  message: string,
-  detail?: StorageErrorDetail,
-  hint?: string,
-): StorageError {
-  return new StorageError(code, message, detail, hint);
-}
-
-/** Turns anything thrown by a backend into a StorageError, keeping storage errors as they are. */
-export function toStorageError(e: unknown, detail?: StorageErrorDetail): StorageError {
-  if (e instanceof StorageError) return e;
+/** Turns anything a backend throws into a GraftError, keeping GraftErrors as they are. */
+export function toStorageError(e: unknown, detail?: StorageErrorDetail): GraftError {
+  if (e instanceof GraftError) return e;
   const name = (e as { name?: unknown } | null)?.name;
   const message = (e as { message?: unknown } | null)?.message;
   if (name === "QuotaExceededError") {
-    return new StorageError("E_STORAGE_QUOTA", "the browser's storage quota for the host origin is exhausted", {
-      ...detail,
-      reason: "origin-quota",
-    });
+    return storageError("E_STORAGE_QUOTA", "the browser's storage quota for the host origin is exhausted", { ...detail, reason: "origin-quota" });
   }
-  return new StorageError("E_STORAGE_IO", typeof message === "string" ? message : String(e), {
+  if (name === "NotSupportedError") {
+    return storageError("E_STORAGE_UNSUPPORTED", typeof message === "string" ? message : String(e), { ...detail });
+  }
+  return storageError("E_STORAGE_IO", typeof message === "string" ? message : String(e), {
     ...detail,
     cause: typeof name === "string" ? name : "Error",
   });
 }
 
-export function isStorageError(e: unknown, code?: StorageCallErrorCode): e is StorageError {
-  return e instanceof StorageError && (code === undefined || e.code === code);
+export function isStorageError(e: unknown, code?: GraftErrorCode): e is GraftError & { detail: StorageErrorDetail } {
+  return isGraftError(e) && (code === undefined ? e.code.startsWith("E_STORAGE_") : e.code === code);
 }
