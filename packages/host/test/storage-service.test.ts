@@ -437,13 +437,14 @@ describe("graft.fs.share", () => {
     const last = await c.share(rc.file("shared.db"), { to: "lend.d", access: "r" });
     const k = (await d.borrow(last)) as File;
     expect(await k.readText()).toBe("v2");
-    const kept = await c.share(rc.file("shared.db"), { to: "lend.d", access: "r", persistAcrossNavigation: true });
+    await rc.file("kept.txt").writeText("kept");
+    const kept = await c.share(rc.file("kept.txt"), { to: "lend.d", access: "r", persistAcrossNavigation: true });
     const kk = (await d.borrow(kept)) as File;
     await service.disconnect("c1");
     await tick(5);
     expect(await code(k.readText())).toBe("E_STORAGE_DENIED");
     // A kept lease outlives the lender's document while the instance comes back.
-    expect(await kk.readText()).toBe("v2");
+    expect(await kk.readText()).toBe("kept");
     await (await storage("lend.c", "c1").app()).stat();
     expect(service.leases().map((l) => l.id)).toEqual([kept.id]);
   });
