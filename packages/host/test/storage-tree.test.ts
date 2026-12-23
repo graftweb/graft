@@ -237,3 +237,19 @@ test("a database keeps its contents where they were first put", async () => {
   const { webObjectBackend } = await import("../src/storage/backends.js");
   await expect(webObjectBackend({ indexedDB: factory })).rejects.toThrow(/IndexedDB/);
 });
+
+test.each(["memory", "idb"] as const)("large removals finish in the background (%s)", async (k) => {
+  const b = k === "memory" ? memoryBackend({ trashOver: 5, graceMs: 0, inlineMax: 0 }) : await idbBackend({ indexedDB: new IDBFactory(), trashOver: 5, graceMs: 0 });
+  const d = await b.openDomain("app:big.tree", { create: true });
+  const base = (await d.info()).usage;
+  for (let i = 0; i < 30; i++) await d.write(`tree/sub${i % 3}/f${i}`, new Uint8Array(10), { createParents: true });
+  await d.write("tree/small/x", new Uint8Array(1), { createParents: true });
+  const m = await d.remove("tree/small", { recursive: true });
+  expect(m.changes).toEqual([{ type: "delete", path: "tree/small", kind: "directory" }]);
+  const r = await d.remove("tree", { recursive: true });
+  expect(r.changes).toEqual([{ type: "delete", path: "tree", kind: "directory" }]);
+  expect(await code(d.stat("tree"))).toBe("E_STORAGE_NOT_FOUND");
+  await d.write("tree", new Uint8Array(2));
+  for (let i = 0; i < 50 && (await d.info()).usage !== base + 256 + 2; i++) await new Promise((res) => setTimeout(res, 10));
+  expect((await d.info()).usage).toBe(base + 256 + 2);
+});

@@ -1,6 +1,17 @@
 import type { ContentBackend, ContentWriter, RandomFile } from "./content.js";
 
+interface StealableLocks {
+  request(name: string, options: { mode?: "exclusive" | "shared"; steal?: boolean }, cb: () => Promise<void>): Promise<void>;
+}
+
+function webLocks(): StealableLocks | undefined {
+  return (globalThis as { navigator?: { locks?: StealableLocks } }).navigator?.locks;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 interface SyncHandle {
+  readonly mode?: string;
   read(buffer: Uint8Array, options?: { at?: number }): number;
   write(buffer: Uint8Array, options?: { at?: number }): number;
   truncate(size: number): void;
@@ -65,8 +76,12 @@ export class OpfsContent implements ContentBackend {
   readonly nativeBlob = true;
   readonly #root: Promise<DirHandleLike>;
   readonly #dirs = new Map<string, Promise<DirHandleLike>>();
+  readonly #locks: StealableLocks | undefined;
+  /** Whether read-only sync access handles exist here (Chromium 121+); unknown until tried. */
+  #readOnlySah: boolean | undefined;
 
-  constructor(root?: DirHandleLike) {
+  constructor(root?: DirHandleLike, locks: StealableLocks | undefined = webLocks()) {
+    this.#locks = locks;
     this.#root = root
       ? Promise.resolve(root)
       : (async () => {
@@ -157,6 +172,7 @@ export class OpfsContent implements ContentBackend {
   async open(id: string, mode: "r" | "rw"): Promise<RandomFile> {
     const fh = await this.#file(id);
     if (mode === "r") {
+      const fast = await this.#readOnly(id, fh);
       // A File is a snapshot: once another context writes the file it reads NotReadableError,
       // and a fresh one shows the last flushed bytes (docs/design/03 §3.7.2).
       let file = await fh.getFile();
@@ -171,8 +187,17 @@ export class OpfsContent implements ContentBackend {
       };
       const ro = () => Object.assign(new Error("read-only"), { name: "NoModificationAllowedError" });
       return {
-        size: async () => (file = await fh.getFile()).size,
-        read: (offset, length) => fresh(async (f) => new Uint8Array(await f.slice(offset, offset + length).arrayBuffer())),
+        size: async () => (fast?.handle() ? fast.handle()!.getSize() : (file = await fh.getFile()).size),
+        read: (offset, length) => {
+          const h = fast?.handle();
+          if (h) {
+            const n = Math.max(0, Math.min(length, h.getSize() - offset));
+            const buf = new Uint8Array(n);
+            const got = n > 0 ? h.read(buf, { at: offset }) : 0;
+            return Promise.resolve(got === n ? buf : buf.subarray(0, got));
+          }
+          return fresh(async (f) => new Uint8Array(await f.slice(offset, offset + length).arrayBuffer()));
+        },
         write: async () => {
           throw ro();
         },
@@ -180,15 +205,39 @@ export class OpfsContent implements ContentBackend {
           throw ro();
         },
         flush: async () => {},
-        close: async () => {},
+        close: async () => fast?.close(),
       };
     }
     if (typeof fh.createSyncAccessHandle !== "function") {
       throw Object.assign(new Error("random-access writes need the storage worker (OPFS sync access handles)"), { name: "NotSupportedError" });
     }
-    const h = await fh.createSyncAccessHandle();
+    // Readers holding read-only handles give them up when a writer steals their lock.
+    let release: (() => void) | undefined;
+    if (this.#locks) {
+      await new Promise<void>((granted) => {
+        void this.#locks!.request(`graft:sah:${id}`, { mode: "exclusive", steal: true }, () => {
+          granted();
+          return new Promise<void>((r) => (release = r));
+        }).catch(() => granted());
+      });
+    }
+    let h: SyncHandle | undefined;
+    for (let i = 0; ; i++) {
+      try {
+        h = await fh.createSyncAccessHandle();
+        break;
+      } catch (e) {
+        const name = (e as { name?: string }).name;
+        if (i >= 40 || (name !== "NoModificationAllowedError" && name !== "InvalidStateError")) {
+          release?.();
+          throw e;
+        }
+        await sleep(25);
+      }
+    }
+    const handle = h;
     return {
-      size: async () => h.getSize(),
+      size: async () => handle.getSize(),
       read: async (offset, length) => {
         const size = h.getSize();
         const n = Math.max(0, Math.min(length, size - offset));
@@ -196,10 +245,57 @@ export class OpfsContent implements ContentBackend {
         const got = n > 0 ? h.read(buf, { at: offset }) : 0;
         return got === n ? buf : buf.subarray(0, got);
       },
-      write: async (offset, data) => h.write(data, { at: offset }),
-      truncate: async (size) => h.truncate(size),
-      flush: async () => h.flush(),
-      close: async () => h.close(),
+      write: async (offset, data) => handle.write(data, { at: offset }),
+      truncate: async (size) => handle.truncate(size),
+      flush: async () => handle.flush(),
+      close: async () => {
+        try {
+          handle.close();
+        } finally {
+          release?.();
+        }
+      },
+    };
+  }
+
+  /**
+   * A read-only sync access handle where the browser has them (several may coexist, none
+   * with a writer): reads without a File per call. Its holder keeps a shared lock that a
+   * writer steals, and falls back to File reads when it does.
+   */
+  async #readOnly(id: string, fh: FileHandleLike): Promise<{ handle(): SyncHandle | null; close(): void } | null> {
+    if (this.#readOnlySah === false || !this.#locks || typeof fh.createSyncAccessHandle !== "function") return null;
+    let h: SyncHandle | null;
+    try {
+      h = await fh.createSyncAccessHandle({ mode: "read-only" });
+    } catch {
+      return null;
+    }
+    if (h.mode !== "read-only") {
+      // The option is not supported: this is an exclusive handle; never hold one for reading.
+      h.close();
+      this.#readOnlySah = false;
+      return null;
+    }
+    this.#readOnlySah = true;
+    let release: (() => void) | undefined;
+    const drop = () => {
+      try {
+        h?.close();
+      } catch {
+        // closed
+      }
+      h = null;
+    };
+    void this.#locks
+      .request(`graft:sah:${id}`, { mode: "shared" }, () => new Promise<void>((r) => (release = r)))
+      .catch(drop);
+    return {
+      handle: () => h,
+      close: () => {
+        drop();
+        release?.();
+      },
     };
   }
 

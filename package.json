@@ -6,6 +6,7 @@
     "packages/protocol",
     "packages/pack",
     "packages/app",
+    "packages/app-fs",
     "packages/host",
     "packages/runtime",
     "packages/vite-plugin",

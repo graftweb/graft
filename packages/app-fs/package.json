@@ -1,0 +1,31 @@
+{
+  "name": "@graft/app-fs",
+  "version": "0.0.0",
+  "description": "A node:fs/promises-style subset over Graft app storage",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/app-fs"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@graft/app": "0.0.0",
+    "@graft/protocol": "0.0.0"
+  }
+}
