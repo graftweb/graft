@@ -2,7 +2,7 @@
  * The Graft plugin for Vite (docs/design/04 §SDK.7.4): graft.json, a simulated host
  * at /__graft/dev during development, and a .graft package after build.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -65,10 +65,13 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
   return {
     name: "graft",
     config(user) {
+      // Vite resolves modules to their real paths but keeps root as given: under a symlinked root
+      // (macOS's /var → /private/var) index.html would be written outside outDir. Use the real path.
+      const given = resolve(user.root ?? process.cwd());
+      const root = existsSync(given) ? realpathSync(given) : given;
       // The dev host and the SDK are served from this plugin's dependencies, maybe outside the workspace.
-      const root = resolve(user.root ?? process.cwd());
       const pkgDir = (name: string) => dirname(dirname(require.resolve(name)));
-      return { server: { fs: { allow: [searchForWorkspaceRoot(root), dirname(here), pkgDir("@graftweb/app"), pkgDir("@graftweb/host"), pkgDir("@graftweb/protocol")] } } };
+      return { root, server: { fs: { allow: [searchForWorkspaceRoot(root), dirname(here), pkgDir("@graftweb/app"), pkgDir("@graftweb/host"), pkgDir("@graftweb/protocol")] } } };
     },
     configResolved(c) {
       config = c;

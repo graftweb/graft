@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -7,12 +7,14 @@ import { checkPackage } from "@graftweb/pack";
 import graft, { appIdFromPackageName } from "../src/index.js";
 
 let dir: string | undefined;
+let link: string | undefined;
 let server: ViteDevServer | undefined;
 afterEach(async () => {
   await server?.close();
   server = undefined;
+  if (link) await rm(link, { force: true });
   if (dir) await rm(dir, { recursive: true, force: true });
-  dir = undefined;
+  dir = link = undefined;
 });
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -45,6 +47,16 @@ describe("build", () => {
     const r = await checkPackage(new Uint8Array(await readFile(join(root, "out/app.graft"))));
     expect(r.ok && r.index.appId).toBe("acme.hello-app");
     expect(r.ok && r.index.version).toBe("1.2.3");
+  }, 30_000);
+
+  test("a root reached through a symbolic link (macOS's /var → /private/var)", async () => {
+    const real = await project({ "index.html": html, "main.js": "document.title = 'x';", "public/graft.json": JSON.stringify(manifest) });
+    link = real + "-link";
+    await symlink(real, link, "dir");
+    await build({ root: link, configFile: false, logLevel: "silent", plugins: [graft()] });
+    const r = await checkPackage(new Uint8Array(await readFile(join(real, "dev.graft.test.vite-0.3.0.graft"))));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(Object.keys(r.index.files)).toEqual(expect.arrayContaining(["/index.html", "/graft.json"]));
   }, 30_000);
 
   test("an invalid manifest fails the build", async () => {
