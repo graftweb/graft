@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { BOOT_METHODS } from "@graft/protocol";
 import type { Source } from "@graft/protocol";
 import { createRegistry, memoryContentStore, requestedGrant } from "../src/registry/index.js";
-import { buildCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
+import { RUNTIME_VERSION, buildCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
 
 const files = { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.app", version: "1.0.0", csp: { "connect-src": ["https://api.acme.com"] }, permissions: { browser: ["camera"], popups: false } }), "index.html": "<p>x</p>" };
 
@@ -60,7 +60,7 @@ describe("loader service", () => {
 
   test("plan, blobs, ready", async () => {
     const { svc, registry, runtime, hints, ready } = await setup();
-    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: "0.0.0", have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graft/protocol").BootPlan;
+    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graft/protocol").BootPlan;
     expect(plan).toMatchObject({ appId: "com.acme.app", version: "1.0.0", entry: "/index.html", env: { hostOrigins: ["https://erp.example"] } });
     expect(plan.policy.csp).toContain("https://api.acme.com");
     expect(plan.policy.corp).toBe(false);
