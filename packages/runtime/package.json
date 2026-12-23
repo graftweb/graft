@@ -29,7 +29,8 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
-    "./site/*": "./dist/site/*"
+    "./site/*": "./dist/site/*",
+    "./deploy/*": "./deploy/*"
   },
   "files": [
     "dist",
