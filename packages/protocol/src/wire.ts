@@ -277,6 +277,10 @@ export interface PongMsg {
 export interface ByeMsg {
   t: "bye";
 }
+/** The app finished registering (app.ready()); the host may treat it as ready. */
+export interface AppReadyMsg {
+  t: "appready";
+}
 /** Reserved: a direct channel to another app (not used in protocol version 1). */
 export interface LinkMsg extends WithXs {
   t: "link";
@@ -309,6 +313,7 @@ export type PortMessage =
   | PingMsg
   | PongMsg
   | ByeMsg
+  | AppReadyMsg
   | LinkMsg
   | BatchMsg;
 
@@ -406,6 +411,7 @@ export function isAppToHostMessage(data: unknown, depth = 0): data is PortMessag
     case "ping":
     case "pong":
     case "bye":
+    case "appready":
       return true;
     case "batch":
       return depth === 0 && Array.isArray(data.ms) && data.ms.length <= 4096 && data.ms.every((m) => isAppToHostMessage(m, 1));

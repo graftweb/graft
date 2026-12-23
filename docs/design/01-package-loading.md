@@ -42,13 +42,13 @@
 ### 2.3 PackageIndex（规范形态）
 
 ~~~ts
-type Hash = string;                      // "sha256-" + base64url(SHA-256(bytes))
+type Hash = string;                      // SHA-256，64 位小写十六进制（与存储层 ContentStore 的 key 相同）
 
 interface PackageIndex {
   format: 1;
   appId: string;                         // 来自 graft.json，安装时由 Host 确认
   version: string;                       // semver
-  contentHash: Hash;                     // = sha256(canonicalJSON(本对象去掉 contentHash 与 signature))
+  contentHash: Hash;                     // = sha256(canonicalJSON({ format, appId, version, manifest, files }))
   manifest: GraftManifest;               // 已校验、已补默认值、路由规则已编译
   files: Record<string, FileEntry>;      // key：规范化路径，如 "/assets/index-3f2a.js"
   createdAt: string;                     // ISO 时间
@@ -63,7 +63,7 @@ interface FileEntry {
 }
 ~~~
 
-量级：1 000 个文件的索引约 100–130 KB JSON（每条约 110 字节），SW 解析 < 2 ms。contentHash 即 04 InstalledApp.contentHash，用于判断运行域里的版本是否与 Host 期望一致。
+量级：1 000 个文件的索引约 100–130 KB JSON（每条约 110 字节），SW 解析 < 2 ms。contentHash 即 04 InstalledApp.contentHash，用于判断运行域里的版本是否与 Host 期望一致。它只覆盖内容（format、appId、version、manifest、files），不含 createdAt、provenance 与 signature：同样的文件重新安装得到同样的 contentHash，直达提示（5.5）因此不会因重装而失效。canonicalJSON 为各层对象键排序、无空白的 JSON。
 
 ### 2.4 graft.json 清单
 
@@ -230,12 +230,14 @@ Host SDK 创建的 iframe（默认值；Grant 决定增减）：
 |---|---|---|
 | Cache Storage graft-v1-blobs | /__graft/blob/<hash> | ≥ 64 KiB 的文件：单独内容寻址，跨版本去重 |
 | Cache Storage graft-v1-blobs | /__graft/pack/<contentHash>/<n> | < 64 KiB 的小文件按版本拼成 pack（每个 ≤ 8 MiB），一次 cache.put 写入；索引记录 (pack, offset, size) |
-| Cache Storage graft-v1-meta | /__graft/meta/current | 当前版本的运行索引（PackageIndex 精简版 + pack 位置 + Grant 派生的头策略 + env） |
-| Cache Storage graft-v1-meta | /__graft/meta/pkg/<contentHash> | 仍被 client 使用的旧版本运行索引 |
+| Cache Storage graft-v1-meta | /__graft/meta/current | 当前版本：{ contentHash } |
+| Cache Storage graft-v1-meta | /__graft/meta/pkg/<contentHash> | 每个保留版本的运行索引（PackageIndex 精简版 + pack 位置 + Grant 派生的头策略 + env） |
+| Cache Storage graft-v1-meta | /__graft/meta/pending/<contentHash> | 加载器正在写入的版本及其文件 hash；回收时保留（2 分钟内有效），避免与并发写入竞争 |
 | IndexedDB graft-v1 | clients 表 | clientId → contentHash 绑定（SW 重启不丢，见 8.2） |
 
 - **Cache Storage 而不是 IndexedDB 存字节**：SW 中 cache.match() 直接得到可流式的 Response，body 不进 JS 堆；new Response(cached.body, { headers }) 包装几乎零成本。
-- **小文件打包**：Chromium 每次 cache.put 有约 0.5–2 ms 的固定开销（需实测），几百个小文件逐个写入可达数百毫秒。小文件拼成 pack 后，SW 用 (await cached.blob()).slice(offset, offset + size) 提供（Chromium 的 Response.blob() 是磁盘支撑的 Blob 句柄，slice 不读全量；Firefox/Safari 需实测内存行为）。大文件单独存放以便跨版本去重。小文件跨版本不去重的代价很小：典型包里小文件总量几百 KB。
+- **小文件打包**：逐个 cache.put 的固定开销在 Chromium 与 Firefox 上约 0.8 ms（实测见 13.1：300 个 1 KB 文件顺序写入约 240 ms，并行约 75–90 ms，拼成一个 pack 写入 2–5 ms）。小文件拼成 pack 后，SW 用 (await cached.blob()).slice(offset, offset + size) 提供；pack 的 Blob 句柄在 SW 内存中按 key 缓存，slice 不读全量。大文件单独存放以便跨版本去重。小文件跨版本不去重的代价很小：典型包里小文件总量几百 KB。
+- **回收**：SW 只在加载器切换版本后回收（不在 activate 时回收：activate 可能发生在加载器写入中途）。绑定到某个 client 的版本在该 client 消失后才回收；导航刚绑定的 client 在其文档运行前不出现在 clients.matchAll 中，因此新绑定有 60 秒宽限。
 - 这些都在 App 自己的源内，App 代码可以读写它们（见 6.3）。
 
 ### 5.3 冷启动时序（无 SW、无缓存）
@@ -258,12 +260,12 @@ sequenceDiagram
   H->>H: 校验 e.source===该 iframe.contentWindow && e.origin===该实例运行域源
   H->>F: e.source.postMessage(welcome, {targetOrigin:e.origin, transfer:[port]})（02 Channel）
   F->>F: 等 runtime.json 到达后才校验并接受 welcome：e.source===parent && e.origin∈runtime.json.hosts（先到的 welcome 暂存，不先处理）
-  F->>H: graft.boot.status {runtime, sw:"installing", have:{packages:[]}}
-  H->>F: graft.boot.index {index, policy(CSP/头/COEP), env}
+  F->>H: graft.boot.begin {runtime, op:"load", sw:"installing", have:[]}
+  H-->>F: BootPlan {appId, version, contentHash, entry, routes, headers, files, policy(CSP/COEP/CORP), env}
   F->>F: 比对缓存，计算缺失：大文件按 hash，小文件按 pack
-  F->>H: graft.boot.want {hashes:[...]}
-  H-->>F: PortStream 按序流式发送（chunk ≤1 MiB，transfer，信用窗口）
-  F->>F: 大文件流式 cache.put；小文件在内存拼 pack（≤8 MiB）后 put
+  F->>H: graft.boot.blobs [hash…]（每批 ≤128 个、≤16 MiB；只能取本包的文件）
+  H-->>F: Blob[]（结构化克隆的 Blob 句柄，字节不经两端 JS 堆）
+  F->>F: 大文件 cache.put(new Response(blob))；小文件拼 pack（≤8 MiB）后 put
   F->>F: 写 meta/pkg/<hash>，原子替换 meta/current
   S-->>S: install→skipWaiting；activate→clients.claim
   F->>F: await navigator.serviceWorker.ready
@@ -330,7 +332,7 @@ Host 记录"本分区内已送达某运行域源的 contentHash"（存于 Host �
 
 ### 5.6 传输与流控
 
-- 加载器与 Host 之间复用 02 的 Channel（role:"loader"）和 PortStream：chunk ≤ 1 MiB、ArrayBuffer transfer、信用窗口默认 4 块。同进程时 transfer 零拷贝；Host 与运行域在不同渲染进程时由浏览器 IPC 复制，GB/s 量级，不是瓶颈。
+- 加载器与 Host 之间复用 02 的 Channel（role:"loader"）。文件以 Blob 的形式成批返回（graft.boot.blobs，每批 ≤ 128 个、≤ 16 MiB）：Blob 跨文档结构化克隆时传递的是句柄，Host 存储里由 OPFS 支撑的 File 不会被读进任何一端的 JS 堆，cache.put(new Response(blob)) 由浏览器直接流式落盘。加载器的内存占用因此与包大小无关。需要逐块推送的场景（v2 的 lazy 资源）再使用 PortStream。
 - 大文件的分块流直接接成 ReadableStream 交给 cache.put(key, new Response(stream))，加载器内存约等于"信用窗口 × chunk"（默认 4 MiB），与包大小无关。
 - 发送顺序：entry HTML → JS/CSS → 其余 → 媒体。v2 可在 ready 后继续后台推送大媒体（lazy 资源）。
 - 传输与缓存都不压缩：同机内存拷贝比压缩快得多；SW 合成的响应不能靠 Content-Encoding 让浏览器解码，若压缩存储就得在 SW 里逐次 DecompressionStream，得不偿失。
@@ -543,16 +545,55 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 6. **权限批准 UI**：SDK 提供无样式默认实现 + 策略回调（04）。
 7. **WebPod**：Graft 不依赖 WebPod；与它的流程只作为应用侧集成示例（10.3）；Host 不要求跨源隔离（9.4）。
 
-待技术验证（实施的第一阶段）：
+待技术验证：
 
-1. **resultingClientId 的跨引擎行为**：决定 8.2 能否在所有引擎上精确绑定；不支持的引擎退化为广播 + 尽快重载旧实例。
-2. **第三方 iframe 中的 SW**：三引擎（含 Chromium"阻止第三方 Cookie"/无痕模式、Firefox 私密窗口、Safari ITP）下的可用性与分区行为（9.1）。
-3. **Cache Storage 写入成本**与 pack + Blob.slice 的内存行为（5.2）。
+1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
+2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用，Firefox 的两种受限情形已验证，见 13.1；Chromium"阻止第三方 Cookie"与 Safari ITP 尚未验证。
+3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
 4. **Tauri Windows/Android 每 App 独立源**：通配子域拦截是否可行，不行则用回环端口方案（10.2）。
+
+### 13.1 实测
+
+环境：Playwright 1.49 自带的 Chromium 131、Firefox 132、WebKit 18.2（Linux，无头），Host 在 http://localhost，运行域在 http://<key>.localhost（每个 key 是独立站点，第三方上下文，安全上下文）。用例在 packages/e2e/tests：loading.spec.ts 为功能，measure.spec.ts 为测量（GRAFT_MEASURE=1 时运行）。本机回环，没有网络往返，时延只反映浏览器内的开销。
+
+**功能**（loading.spec.ts，三引擎全部通过）：冷启动经加载器到深链接；直达；SPA 回退、cleanUrls、目录重定向、404 页；Range（206/416）；缓存与 SW 被清后原地自愈；旧实例在新版本成为 current 后仍取到旧版本文件；两个 App 不同源、互相不可访问；prefetch。
+
+**resultingClientId**：三引擎都在 iframe 导航的 FetchEvent 上给出 resultingClientId，且与随后该文档发出的子资源请求的 clientId 一致，8.2 的按 client 绑定版本在三引擎上精确成立，无需退化方案。实现中发现：导航刚绑定的 client 在文档运行前不在 clients.matchAll 结果里，回收必须给新绑定留宽限（5.2）。
+
+**第三方 iframe 中的 SW**：
+
+| 情形 | 结果 |
+|---|---|
+| Chromium 默认、--test-third-party-cookie-phaseout | 可用 |
+| Firefox 默认（cookieBehavior=5，dFPI） | 可用 |
+| Firefox 阻止所有第三方 Cookie（cookieBehavior=1） | 不可用：Cache Storage 抛 SecurityError，Host 收到 E_RUNTIME_UNSUPPORTED（storage-blocked） |
+| Firefox 私密浏览（browser.privatebrowsing.autostart） | 不可用：没有 navigator.serviceWorker，E_RUNTIME_UNSUPPORTED（sw-unavailable） |
+| WebKit 默认 | 可用 |
+| Chromium 设置"阻止第三方 Cookie" | 未验证：用配置文件偏好与启动参数都没能在 *.localhost 之间真正阻止第三方 Cookie，需在真实域名上重测 |
+
+**时延与缓存成本**（measure.spec.ts，单位 ms）：
+
+| 项 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 小 App 冷启动（mount 到 App 脚本运行，含 SW 注册安装） | 147 | 219 | 189 |
+| 同一 App 直达（SW 已就绪） | 23 | 29 | 39 |
+| 300 个 1 KB 文件的 App 冷启动（新源，含 pack 写入） | 134 | 141 | 151 |
+| 300 次顺序 cache.put（1 KB） | 239 | 243 | 38 |
+| 300 次并行 cache.put | 87 | 73 | 5 |
+| 300 个文件拼成一个 pack 写入 | 2.4 | 5 | 3 |
+| 300 次顺序 cache.match + text() | 111 | 170 | 37 |
+| 从一个 pack 顺序读 300 个 slice | 106 | 18 | 211 |
+| 页面并行 fetch 300 个经 SW 的小文件 | 125 | 311 | 113 |
+
+结论：
+
+- Chromium 与 Firefox 每次 cache.put 约 0.8 ms，小文件打包对冷启动收益明显（300 个文件的写入从约 240 ms 降到 2–5 ms）；WebKit 的 put 很便宜，打包对它无害。
+- 读：WebKit 从同一个 pack 顺序切片读较慢（约 0.7 ms/个），但页面并行请求时与逐文件读相当（113 ms/300 个）；Firefox 经 SW 并行取 300 个文件最慢（311 ms），主要是 SW 的请求分发而非 pack，属于浏览器的固定成本。
+- 直达比经加载器快 100–180 ms，5.5 的直达提示值得保留。
 
 ## 14. 对其他章节的接口假设
 
-- **02 通信**：文档发起 hello（role: "loader" | "app"），Host 按 e.source + e.origin 校验并以精确 targetOrigin 回 port；Channel 与 PortStream（chunk ≤ 1 MiB、transfer、信用窗口 4）；loader 使用保留方法组 graft.boot.*（status / index / want / ready / error 与 blob 流）；生命周期事件 graft.lifecycle.suspend（可等待、不可取消）/ resume（fire-and-forget）/ update（可等待、可取消），总是定向投递给目标实例（host.emit 的 { to }）；v2 的 channel.requestPort 用于把附加 port 交给 SW。App SDK 校验 welcome：e.source===window.parent（新标签页模式为 window.opener）且 e.origin ∈ env.json 的 hostOrigins，浏览器支持 location.ancestorOrigins 时还须 e.origin === ancestorOrigins[0]（与 02 §3.1 一致）；App 的 hello 携带 env.json 中的 contentHash（5.5）。
+- **02 通信**：文档发起 hello（role: "loader" | "app"），Host 按 e.source + e.origin 校验并以精确 targetOrigin 回 port；Channel 与 PortStream（chunk ≤ 1 MiB、transfer、信用窗口 4）；loader 使用保留方法组 graft.boot.*（begin / blobs / ready / error，只对 role:"loader" 的 Channel 开放）；生命周期事件 graft.lifecycle.suspend（可等待、不可取消）/ resume（fire-and-forget）/ update（可等待、可取消），总是定向投递给目标实例（host.emit 的 { to }）；v2 的 channel.requestPort 用于把附加 port 交给 SW。App SDK 校验 welcome：e.source===window.parent（新标签页模式为 window.opener）且 e.origin ∈ env.json 的 hostOrigins，浏览器支持 location.ancestorOrigins 时还须 e.origin === ancestorOrigins[0]（与 02 §3.1 一致）；App 的 hello 携带 env.json 中的 contentHash（5.5）。
 - **03 存储**：host.storage.system("packages") → ContentStore：put(data, {sha256?}) → {sha256, size, existed}、get(sha256) → Blob、has(keys[]) → boolean[]、delete(keys[])、getJSON / setJSON(key) 存包索引与注册表；引用计数与 GC 由包仓库（本章 8.3）维护。清单顶层 storage 字段语义归 03，access 取 "r" | "rw"。运行域内不放 App 数据。Tauri 后端需能被 Rust 协议处理器直接读取 blob。
 - **04 SDK**：API 形态以 04 为准，本章内部步骤与之对应如下：
 

@@ -1,0 +1,722 @@
+/**
+ * The app side of a channel (docs/design/02 §5–§6): methods it exposes, calls it makes,
+ * its subscriptions and the events it emits. One endpoint per port: the main channel of
+ * the document, or an additional port handed to a worker.
+ */
+import {
+  GraftError,
+  Link,
+  assertName,
+  assertPattern,
+  collectTransferables,
+  fromWireError,
+  isContract,
+  isTransferred,
+  matchAccess,
+  matchPattern,
+  toWireError,
+  unwrapTransfers,
+  type AccessList,
+  type CallContext,
+  type CallOptions,
+  type Cancellation,
+  type Contract,
+  type EmitErrors,
+  type EmitOptions,
+  type EmitResult,
+  type EventContext,
+  type EventHandler,
+  type EventMeta,
+  type MethodRef,
+  type PortLike,
+  type PortMessage,
+  type RemoteOf,
+  type Source,
+  type SubFrom,
+  type SubscribeOptions,
+  type Subscription,
+  type Target,
+  type WireTarget,
+} from "@graft/protocol";
+
+export type MethodImpl = (...args: any[]) => unknown;
+
+export interface ExposeOptions {
+  /** Who may call it besides the host and this app's other instances. Default: nobody else. */
+  allow?: AccessList;
+  /** Extra local check of the caller. */
+  check?: (caller: Source) => boolean;
+  /** Transfer the transferables found in the result. */
+  transferResult?: "auto" | "none";
+  /** At most this many calls run at once in this document; the rest wait. */
+  concurrency?: number;
+  instances?: "primary" | "any";
+}
+
+export type ConnectionState = "connecting" | "ready" | "disconnected";
+
+export interface EndpointIdentity {
+  appId: string;
+  instanceId: string;
+}
+
+/** What the welcome told the document (absent on additional ports). */
+export interface EndpointInfo {
+  docSeq: number;
+  host: { origin: string; caps: string[] };
+  context: Record<string, unknown>;
+}
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_SUBSCRIBER_TIMEOUT_MS = 3_000;
+const MAX_PENDING = 1024;
+
+interface Pending {
+  resolve(value: unknown): void;
+  reject(error: GraftError): void;
+  /** For requests answered with ret carrying a value + transfers. */
+}
+
+interface LocalMethod {
+  fn: MethodImpl;
+  opts: ExposeOptions;
+  running: number;
+  waiting: (() => void)[];
+}
+
+interface LocalSub {
+  sid: number;
+  pattern: string;
+  from: SubFrom;
+  prio: number;
+  seq: number;
+  filter?: unknown;
+  fn: EventHandler;
+  revoked: ((e: GraftError) => void)[];
+}
+
+const CANCEL = Symbol("graft.cancel");
+type CancelMark = Cancellation & { [CANCEL]: true };
+
+function isCancelMark(v: unknown): v is CancelMark {
+  return typeof v === "object" && v !== null && (v as Record<symbol, unknown>)[CANCEL] === true;
+}
+
+function toWireTarget(target: Target): WireTarget {
+  if (target === "host") return { kind: "host" };
+  if (typeof target === "string") return { kind: "app", appId: target };
+  return { kind: "app", appId: target.app, instanceId: target.instance };
+}
+
+function fromMatches(from: SubFrom, source: Source): boolean {
+  if (from === "*") return true;
+  const key = source.kind === "host" ? "host" : source.appId;
+  return Array.isArray(from) ? from.includes(key) : from === key;
+}
+
+function abortError(signal: AbortSignal): GraftError {
+  const reason = signal.reason;
+  if (reason instanceof GraftError) return reason;
+  return new GraftError("E_ABORTED", reason instanceof Error ? reason.message : "aborted");
+}
+
+export class Endpoint {
+  private readonly link: Link;
+  private nextId = 1;
+  private nextSid = 1;
+  private subSeq = 0;
+  private readonly pending = new Map<number, Pending>();
+  private readonly methods = new Map<string, LocalMethod>();
+  private readonly events = new Map<string, EventMeta>();
+  private readonly subs = new Map<number, LocalSub>();
+  /** Patterns of subscribers elsewhere that listen to this document's events. */
+  private readonly interest = new Set<string>();
+  /** Incoming calls and event deliveries in progress, by the host's request id. */
+  private readonly incoming = new Map<number, AbortController>();
+  private readonly stateListeners = new Set<(s: ConnectionState) => void>();
+  private stateValue: ConnectionState = "connecting";
+  private readyResolve!: () => void;
+  private readyReject!: (e: GraftError) => void;
+  /** Resolves when the host answered the sync with ready. */
+  readonly connected: Promise<void>;
+  private appReadySent = false;
+
+  readonly docSeq: number;
+  readonly host: { origin: string; caps: string[] };
+  readonly context: Record<string, unknown>;
+
+  constructor(
+    port: PortLike,
+    readonly identity: EndpointIdentity,
+    options: { batching?: boolean; info?: EndpointInfo } = {},
+  ) {
+    this.docSeq = options.info?.docSeq ?? 0;
+    this.host = options.info?.host ?? { origin: "", caps: [] };
+    this.context = options.info?.context ?? {};
+    this.connected = new Promise((resolve, reject) => {
+      this.readyResolve = resolve;
+      this.readyReject = reject;
+    });
+    this.link = new Link(port, (m) => this.receive(m), options);
+    this.link.send({ t: "sync", methods: [], events: [], subs: [] });
+  }
+
+  get appId(): string {
+    return this.identity.appId;
+  }
+
+  get instanceId(): string {
+    return this.identity.instanceId;
+  }
+
+  get source(): Source {
+    return { kind: "app", appId: this.identity.appId, instanceId: this.identity.instanceId };
+  }
+
+  get state(): ConnectionState {
+    return this.stateValue;
+  }
+
+  onState(fn: (s: ConnectionState) => void): () => void {
+    this.stateListeners.add(fn);
+    return () => this.stateListeners.delete(fn);
+  }
+
+  private setState(s: ConnectionState): void {
+    if (this.stateValue === s) return;
+    this.stateValue = s;
+    for (const fn of this.stateListeners) fn(s);
+  }
+
+  /** Tell the host the app finished registering (app.ready()). */
+  ready(): void {
+    if (this.appReadySent) return;
+    this.appReadySent = true;
+    this.link.send({ t: "appready" });
+  }
+
+  close(): void {
+    if (this.link.isClosed) return;
+    this.link.send({ t: "bye" });
+    this.link.close();
+    this.fail(new GraftError("E_DISCONNECTED", "channel closed"));
+  }
+
+  private fail(error: GraftError): void {
+    this.setState("disconnected");
+    this.readyReject(error);
+    for (const p of this.pending.values()) p.reject(error);
+    this.pending.clear();
+    for (const c of this.incoming.values()) c.abort(error);
+    this.incoming.clear();
+  }
+
+  // ---------------------------------------------------------------- methods
+
+  expose(name: string, fn: MethodImpl, opts?: ExposeOptions): () => void;
+  expose<C extends Contract>(contract: C, impl: Record<string, MethodImpl>, opts?: ExposeOptions): () => void;
+  expose(nameOrContract: string | Contract, fn: MethodImpl | Record<string, MethodImpl>, opts: ExposeOptions = {}): () => void {
+    if (isContract(nameOrContract)) {
+      const impl = fn as Record<string, MethodImpl>;
+      const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
+        const f = impl[key];
+        if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
+        return this.expose(ref.name, f.bind(impl), opts);
+      });
+      return () => offs.forEach((off) => off());
+    }
+    const name = nameOrContract;
+    assertName(name, "method name");
+    if (this.methods.has(name)) throw new GraftError("E_EXISTS", `method '${name}' is already exposed`);
+    this.methods.set(name, { fn: fn as MethodImpl, opts, running: 0, waiting: [] });
+    const meta: { allow?: AccessList; instances?: "primary" | "any" } = {};
+    if (opts.allow !== undefined) meta.allow = opts.allow;
+    if (opts.instances !== undefined) meta.instances = opts.instances;
+    this.link.send({ t: "reg", m: name, opts: meta });
+    return () => {
+      if (this.methods.get(name)?.fn !== fn) return;
+      this.methods.delete(name);
+      this.link.send({ t: "unreg", m: name });
+    };
+  }
+
+  call(target: Target, method: string, ...args: unknown[]): Promise<unknown> {
+    return this.callWith({}, target, method, args);
+  }
+
+  with(options: CallOptions & EmitOptions): {
+    call: (target: Target, method: string, ...args: unknown[]) => Promise<unknown>;
+    remote: <C extends Contract>(target: Target, contract?: C) => RemoteOf<C>;
+    emit: (event: string, payload?: unknown, opts?: EmitOptions) => Promise<EmitResult> | void;
+  } {
+    return {
+      call: (target, method, ...args) => this.callWith(options, target, method, args),
+      remote: (target, contract) => this.remote(target, contract, options),
+      emit: (event, payload, opts) => this.emit(event, payload, { ...options, ...opts }),
+    };
+  }
+
+  async callWith(options: CallOptions, target: Target, method: string, args: unknown[]): Promise<unknown> {
+    assertName(method, "method name", target === "host");
+    let attempt = 0;
+    for (;;) {
+      try {
+        return await this.callOnce(options, target, method, args);
+      } catch (error) {
+        if (!(error instanceof GraftError) || error.code !== "E_DISCONNECTED" || attempt >= (options.retry ?? 0)) throw error;
+        await new Promise((r) => setTimeout(r, attempt === 0 ? 100 : 400));
+        attempt++;
+      }
+    }
+  }
+
+  private callOnce(options: CallOptions, target: Target, method: string, args: unknown[]): Promise<unknown> {
+    const { signal } = options;
+    if (signal?.aborted) return Promise.reject(abortError(signal));
+    if (this.pending.size >= MAX_PENDING) return Promise.reject(new GraftError("E_BACKPRESSURE", "too many calls in flight"));
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const { values, xs } = unwrapTransfers(args, options.transfer);
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => {
+        this.pending.delete(id);
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const giveUp = (error: GraftError) => {
+        if (!this.pending.has(id)) return;
+        done();
+        this.link.send({ t: "cancel", id, reason: error.code });
+        reject(error);
+      };
+      const onAbort = () => giveUp(abortError(signal!));
+      this.pending.set(id, {
+        resolve: (v) => {
+          done();
+          resolve(v);
+        },
+        reject: (e) => {
+          done();
+          reject(e);
+        },
+      });
+      if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `call to '${method}' timed out after ${timeoutMs} ms`)), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const msg: PortMessage = { t: "call", id, to: toWireTarget(target), m: method, a: values, dl: timeoutMs };
+      if (options.waitForProviderMs !== undefined) msg.wp = options.waitForProviderMs;
+      if (xs.length) msg.xs = xs;
+      try {
+        this.link.send(msg, xs);
+      } catch (error) {
+        done();
+        reject(error);
+      }
+    });
+  }
+
+  remote<C extends Contract>(target: Target, contract?: C, options: CallOptions = {}): RemoteOf<C> {
+    const make = (name: string, opts: CallOptions) => {
+      const fn = (...args: unknown[]) => this.callWith(opts, target, name, args);
+      return Object.assign(fn, { with: (o: CallOptions) => (...args: unknown[]) => this.callWith({ ...opts, ...o }, target, name, args) });
+    };
+    if (contract) {
+      const out: Record<string, unknown> = {};
+      for (const [key, ref] of Object.entries(contract.methods as Record<string, MethodRef>)) out[key] = make(ref.name, options);
+      return Object.freeze(out) as RemoteOf<C>;
+    }
+    // Without a contract: remote("host").erp.getOrder(id) calls "erp.getOrder".
+    const proxy = (path: string[]): unknown =>
+      new Proxy(function () {}, {
+        get: (_t, prop) => {
+          if (typeof prop !== "string" || prop === "then") return undefined;
+          if (prop === "with" && path.length) return (o: CallOptions) => (...args: unknown[]) => this.callWith({ ...options, ...o }, target, path.join("."), args);
+          return proxy([...path, prop]);
+        },
+        apply: (_t, _this, args) => this.callWith(options, target, path.join("."), args),
+      });
+    return proxy([]) as RemoteOf<C>;
+  }
+
+  private async runCall(id: number, msg: Extract<PortMessage, { t: "call" }>): Promise<void> {
+    const entry = this.methods.get(msg.m);
+    const caller = msg.from;
+    if (!entry || !caller) {
+      this.link.send({ t: "err", id, e: { code: "E_NOT_FOUND_METHOD", message: `no method '${msg.m}'` } });
+      return;
+    }
+    // Defense in depth: the host already checked access.
+    const sameApp = caller.kind === "app" && caller.appId === this.identity.appId;
+    if (caller.kind !== "host" && !sameApp && entry.opts.allow !== undefined && !matchAccess(entry.opts.allow, caller)) {
+      this.link.send({ t: "err", id, e: { code: "E_NOT_FOUND_METHOD", message: `no method '${msg.m}'` } });
+      return;
+    }
+    if (entry.opts.check && !entry.opts.check(caller)) {
+      this.link.send({ t: "err", id, e: { code: "E_ACCESS_DENIED", message: `caller refused by '${msg.m}'` } });
+      return;
+    }
+    const controller = new AbortController();
+    this.incoming.set(id, controller);
+    const dl = msg.dl ?? 0;
+    const deadline = dl > 0 ? performance.now() + dl : Infinity;
+    const timer = dl > 0 ? setTimeout(() => controller.abort(new GraftError("E_TIMEOUT", "deadline passed")), dl) : undefined;
+    try {
+      const limit = entry.opts.concurrency;
+      if (limit !== undefined && entry.running >= limit) await new Promise<void>((r) => entry.waiting.push(r));
+      entry.running++;
+      try {
+        if (controller.signal.aborted) throw abortError(controller.signal);
+        const ctx: CallContext = { caller, signal: controller.signal, deadline };
+        if (msg.fv !== undefined) ctx.callerVersion = msg.fv;
+        const result = await entry.fn(...msg.a, ctx);
+        if (controller.signal.aborted) return;
+        let value = result;
+        let xs: Transferable[];
+        if (isTransferred(result)) {
+          value = result.value;
+          xs = [...result.list];
+        } else {
+          xs = entry.opts.transferResult === "auto" ? collectTransferables(result) : [];
+        }
+        try {
+          this.link.send(xs.length ? { t: "ret", id, v: value, xs } : { t: "ret", id, v: value }, xs);
+        } catch (error) {
+          this.link.send({ t: "err", id, e: toWireError(error) });
+        }
+      } finally {
+        entry.running--;
+        entry.waiting.shift()?.();
+      }
+    } catch (error) {
+      this.link.send({ t: "err", id, e: toWireError(error) });
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.incoming.delete(id);
+    }
+  }
+
+  /** Ask the host for an additional port with this document's identity (docs/design/02 §3.4). */
+  requestPort(opts: { purpose: string } | string): Promise<MessagePort> {
+    const purpose = typeof opts === "string" ? opts : opts.purpose;
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve: (v) => resolve(v as MessagePort), reject });
+      this.link.send({ t: "port", id, purpose });
+    });
+  }
+
+  // ----------------------------------------------------------------- events
+
+  declareEvent(name: string, opts: { allow?: AccessList; await?: boolean; cancelable?: boolean } = {}): void {
+    assertName(name, "event name");
+    const meta: EventMeta = {};
+    if (opts.allow !== undefined) meta.allow = opts.allow;
+    if (opts.await !== undefined) meta.await = opts.await;
+    if (opts.cancelable !== undefined) meta.cancelable = opts.cancelable;
+    this.events.set(name, meta);
+    this.link.send({ t: "decl", ev: name, opts: meta });
+  }
+
+  on(pattern: string | { name: string }, fn: EventHandler<any>, opts: SubscribeOptions = {}): Subscription {
+    const name = typeof pattern === "string" ? pattern : pattern.name;
+    assertPattern(name);
+    const sid = this.nextSid++;
+    const from: SubFrom = opts.from ?? "*";
+    const sub: LocalSub = { sid, pattern: name, from, prio: opts.priority ?? 0, seq: this.subSeq++, fn, revoked: [] };
+    if (opts.filter !== undefined) sub.filter = opts.filter;
+    this.subs.set(sid, sub);
+    const id = this.nextId++;
+    const subscribed = new Promise<void>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: () => resolve(),
+        reject: (e) => {
+          this.subs.delete(sid);
+          reject(e);
+        },
+      });
+    });
+    subscribed.catch(() => {});
+    const msg: PortMessage = { t: "sub", id, sid, ev: name, from, prio: sub.prio };
+    if (sub.filter !== undefined) msg.filter = sub.filter;
+    this.link.send(msg);
+    const off = () => {
+      if (!this.subs.delete(sid)) return;
+      this.link.send({ t: "unsub", sid });
+    };
+    return Object.assign(off, {
+      subscribed,
+      onRevoked: (cb: (e: GraftError) => void) => {
+        sub.revoked.push(cb);
+      },
+    });
+  }
+
+  private hasRemoteInterest(name: string): boolean {
+    for (const p of this.interest) if (matchPattern(p, name)) return true;
+    return false;
+  }
+
+  private localSubsFor(name: string): LocalSub[] {
+    const self = this.source;
+    return [...this.subs.values()]
+      .filter((s) => matchPattern(s.pattern, name) && fromMatches(s.from, self))
+      .sort((a, b) => b.prio - a.prio || a.seq - b.seq);
+  }
+
+  emit(name: string, payload: unknown, opts: EmitOptions & { await: true }): Promise<EmitResult>;
+  emit(name: string, payload?: unknown, opts?: EmitOptions): Promise<EmitResult> | void;
+  emit(name: string, payload?: unknown, opts: EmitOptions = {}): Promise<EmitResult> | void {
+    assertName(name, "event name");
+    const decl = this.events.get(name);
+    const cancelable = opts.cancelable ?? decl?.cancelable ?? false;
+    let value = payload;
+    let xs: Transferable[] = [...(opts.transfer ?? [])];
+    if (isTransferred(payload)) {
+      value = payload.value;
+      xs = [...new Set([...xs, ...payload.list])];
+    }
+    if (!opts.await) {
+      const local = this.localSubsFor(name);
+      for (const s of local) this.invoke(s, value, this.source, name, false, false, undefined).catch(() => {});
+      if (this.hasRemoteInterest(name)) {
+        const msg: PortMessage = { t: "emit", ev: name, p: value, wait: false, cancelable: false };
+        if (xs.length) msg.xs = xs;
+        this.link.send(msg, xs);
+      }
+      return;
+    }
+    if (!this.hasRemoteInterest(name)) return this.emitLocally(name, value, cancelable, opts);
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const id = this.nextId++;
+    const { signal } = opts;
+    return new Promise<EmitResult>((resolve, reject) => {
+      if (signal?.aborted) return reject(abortError(signal));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => {
+        this.pending.delete(id);
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const giveUp = (e: GraftError) => {
+        if (!this.pending.has(id)) return;
+        done();
+        this.link.send({ t: "cancel", id, reason: e.code });
+        reject(e);
+      };
+      const onAbort = () => giveUp(abortError(signal!));
+      this.pending.set(id, {
+        resolve: (v) => {
+          done();
+          resolve(v as EmitResult);
+        },
+        reject: (e) => {
+          done();
+          reject(e);
+        },
+      });
+      if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `event '${name}' timed out after ${timeoutMs} ms`)), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const msg: PortMessage = { t: "emit", id, ev: name, p: value, wait: true, cancelable, dl: timeoutMs };
+      if (opts.subscriberTimeoutMs !== undefined) msg.st = opts.subscriberTimeoutMs;
+      if (opts.onError !== undefined) msg.onError = opts.onError;
+      if (xs.length) msg.xs = xs;
+      try {
+        this.link.send(msg, xs);
+      } catch (error) {
+        done();
+        reject(error);
+      }
+    });
+  }
+
+  /** An awaited event nobody else listens to: run the local chain here, no messages. */
+  private async emitLocally(name: string, payload: unknown, cancelable: boolean, opts: EmitOptions): Promise<EmitResult> {
+    const self = this.source;
+    const errors: EmitErrors = [];
+    let value = payload;
+    const st = opts.subscriberTimeoutMs ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS;
+    for (const s of this.localSubsFor(name)) {
+      if (opts.signal?.aborted) throw abortError(opts.signal);
+      try {
+        const r = await this.invoke(s, value, self, name, true, cancelable, st);
+        if (isCancelMark(r)) {
+          const out: EmitResult = { cancelled: true, payload: value, by: self, errors };
+          if (r.reason !== undefined) out.reason = r.reason;
+          return out;
+        }
+        if (r !== undefined) value = r;
+      } catch (error) {
+        const e = error instanceof GraftError ? error : fromWireError(toWireError(error));
+        if (opts.onError === "abort") throw e;
+        errors.push({ by: self, error: e });
+      }
+    }
+    return { cancelled: false, payload: value, errors };
+  }
+
+  /** Run one handler; resolves to its result (new payload, a cancellation, or undefined). */
+  private invoke(
+    s: LocalSub,
+    payload: unknown,
+    source: Source,
+    name: string,
+    awaitable: boolean,
+    cancelable: boolean,
+    timeoutMs: number | undefined,
+    parent?: AbortSignal,
+  ): Promise<unknown> {
+    const controller = new AbortController();
+    const onParent = () => controller.abort(parent!.reason);
+    parent?.addEventListener("abort", onParent, { once: true });
+    const ev: EventContext = {
+      source,
+      name,
+      awaitable,
+      cancelable,
+      signal: controller.signal,
+      cancel: (reason?: string): Cancellation => {
+        if (!cancelable || !awaitable) throw new GraftError("E_ABORTED", `event '${name}' is not cancelable`);
+        const mark = { cancelled: true as const, [CANCEL]: true as const } as CancelMark;
+        if (reason !== undefined) (mark as { reason?: string }).reason = reason;
+        return mark;
+      },
+    };
+    const run = Promise.resolve().then(() => s.fn(payload, ev));
+    if (!timeoutMs) return run.finally(() => parent?.removeEventListener("abort", onParent));
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const e = new GraftError("E_TIMEOUT", `subscriber of '${name}' timed out after ${timeoutMs} ms`);
+        controller.abort(e);
+        reject(e);
+      }, timeoutMs);
+    });
+    return Promise.race([run, timeout]).finally(() => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParent);
+    });
+  }
+
+  private async runDelivery(msg: Extract<PortMessage, { t: "ev" }>): Promise<void> {
+    const subs = msg.sids.map((sid) => this.subs.get(sid)).filter((s): s is LocalSub => !!s);
+    if (!msg.wait || msg.id === undefined) {
+      for (const s of subs) this.invoke(s, msg.p, msg.from, msg.ev, false, false, undefined).catch(() => {});
+      return;
+    }
+    const id = msg.id;
+    const controller = new AbortController();
+    this.incoming.set(id, controller);
+    let value = msg.p;
+    let changed = false;
+    let xs: Transferable[] = [];
+    const errs: { sid: number; e: ReturnType<typeof toWireError> }[] = [];
+    try {
+      for (const s of subs) {
+        if (controller.signal.aborted) return;
+        try {
+          let r = await this.invoke(s, value, msg.from, msg.ev, true, msg.cancelable, undefined, controller.signal);
+          if (controller.signal.aborted) return;
+          if (isCancelMark(r)) {
+            const ack: PortMessage = { t: "evack", id, cancelled: true };
+            if (r.reason !== undefined) ack.reason = r.reason;
+            if (changed) ack.p = value;
+            if (errs.length) ack.errs = errs;
+            this.sendAck(ack, xs);
+            return;
+          }
+          if (isTransferred(r)) {
+            xs = [...r.list];
+            r = r.value;
+          }
+          // undefined: the handler kept the payload, or changed it in place
+          if (r !== undefined) value = r;
+          changed = true;
+        } catch (error) {
+          errs.push({ sid: s.sid, e: toWireError(error) });
+        }
+      }
+      const ack: PortMessage = { t: "evack", id };
+      if (changed) ack.p = value;
+      if (errs.length) ack.errs = errs;
+      this.sendAck(ack, xs);
+    } finally {
+      this.incoming.delete(id);
+    }
+  }
+
+  private sendAck(ack: Extract<PortMessage, { t: "evack" }>, xs: Transferable[]): void {
+    if (xs.length) ack.xs = xs;
+    try {
+      this.link.send(ack, xs);
+    } catch (error) {
+      this.link.send({ t: "evack", id: ack.id, errs: [{ sid: -1, e: toWireError(error) }] });
+    }
+  }
+
+  // --------------------------------------------------------------- receive
+
+  private receive(raw: unknown): void {
+    const msg = raw as PortMessage;
+    if (!msg || typeof msg !== "object") return;
+    switch (msg.t) {
+      case "ready":
+        for (const p of msg.interest) this.interest.add(p);
+        this.setState("ready");
+        this.readyResolve();
+        break;
+      case "interest":
+        for (const p of msg.add) this.interest.add(p);
+        for (const p of msg.del) this.interest.delete(p);
+        if (msg.id !== undefined) this.link.send({ t: "ret", id: msg.id });
+        break;
+      case "call":
+        void this.runCall(msg.id, msg);
+        break;
+      case "ret": {
+        const p = this.pending.get(msg.id);
+        if (!p) break;
+        this.pending.delete(msg.id);
+        p.resolve(msg.v !== undefined ? msg.v : msg.xs?.[0]);
+        break;
+      }
+      case "err": {
+        const p = this.pending.get(msg.id);
+        if (!p) break;
+        this.pending.delete(msg.id);
+        p.reject(fromWireError(msg.e));
+        break;
+      }
+      case "evret": {
+        const p = this.pending.get(msg.id);
+        if (!p) break;
+        this.pending.delete(msg.id);
+        const errors = msg.errs.map((x) => ({ by: x.by, error: fromWireError(x.e) }));
+        const result: EmitResult = msg.cancelled
+          ? { cancelled: true, payload: msg.p, by: msg.by!, errors }
+          : { cancelled: false, payload: msg.p, errors };
+        if (msg.cancelled && msg.reason !== undefined) (result as { reason?: string }).reason = msg.reason;
+        p.resolve(result);
+        break;
+      }
+      case "cancel":
+        this.incoming.get(msg.id)?.abort(new GraftError("E_ABORTED", msg.reason ?? "cancelled by the caller"));
+        break;
+      case "ev":
+        void this.runDelivery(msg);
+        break;
+      case "revoke": {
+        const sub = this.subs.get(msg.sid);
+        if (!sub) break;
+        this.subs.delete(msg.sid);
+        const e = fromWireError(msg.e);
+        for (const cb of sub.revoked) cb(e);
+        break;
+      }
+      case "ping":
+        this.link.send({ t: "pong" });
+        break;
+      default:
+        break;
+    }
+  }
+}
