@@ -14,6 +14,8 @@
 | `packages/create-graft-app` | `create-graft-app`: app templates (vanilla, vite-ts). |
 | `packages/runtime` | `@graft/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
 | `packages/react` | `@graft/react`: React bindings, `@graft/react/host` and `@graft/react/app`. |
+| `packages/vue` | `@graft/vue`: Vue bindings, `@graft/vue/host` and `@graft/vue/app`. |
+| `packages/svelte` | `@graft/svelte`: Svelte bindings (an action, stores), `@graft/svelte/host` and `@graft/svelte/app`. |
 | `docs/design` | The design. Implementation follows it; a change of behavior changes the design in the same pull request. |
 
 ## Commands

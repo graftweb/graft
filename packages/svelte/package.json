@@ -1,0 +1,54 @@
+{
+  "name": "@graft/svelte",
+  "version": "0.0.0",
+  "description": "Svelte bindings for Graft hosts and apps: stores, an action, context helpers",
+  "keywords": [
+    "graft",
+    "svelte",
+    "sandbox",
+    "iframe",
+    "micro-frontends"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/svelte"
+  },
+  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/svelte#readme",
+  "bugs": "https://github.com/webpodjs/graft/issues",
+  "type": "module",
+  "exports": {
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
+    "./app": {
+      "types": "./dist/app.d.ts",
+      "default": "./dist/app.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "svelte": ">=4",
+    "@graft/host": "0.0.0",
+    "@graft/app": "0.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@graft/host": {
+      "optional": true
+    },
+    "@graft/app": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
