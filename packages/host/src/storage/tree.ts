@@ -1006,6 +1006,22 @@ class TreeDomain implements DomainStore {
     let size = startSize;
     const n = row.n;
     const full = () => storageError("E_STORAGE_QUOTA", `storage domain "${this.id}" is full`, { domain: this.id, path: p, reason: "domain-quota" });
+    let written = false;
+    const commit = (finalSize: number) =>
+      this.backend.mutate(this.id, async (ctx) => {
+        const cur = await ctx.tx.getNode(ctx.d, n);
+        // Replaced meanwhile by a whole-file write: that version stands.
+        if (!cur || !cur.content || !("object" in cur.content) || cur.content.object !== object) {
+          return cur ? info(cur, p) : info(row, p);
+        }
+        if (!written && cur.size === finalSize) return info(cur, p);
+        written = false;
+        const next: NodeRow = { ...cur, size: finalSize, mtime: ctx.now, gen: cur.gen + 1 };
+        ctx.usageDelta += finalSize - cur.size;
+        ctx.tx.putNode(next);
+        ctx.changes.push({ type: "modify", path: p, kind: "file", etag: etagOf(next), size: finalSize });
+        return info(next, p);
+      });
     return {
       mode: "rw",
       key,
@@ -1016,31 +1032,26 @@ class TreeDomain implements DomainStore {
         if (room !== null && end > size && end - startSize > room) throw full();
         const w = await file.write(offset, data);
         size = Math.max(size, end);
+        written = true;
         return w;
       },
       truncate: async (to) => {
         if (room !== null && to > size && to - startSize > room) throw full();
         await file.truncate(to);
         size = to;
+        written = true;
       },
-      flush: () => file.flush(),
+      // A flush makes the bytes durable and their size the node's, as fsync does.
+      flush: async () => {
+        await file.flush();
+        return commit(await file.size());
+      },
       close: async () => {
         try {
           await file.flush();
           const finalSize = await file.size();
           await file.close();
-          return await this.backend.mutate(this.id, async (ctx) => {
-            const cur = await ctx.tx.getNode(ctx.d, n);
-            // Replaced meanwhile by a whole-file write: that version stands.
-            if (!cur || !cur.content || !("object" in cur.content) || cur.content.object !== object) {
-              return cur ? info(cur, p) : info(row, p);
-            }
-            const next: NodeRow = { ...cur, size: finalSize, mtime: ctx.now, gen: cur.gen + 1 };
-            ctx.usageDelta += finalSize - cur.size;
-            ctx.tx.putNode(next);
-            ctx.changes.push({ type: "modify", path: p, kind: "file", etag: etagOf(next), size: finalSize });
-            return info(next, p);
-          });
+          return await commit(finalSize);
         } finally {
           room = 0;
           pin.release();

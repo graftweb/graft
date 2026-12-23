@@ -1,0 +1,37 @@
+{
+  "name": "@graft/sqlite",
+  "version": "0.0.0",
+  "description": "SQLite (the official sqlite-wasm build) on Graft app storage",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpodjs/graft.git",
+    "directory": "packages/sqlite"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@graft/app": "0.0.0",
+    "@graft/protocol": "0.0.0"
+  },
+  "peerDependencies": {
+    "@sqlite.org/sqlite-wasm": ">=3.46.0"
+  },
+  "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1"
+  }
+}

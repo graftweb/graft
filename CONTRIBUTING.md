@@ -7,6 +7,7 @@
 | `packages/protocol` | `@graft/protocol`: wire messages, manifest types and JSON Schema, error codes, names, contract helpers. No runtime dependencies. |
 | `packages/app` | `@graft/app`: the app SDK. |
 | `packages/app-fs` | `@graft/app-fs`: a `node:fs/promises`-style subset over app storage. |
+| `packages/sqlite` | `@graft/sqlite`: SQLite (the official sqlite-wasm build) on app storage. |
 | `packages/host` | `@graft/host`: the host SDK (registry, runtime providers, channels and router, storage service and worker). |
 | `packages/pack` | `@graft/pack`: building and checking packages (the host's own import), the `graft` command. |
 | `packages/vite-plugin` | `@graft/vite-plugin`: graft.json, the simulated host at `/__graft/dev`, a `.graft` after build. |

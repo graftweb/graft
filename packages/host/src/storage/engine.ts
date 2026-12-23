@@ -309,9 +309,12 @@ export class FsEngine {
       case "h.truncate":
         await this.#handleOf(s, r.h).file.truncate(r.size);
         return {};
-      case "h.flush":
-        await this.#handleOf(s, r.h).file.flush();
+      case "h.flush": {
+        const h = this.#handleOf(s, r.h);
+        const m = await h.file.flush();
+        if (m) this.#report(h.domain, m, by);
         return {};
+      }
       case "h.stat":
         return { value: { size: await this.#handleOf(s, r.h).file.size() } };
       case "h.close": {

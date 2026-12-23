@@ -46,6 +46,20 @@ const api = {
     await host.apps.install({ files: files(id) });
     return id;
   },
+  /** An app with SQLite: its bundle and sqlite3.wasm in its package. */
+  async installSqlite(id: string) {
+    const js = await (await fetch("/sqlite-app.js")).text();
+    const wasm = new Uint8Array(await (await fetch("/sqlite3.wasm")).arrayBuffer());
+    await host.apps.install({
+      files: {
+        "graft.json": JSON.stringify({ graft: 1, id, version: "1.0.0", entry: "/index.html" }),
+        "index.html": '<!doctype html><meta charset="utf-8"><title>' + id + '</title><script type="module" src="/app.js"></script>',
+        "app.js": js,
+        "sqlite3.wasm": wasm,
+      },
+    });
+    return id;
+  },
   /** Mounts and waits for ready; returns the instance id, the wall time and the instance's own phase timings. */
   async mount(id: string, prio = 0) {
     const el = document.createElement("div");

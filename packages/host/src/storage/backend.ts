@@ -51,7 +51,8 @@ export interface BackendFile {
   read(offset: number, length: number): Promise<Uint8Array>;
   write(offset: number, data: Uint8Array): Promise<number>;
   truncate(size: number): Promise<void>;
-  flush(): Promise<void>;
+  /** Makes what was written durable; an rw handle's flush also commits the node's size (as fsync). */
+  flush(): Promise<Mutation | void>;
   /** Commits size, mtime and etag of an rw handle; returns the node as it is now. */
   close(): Promise<Mutation>;
 }
