@@ -367,11 +367,12 @@ export class FsEngine {
     const lock =
       mode === "rw"
         ? async (key: string) => {
-            const l = await acquire(this.locks, `graft:file:${key}`, {
-              mode: "exclusive",
-              ifAvailable,
-              signal: AbortSignal.any([signal, s.abort.signal]),
-            });
+            // Web Locks refuse ifAvailable together with a signal (NotSupportedError).
+            const l = await acquire(
+              this.locks,
+              `graft:file:${key}`,
+              ifAvailable ? { mode: "exclusive", ifAvailable } : { mode: "exclusive", signal: AbortSignal.any([signal, s.abort.signal]) },
+            );
             if (!l) throw storageError("E_STORAGE_BUSY", `"${path}" is open for writing elsewhere`, { path, domain });
             held = l;
           }
@@ -398,11 +399,12 @@ export class FsEngine {
   async #lock(s: Session, domain: DomainId, name: string, mode: "exclusive" | "shared", ifAvailable: boolean, signal: AbortSignal) {
     this.#access(s, domain, mode === "exclusive" ? "rw" : "r");
     if (typeof name !== "string" || name.length === 0 || name.length > 200) throw storageError("E_STORAGE_INVALID", "a lock name is 1 to 200 characters");
-    const l = await acquire(this.locks, `graft:applock:${domain}:${name}`, {
-      mode: mode === "shared" ? "shared" : "exclusive",
-      ifAvailable,
-      signal: AbortSignal.any([signal, s.abort.signal]),
-    });
+    const lockMode = mode === "shared" ? "shared" : "exclusive";
+    const l = await acquire(
+      this.locks,
+      `graft:applock:${domain}:${name}`,
+      ifAvailable ? { mode: lockMode, ifAvailable } : { mode: lockMode, signal: AbortSignal.any([signal, s.abort.signal]) },
+    );
     if (!l) return null;
     if (s.closed) {
       l.release();

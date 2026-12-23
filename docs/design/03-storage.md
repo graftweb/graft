@@ -135,7 +135,7 @@
     getJSON<T>(key: string): Promise<T | null>; setJSON(key: string, v: unknown): Promise<void>;
   }
   ```
-- 布局：OPFS `graft/cas/<hh>/<sha256>`（同一内容只存一份，多个版本/App 共享相同文件），IDB 对象仓库 `cas`（键 sha256 → size、引用计数）与 `kv`。`put` 先写临时对象、边写边算 SHA-256（WebCrypto `digest` 不支持增量，流式哈希需 wasm 实现如 hash-wasm，约 10–15 KB，仅在 Storage Worker 内按需加载；≤ 32 MiB 的输入直接整块 `crypto.subtle.digest`），校验后入库，所以库内对象永远完整。
+- 布局：OPFS `graft/cas/<hh>/<sha256>`（同一内容只存一份，多个版本/App 共享相同文件），IDB 对象仓库 `cas`（键 sha256 → size、引用计数）与 `kv`。`put` 先算 SHA-256 再写入（≤ 32 MiB 的输入整块 `crypto.subtle.digest`；更大的 Blob 用内置的增量 SHA-256（纯 JS，WebCrypto `digest` 不支持增量）边读边算；`ReadableStream` 先收成 Blob），以 `ifNoneMatch: "*"` 写到 `cas/<hh>/<sha256>`：写入本身是原子替换，所以库内对象永远完整，并发的相同 put 只有一个写入、另一个得到 `existed: true`。实现：`contentStore()` 建在一个域上，Host 侧经数据面会话访问 `sys:<name>`，因此存储在 Worker 中时同样可用。
 - 包的引用计数/GC 由包仓库（01）维护，存储层只提供原语。
 
 ## 3.4 存储后端抽象
@@ -222,6 +222,8 @@ Storage Worker 启动时按顺序探测（结果写入 `host.storage.info()`，�
 2. OPFS 不可用（老 Safari、某些隐私模式、Firefox 私密窗口）→ **IdbBackend**：内容按 256 KiB 分块存 IDB。
 3. IDB 也不可用/卡死（WebKit 站点数据损坏时可能永不返回，WebPod 项目有同样经验；超时 10 s）→ **MemoryBackend**，`info().persistent = false`，并发出 `storage-degraded` 事件，App 侧 `storage.persistent === false`。
 4. 已有数据的位置优先：若 IDB 元数据显示某域的内容在 OPFS 而本次 OPFS 打开失败，则**重试（250 ms × 20）后失败报错，而不是悄悄换到空的新后端**（WebPod 项目早期版本的教训：回退到空存储等于“数据丢失”）。
+
+- 实现：每个 IndexedDB 数据库在首次打开时记下内容位置（`counters.contents = "opfs" | "idb"`），之后只按记下的位置打开；OPFS 内容所在的库遇到 OPFS 拒绝时按上面第 4 条重试后报错。Host 主线程上没有 SAH，`auto` 在主线程选 IdbBackend；要用 OPFS 需以 `createStorageService({ worker })` 在 Storage Worker 中运行引擎（入口 `@graft/host/storage-worker`）。同一 Host 应始终用同一种方式，否则会停留在先记下的位置。
 
 Tauri：使用者传入 `createHost({ storage: tauriBackend({ root: "$APPDATA/graft" }) })`（与 04/对齐表一致；Web 内置后端对应 `webObjectBackend()`（默认）/ `idbBackend()` / `memoryBackend()`）。Tauri 后端可在 Host 主线程实现（调用 `invoke` 到 Rust），此时数据面端口连接到 Host 主线程的 FsEngine；接口不变。
 
@@ -391,7 +393,7 @@ App                      Host(主线程)                         Storage Worker
 
 ### 3.6.2 消息格式
 
-数据面使用紧凑的请求/响应（不复用 02 的通用方法层，以便专门优化批处理与流；但沿用相同的错误序列化格式）：
+数据面使用紧凑的请求/响应（不复用 02 的通用方法层，以便专门优化批处理与流；但沿用相同的错误序列化格式）。实现的完整类型见 `@graft/protocol` 的 `FsRequest` / `FsResponse` / `FsNotice`：整文件 `read`（可带 offset/length）/`write`/`blob`，句柄 `open` 与 `h.read|h.write|h.truncate|h.flush|h.stat|h.close`，流式写 `ws.open|ws.write|ws.close|ws.abort`，以及 `stat|list|mkdir|remove|move|copy|setMeta|batch|estimate|lock|unlock|cancel`；推送为 `{ notice: "revoked" | "closed" }`。设计时的草图如下：
 
 ```ts
 type FsRequest =
@@ -422,8 +424,8 @@ type FsResponse =
 
 **方案**
 
-1. **端口流（基础，所有浏览器）**：直接复用 **PortStream** 原语（02 §8.1）：专用 `MessagePort`，chunk ≤ 1 MiB 且 transfer，信用窗口默认 4 块，cancel/abort/错误双向传播，两端映射为标准 `ReadableStream/WritableStream`。存储协议的 `readStream/writeStream` 请求参数/返回值里直接放流对象，由 SDK 换成 PortStream。
-2. **Blob 零拷贝读**：`f.blob()` 在 WebObjectBackend 上返回 OPFS `getFile()` 的 `File`（经端口按引用传递）。App 可 `URL.createObjectURL` 给 `<video>`、`<img>`（浏览器按需读盘、支持 seek），或 `blob.stream()`/`slice()` 自行读取，**字节完全不经过 Host 或 Worker 的 JS**。注意：该 File 是快照，文件随后被改写时读取会 `NotReadableError`；SDK 在 `blob()` 期间为对象持有共享锁（防 GC），并提供 `{ snapshot: true }` 选项在需要稳定快照时先复制。
+1. **数据面上的流（基础，所有浏览器）**：数据面端口本身就是专用通道，流不再另开端口，而是请求流水线：读流 = 一个 `r` 句柄上的 `h.read` 序列，写流 = `ws.open` / `ws.write` / `ws.close`；每块 ≤ 1 MiB 且 transfer，在途 ≤ 4 块（与 02 §8.1 的 PortStream 相同的信用窗口语义），两端映射为标准 `ReadableStream/WritableStream`；`ws.close` 原子提交，`abort` 丢弃。取消即 `cancel`，会话结束时未完成的写流全部丢弃。PortStream 留给需要把流交给第三方（另一个 App）的场景。
+2. **Blob 零拷贝读**：`f.blob()` 在 WebObjectBackend 上返回 OPFS `getFile()` 的 `File`（经端口按引用传递）。App 可 `URL.createObjectURL` 给 `<video>`、`<img>`（浏览器按需读盘、支持 seek），或 `blob.stream()`/`slice()` 自行读取，**字节完全不经过 Host 或 Worker 的 JS**。注意：该 File 是快照，文件随后被改写时读取会 `NotReadableError`。整文件写总是写新对象，旧对象被替换或删除后保留一个宽限期（默认 30 s）再回收，在此期间已交出的 Blob 仍可读；需要更长时间持有时 App 应自行复制（`new Blob([await blob.arrayBuffer()])`）。
 3. **Blob 零拷贝写**：App 传入 `Blob/File`（如 `<input type=file>`、拖拽、fetch 的 `response.blob()`）时只传引用，Worker 侧 `blob.stream().pipeTo(writable)` 写入 OPFS。
 4. **原生可转移 ReadableStream（可选优化）**：由通信层在双方特性探测通过时启用（02 §8.2）（Safari 不支持），默认关闭；存储层不单独处理。
 5. **随机访问 `FileHandle`**：`h.read(offset, length, into?)` 可传入调用方的 `Uint8Array`（transfer 过去、填充后 transfer 回来），避免每次分配；Worker 内用 SAH 读写（同步、最快），并把相邻的小写合并成一次 SAH 调用（WebPod 项目实测：每次 SAH 调用 ~0.5 ms，1024×4 KiB 逐个写 494 ms vs 合并 14.5 ms）。
@@ -447,7 +449,7 @@ type FsResponse =
   - 他处**有** rw 持有者时：每次 `read` 重新 `getFile().slice(offset, offset+length)`，读到对方最近一次 `flush` 的内容；语义为**非一致快照**（同一 r 句柄的多次 read 之间可能看到不同版本），需要一致性的 App 使用 `storage.lock` 或整文件读；
   - rw 持有者打开 SAH 期间他处 `getFile()` 的行为在各引擎需实测（§3.15 基准与正确性测试项），若某引擎拒绝，则该引擎上 r 打开在有 rw 持有者时返回 `E_STORAGE_BUSY`。
   - 整文件写（copy-on-write 新对象）不涉及此问题：读者持有旧对象直至读完。
-- `"rw"`：**同一文件全局只允许一个 rw 句柄**——Worker 获取 Web Lock `graft:file:<domain>:<ino>`（exclusive）；他处打开 → 默认等待（可 `signal` 取消），`{ ifAvailable: true }` 时立即 `EBUSY`。Web Lock 在标签页关闭/崩溃时自动释放，无需心跳。
+- `"rw"`：**同一文件全局只允许一个 rw 句柄**——Worker 获取 Web Lock `graft:file:<domain>:<ino>`（exclusive）；他处打开 → 默认等待（可 `signal` 取消），`{ ifAvailable: true }` 时立即 `EBUSY`。Web Lock 在标签页关闭/崩溃时自动释放，无需心跳。注意 Web Locks 不允许 `ifAvailable` 与 `signal` 同时使用（`NotSupportedError`），实现中等待时用 signal（会话结束即放弃等待），立即模式不带 signal。
 - 原因：OPFS SAH 在 Chromium 本身是独占的；即使后端允许，多写者随机写也几乎总是 bug。确需并发写的应用使用 `storage.lock` + 整文件写或分文件设计。
 - 整文件写不加锁，最后提交者胜；需要“读-改-写”安全时使用 `ifMatch` 乐观并发（推荐给共享域的多 App 场景，例如两个小程序同时改同一个配置）。
 
@@ -500,7 +502,7 @@ type FsResponse =
   }
   ```
 - **传输：复用事件机制**（02 §6.5）。Host 内置事件源 `host.defineEvent("graft.fs.change", { match(filter, payload, sub) })`，订阅带不透明 filter `{ domain, path, recursive }`，Host 侧逐订阅过滤、**定向投递**给匹配的实例；没有订阅就不生成、不转发（与 02 §6.5 的按需转发一致）。App 侧 `dir.watch()` / `file.watch()` 只是 `on("graft.fs.change", filter)` 的封装，React 绑定 `useStorageFile` 依赖 `file.watch()`（不直接依赖事件名）。
-- **路径**：Storage Worker 提交后把记录批量交给 Host 主线程（每批一次 postMessage，同进程，~0.05 ms），主线程按订阅表 match 后经 Channel 投递。相比数据面端口直推，多一次同进程跳转，但变更已按 30 ms 批量，开销可忽略；换来一个统一机制（Host 代码、App、React 绑定都用同一事件）。
+- **路径**：Storage Worker 提交后把记录批量交给 Host 主线程（每批一次 postMessage，同进程，~0.05 ms），主线程**按域**各发一次事件，并以 `emit(..., { to })` 只发给授权表中有该域的实例（Router 的 match 只对带 filter 的订阅调用，所以不依赖 match 防泄漏），match 再按订阅的 filter 过滤。相比数据面端口直推，多一次同进程跳转，但变更已按 30 ms 批量，开销可忽略；换来一个统一机制（Host 代码、App、React 绑定都用同一事件）。
 - **订阅校验**：订阅 `graft.fs.change` 时 Host 检查 filter.domain 在该实例的授权表中（至少 r），否则拒绝订阅（`sub.subscribed` reject）；ACL 撤销或卸载时 Host 撤销相关订阅（`sub.onRevoked(fn)` 触发）。事件层给出的是 `E_ACCESS_DENIED`，App SDK 对存储 watch 统一映射为 `E_STORAGE_DENIED`（`detail.domain`），与其他存储操作一致。
 - **合并**：同一路径的连续 modify 合并；首个变更后 30 ms 内批量推送，之后每 30 ms 最多一批，或累计 4096 条立即推（WebPod 项目实测：2 万次写入从 4 万次回调降到 ~280 次）。payload 为 `ChangeRecord[]`。
 - **跨标签页**：其他标签页的变更经 BroadcastChannel 到达本标签页 Worker（§3.8），同样进入本地事件源；`seq` 断档补不上时投递 `{ type: "overflow" }`，App 应重新 list。
@@ -516,7 +518,7 @@ type FsResponse =
 | `stat` / `list`（缓存未命中） | + IDB 读事务 | 0.5–3 ms | `list` 1000 项一页 ~2–10 ms |
 | 小文件写（≤ 64 KiB，内联） | + IDB 写事务（持久化 flush） | 1–5 ms | 顺序 200–1000 次/秒；并发流水线 + 事务合并（同一 5 ms 窗口内的独立写合并为一个事务）可达数千次/秒 |
 | 中文件写（64 KiB–256 KiB） | `createWritable` + IDB 事务 | 3–10 ms | `createWritable` 打开+关闭为主要成本 |
-| 大文件顺序读/写 | 端口流，1 MiB 块，窗口 4 | 首块 1–5 ms | 预计 200–800 MB/s（受 OPFS 与一次跨进程拷贝限制）；Blob 零拷贝读可达磁盘速度 |
+| 大文件顺序读/写 | 数据面流，1 MiB 块，窗口 4 | 首块 1–5 ms | 预计 200–800 MB/s（受 OPFS 与一次跨进程拷贝限制）；Blob 零拷贝读可达磁盘速度。实测（Playwright 无头浏览器，Host 页面 ↔ Storage Worker，16 MiB 流式写 / `bytes()` 读）：Chromium OPFS 74 / 25 ms，Firefox OPFS 49 / 51 ms，WebKit（无头上下文无 OPFS，回退 IDB）68 / 63 ms，即 200–600 MB/s；跨进程的 App iframe 另加一次 IPC 拷贝 |
 | 随机读 4 KiB（rw 句柄） | 端口 + SAH | 0.2–0.8 ms | SQLite 类负载：每查询多次随机读，建议 SDK 侧 64 KiB 读缓存 + 写合并 |
 | 目录 rename（任意大小） | 一次 IDB 事务 | 1–5 ms | 方案 A 需 O(n) 复制 |
 | 删除 10k 文件子树 | 移入 trash + 后台删除 | 前台 < 50 ms | 后台：Chromium ~7 s、Firefox ~70 s 的 `removeEntry`（仅对 OPFS 对象；内联文件只删 IDB 行，快得多） |
@@ -576,7 +578,7 @@ type FsResponse =
 ## 3.14 与其他章节的接口
 
 - **01 加载/运行域**：每 appId 独立运行源，instanceId→appId 由 Host 的包注册表确定；运行域只放可重建的包缓存（Cache Storage）与 SW，用户数据全在 Host 源；清单 `graft.json` 顶层 `storage` 段（`quota`、`shared[{ name, access: "r" | "rw" }]`、可选 `serve`）；派生 appId（草稿）有独立私有域；包仓库使用 `host.storage.system("packages")` 的内容寻址存储（§3.3.4）。
-- **02 通信**：`graft.fs.connect` / `graft.fs.requestShared` 为保留命名空间中的 Host 内置方法，调用者身份由 Host 注入；方法结果可转移 `MessagePort`（数据面端口）；实例断开钩子用于回收端口、句柄、锁、流。数据面端口协议由本章定义，错误形状沿用 `GraftError`；流复用 PortStream（02 §8.1）；变更通知用 Host 内置事件 `graft.fs.change` 的订阅 filter 定向投递（02 §6.5）。
+- **02 通信**：`graft.fs.connect` / `graft.fs.requestShared` 为保留命名空间中的 Host 内置方法，调用者身份由 Host 注入；方法结果可转移 `MessagePort`（数据面端口）；实例断开钩子用于回收端口、句柄、锁、流。数据面端口协议由本章定义，错误形状沿用 `GraftError`；流在数据面上以请求流水线实现，语义同 PortStream（02 §8.1，§3.6.3）；变更通知用 Host 内置事件 `graft.fs.change` 的订阅 filter 定向投递（02 §6.5）。
 - **04 SDK**：App 侧 `app.storage.app()` / `app.storage.shared(name)`（`app = await connect()`，均 async，返回 `Directory`），存储 API 位于子入口 `@graft/app/storage`；Host 侧 `HostStorage`（§3.3.3，含 `domain(id).root()` / `usage()`）；`createHost({ storage, policy: { sharedStorage, storageQuota } })`，`storage` 省略时自动探测（§3.4.2），内置后端 `webObjectBackend()` / `idbBackend()` / `memoryBackend()`，Tauri 用 `tauriBackend()`；错误码 `E_STORAGE_*`（§3.5.2，附录 §4）；`useStorageFile` 基于 `file.watch()`；`watch()` 返回 `Subscription`（附录 §2）；`ChangeRecord.by` 用统一的 `Source` 形状（附录 §3）；时长选项统一以 `Ms` 结尾（`timeoutMs`、`maxHoldMs`）。
 
 ## 3.15 实现阶段建议的基准与测试
