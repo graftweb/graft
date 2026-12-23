@@ -427,7 +427,7 @@ export class StorageService {
     const path = normalizePath(target?.path ?? "");
     if (!session || typeof domain !== "string") throw storageError("E_STORAGE_DENIED", "connect to storage first");
     if (access !== "r" && access !== "rw") throw storageError("E_STORAGE_INVALID", 'access is "r" or "rw"');
-    const held = session.grants[domain];
+    const held = Object.hasOwn(session.grants, domain) ? session.grants[domain] : undefined;
     if (!held || (access === "rw" && held !== "rw")) {
       throw storageError("E_STORAGE_DENIED", `this app cannot lend "${domain}/${path}" ${access === "rw" ? "for writing" : ""}`.trim(), { domain, path });
     }
@@ -488,7 +488,7 @@ export class StorageService {
   /** Takes access to a domain away from every session of an app (an ACL change, an uninstall). */
   revoke(appId: string, domain: DomainId): void {
     for (const [id, s] of this.#sessions) {
-      if (s.source.appId !== appId || !(domain in s.grants)) continue;
+      if (s.source.appId !== appId || !Object.hasOwn(s.grants, domain)) continue;
       delete s.grants[domain];
       this.engine.update(id, s.grants);
     }
@@ -499,7 +499,7 @@ export class StorageService {
     if (source.kind === "host") return true;
     const s = this.#sessions.get(source.instanceId);
     if (!s || s.source.appId !== source.appId) return false;
-    return domain in s.grants || [...s.leases.values()].some((l) => l.domain === domain);
+    return Object.hasOwn(s.grants, domain) || [...s.leases.values()].some((l) => l.domain === domain);
   }
 
   async close(): Promise<void> {
@@ -565,11 +565,11 @@ export class StorageService {
     const router = this.#o.router;
     if (!router) return;
     for (const [domain, list] of byDomain) {
-      const to = [...this.#sessions].filter(([, s]) => domain in s.grants).map(([id]) => id);
+      const to = [...this.#sessions].filter(([, s]) => Object.hasOwn(s.grants, domain)).map(([id]) => id);
       if (to.length > 0) router.emit("graft.fs.change", list, { to });
       // Borrowers see only the changes under what they borrowed.
       for (const [id, s] of this.#sessions) {
-        if (domain in s.grants) continue;
+        if (Object.hasOwn(s.grants, domain)) continue;
         const lent = [...s.leases.values()].filter((l) => l.domain === domain);
         if (lent.length === 0) continue;
         const mine = list.filter((r) => lent.some((l) => isWithin(r.path, l.path) || (r.oldPath !== undefined && isWithin(r.oldPath, l.path))));
@@ -602,7 +602,7 @@ export class StorageService {
         await engine.setAcl(id, acl);
         if (before) {
           for (const s of [...this.#sessions.values()]) {
-            if (id in s.grants && !(acl && aclAccess(acl, s.source.appId))) this.revoke(s.source.appId, id);
+            if (Object.hasOwn(s.grants, id) && !(acl && aclAccess(acl, s.source.appId))) this.revoke(s.source.appId, id);
           }
         }
       },
@@ -611,7 +611,7 @@ export class StorageService {
         await engine.setQuota(id, bytes);
       },
       delete: async () => {
-        for (const s of [...this.#sessions.values()]) if (id in s.grants) this.revoke(s.source.appId, id);
+        for (const s of [...this.#sessions.values()]) if (Object.hasOwn(s.grants, id)) this.revoke(s.source.appId, id);
         await engine.deleteDomain(id);
       },
     });
