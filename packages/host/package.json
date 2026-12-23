@@ -28,10 +28,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./rpc": {
-      "types": "./dist/rpc/index.d.ts",
-      "default": "./dist/rpc/index.js"
-    },
     "./storage-worker": {
       "types": "./dist/storage/worker-entry.d.ts",
       "default": "./dist/storage/worker-entry.js"
@@ -39,6 +35,10 @@
     "./element": {
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
     }
   },
   "files": [

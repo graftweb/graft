@@ -24,7 +24,12 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./site.json": "./dist/site.json"
+    "./site.json": "./dist/site.json",
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./site/*": "./dist/site/*"
   },
   "files": [
     "dist",

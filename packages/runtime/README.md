@@ -6,4 +6,6 @@ The runtime origin's static site: the loader page, the service worker that serve
 npm run build -w @graft/runtime     # dist/site/: the files, _headers, _redirects, nginx.conf.example
 ```
 
+In Node, `import { siteDir } from "@graft/runtime/node"` gives the site's absolute path; `@graft/runtime/site/*` are its files.
+
 Serve `dist/site/` on every subdomain of a domain of its own (wildcard DNS and certificate), with the headers of `_headers`, every unknown path answered by the loader page, and `__graft/runtime.json` listing the host origins. See [the runtime origin](../../docs/guide/runtime-origin.md).

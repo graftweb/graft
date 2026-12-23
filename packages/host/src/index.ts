@@ -38,4 +38,30 @@ export type {
   Target,
   ValidationResult,
 } from "./deps.js";
-export * from "./storage/index.js";
+// Storage: the backends, what implementing one takes, and the host's view (docs/design/03 §3.3–§3.4).
+export { TreeBackend, detectBackend, idbBackend, memoryBackend, webObjectBackend } from "./storage/index.js";
+export type {
+  BackendFile,
+  BackendInfo,
+  BackendSpec,
+  BaseChange,
+  ContentBackend,
+  ContentStore,
+  ContentWriter,
+  DomainAcl,
+  DomainInfo,
+  DomainStore,
+  HostDomain,
+  IdbBackendOptions,
+  ManifestStorage,
+  MemoryBackendOptions,
+  Mutation,
+  NodeLockHook,
+  RandomFile,
+  SharedStorageRequest,
+  StorageBackend,
+  StoragePolicy,
+  StorageQuotaPolicy,
+  Upload,
+} from "./storage/index.js";
+export type { HostStorage } from "./deps.js";
