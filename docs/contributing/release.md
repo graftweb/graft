@@ -32,6 +32,8 @@ npm trusted publishing needs packages that exist, so the first version is publis
 
 ## Every later release
 
+After the first release (0.1.0, published from a maintainer's machine), every version — 0.1.1 on — goes through the workflows: a tag makes the GitHub release, and `publish.yml` publishes it to npm with trusted publishing and provenance. Nobody publishes from a machine any more.
+
 1. **Release notes.** `docs/release-notes/X.Y.Z.md`: highlights, what users of the previous release must change, known issues. Without it the GitHub release lists the `feat`, `fix` and `perf` commit subjects since the previous tag.
 2. **Tag.** `git tag -a vX.Y.Z -m vX.Y.Z <commit on main> && git push origin vX.Y.Z`.
 3. **Release.** `.github/workflows/release.yml` runs on the tag: `scripts/release/build-assets.sh` (versions, build, typecheck, unit tests, the app SDK's size budget, `npm pack` of every package, the runtime origin's site as `graft-runtime-site-X.Y.Z.tgz`, `release.json`, `SHA256SUMS`), the end-to-end tests in Chromium, Firefox and WebKit, `npm publish --dry-run`, and the GitHub release with the assets and the notes (`scripts/release/changelog.mjs`).
