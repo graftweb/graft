@@ -19,12 +19,9 @@ import {
   type AccessList,
   type CallContext,
   type CallOptions,
-  type Cancellation,
   type Contract,
-  type EmitErrors,
   type EmitOptions,
   type EmitResult,
-  type EventContext,
   type EventHandler,
   type EventMeta,
   type EventSchema,
@@ -91,7 +88,7 @@ interface LocalMethod {
   waiting: (() => void)[];
 }
 
-interface LocalSub {
+export interface LocalSub {
   sid: number;
   pattern: string;
   from: SubFrom;
@@ -115,17 +112,15 @@ function holds(v: unknown, marker: boolean, depth = 0): boolean {
   return Object.values(v).some((x) => holds(x, marker, depth + 1));
 }
 
-const CANCEL = Symbol("graft.cancel");
 /** The signal of deliveries nothing can abort. */
 const NEVER = new AbortController().signal;
 const notCancelable = (): never => {
   throw new GraftError("E_ABORTED", "not cancelable");
 };
-type CancelMark = Cancellation & { [CANCEL]: true };
-
-function isCancelMark(v: unknown): v is CancelMark {
-  return typeof v === "object" && v !== null && (v as Record<symbol, unknown>)[CANCEL] === true;
-}
+// Awaited events (chains, cancellation, timeouts) load on first use. The module imports
+// nothing: what it needs comes in AWAITED, so no chunk is shared with the core.
+let awaitedModule: Promise<typeof import("./awaited.js")> | undefined;
+const loadAwaited = () => (awaitedModule ??= import("./awaited.js"));
 
 function toWireTarget(target: Target): WireTarget {
   if (target === "host") return { kind: "host" };
@@ -163,6 +158,8 @@ function abortError(signal: AbortSignal): GraftError {
   if (reason instanceof GraftError) return reason;
   return new GraftError("E_ABORTED", reason instanceof Error ? reason.message : "aborted");
 }
+
+const AWAITED = { GraftError, toWireError, fromWireError, isTransferred, abortError };
 
 export class Endpoint {
   private readonly link: Link;
@@ -562,41 +559,8 @@ export class Endpoint {
 
   /** An awaited event nobody else listens to: run the local chain here, no messages. */
   private async emitLocally(name: string, payload: unknown, cancelable: boolean, opts: EmitOptions): Promise<EmitResult> {
-    const self = this.source;
-    const r = await this.chain(this.localSubsFor(name), payload, self, name, cancelable, opts.subscriberTimeoutMs ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS, opts.signal, opts.onError === "abort");
-    const errors: EmitErrors = r.errs.map((x) => ({ by: self, error: fromWireError(x.e) }));
-    if (!r.cancel) return { cancelled: false, payload: r.value, errors };
-    const out: EmitResult = { cancelled: true, payload: r.value, by: self, errors };
-    if (r.cancel.reason !== undefined) out.reason = r.cancel.reason;
-    return out;
-  }
-
-  /**
-   * Handlers of an awaited event in order: each gets the payload the previous one left
-   * (a returned value, or the one changed in place); a cancellation ends the chain; errors
-   * are collected (or, with stopOnError, thrown).
-   */
-  private async chain(subs: LocalSub[], payload: unknown, source: Source, name: string, cancelable: boolean, timeoutMs: number | undefined, signal: AbortSignal | undefined, stopOnError = false) {
-    let value = payload;
-    let xs: Transferable[] = [];
-    const errs: { sid: number; e: ReturnType<typeof toWireError> }[] = [];
-    for (const s of subs) {
-      if (signal?.aborted) throw abortError(signal);
-      try {
-        let r = await this.invoke(s, value, source, name, true, cancelable, timeoutMs, signal);
-        if (signal?.aborted) throw abortError(signal);
-        if (isCancelMark(r)) return { value, xs, errs, cancel: r };
-        if (isTransferred(r)) {
-          xs = [...r.list];
-          r = r.value;
-        }
-        if (r !== undefined) value = r;
-      } catch (error) {
-        if (signal?.aborted || stopOnError) throw error;
-        errs.push({ sid: s.sid, e: toWireError(error) });
-      }
-    }
-    return { value, xs, errs, cancel: undefined };
+    const { emitLocally } = await loadAwaited();
+    return emitLocally(AWAITED, this.localSubsFor(name), payload, this.source, name, cancelable, opts.subscriberTimeoutMs ?? DEFAULT_SUBSCRIBER_TIMEOUT_MS, opts.signal, opts.onError === "abort");
   }
 
   /**
@@ -612,49 +576,6 @@ export class Endpoint {
     }
   }
 
-  /** Run one handler; resolves to its result (new payload, a cancellation, or undefined). */
-  private invoke(
-    s: LocalSub,
-    payload: unknown,
-    source: Source,
-    name: string,
-    awaitable: boolean,
-    cancelable: boolean,
-    timeoutMs: number | undefined,
-    parent?: AbortSignal,
-  ): Promise<unknown> {
-    const controller = new AbortController();
-    const onParent = () => controller.abort(parent!.reason);
-    parent?.addEventListener("abort", onParent, { once: true });
-    const ev: EventContext = {
-      source,
-      name,
-      awaitable,
-      cancelable,
-      signal: controller.signal,
-      cancel: (reason?: string): Cancellation => {
-        if (!cancelable || !awaitable) throw new GraftError("E_ABORTED", `event '${name}' is not cancelable`);
-        const mark = { cancelled: true as const, [CANCEL]: true as const } as CancelMark;
-        if (reason !== undefined) (mark as { reason?: string }).reason = reason;
-        return mark;
-      },
-    };
-    const run = Promise.resolve().then(() => s.fn(payload, ev));
-    if (!timeoutMs) return run.finally(() => parent?.removeEventListener("abort", onParent));
-    let timer: ReturnType<typeof setTimeout>;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const e = new GraftError("E_TIMEOUT", `subscriber of '${name}' timed out after ${timeoutMs} ms`);
-        controller.abort(e);
-        reject(e);
-      }, timeoutMs);
-    });
-    return Promise.race([run, timeout]).finally(() => {
-      clearTimeout(timer);
-      parent?.removeEventListener("abort", onParent);
-    });
-  }
-
   private async runDelivery(msg: Extract<PortMessage, { t: "ev" }>): Promise<void> {
     const subs = msg.sids.map((sid) => this.subs.get(sid)).filter((s): s is LocalSub => !!s);
     if (!msg.wait || msg.id === undefined) {
@@ -665,7 +586,8 @@ export class Endpoint {
     const controller = new AbortController();
     this.incoming.set(id, controller);
     try {
-      const r = await this.chain(subs, msg.p, msg.from, msg.ev, msg.cancelable, undefined, controller.signal);
+      const { chain } = await loadAwaited();
+      const r = await chain(AWAITED, subs, msg.p, msg.from, msg.ev, msg.cancelable, undefined, controller.signal);
       // p always goes back: a handler may have changed the payload in place.
       const ack: PortMessage = { t: "evack", id, p: r.value };
       if (r.cancel) {
