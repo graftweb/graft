@@ -1,0 +1,319 @@
+{
+  "browser": "chromium",
+  "version": "131.0.6778.33",
+  "memory": {
+    "baseMiB": 165.8,
+    "1 apps": {
+      "totalMiB": 194.4,
+      "perAppMiB": 28.6
+    },
+    "5 apps": {
+      "totalMiB": 273.4,
+      "perAppMiB": 21.5
+    },
+    "10 apps": {
+      "totalMiB": 374.2,
+      "perAppMiB": 20.8
+    }
+  },
+  "hostReadyMs": 27.6,
+  "startup": {
+    "cold": {
+      "totalMs": 94.1,
+      "frameCreated": 7.9,
+      "loaderConnected": 32.2,
+      "appConnected": 90.4,
+      "appReady": 93.8
+    },
+    "secondInstance": {
+      "totalMs": 28.8,
+      "frameCreated": 7.5,
+      "appConnected": 27.7,
+      "appReady": 28.8
+    },
+    "warmAfterTerminate": {
+      "totalMs": 39.1,
+      "frameCreated": 7.4,
+      "appConnected": 35.8,
+      "appReady": 38.9
+    }
+  },
+  "calls": {
+    "idle": {
+      "hostToApp": {
+        "n": 500,
+        "p50": 0.1,
+        "p99": 0.4,
+        "p999": 0.8,
+        "max": 0.8,
+        "mean": 0.134,
+        "over10ms": 0
+      },
+      "appToHost": {
+        "n": 500,
+        "p50": 0.1,
+        "p99": 0.6,
+        "p999": 1.9,
+        "max": 1.9,
+        "mean": 0.134,
+        "over10ms": 0
+      },
+      "appToHostToApp": {
+        "n": 500,
+        "p50": 0.2,
+        "p99": 0.7,
+        "p999": 1.3,
+        "max": 1.3,
+        "mean": 0.262,
+        "over10ms": 0
+      }
+    },
+    "hostLongTasks50msEvery100ms": {
+      "hostToApp": {
+        "n": 3000,
+        "p50": 0.1,
+        "p99": 0.5,
+        "p999": 50.3,
+        "max": 50.6,
+        "mean": 0.228,
+        "over10ms": 7
+      },
+      "appToHost": {
+        "n": 3000,
+        "p50": 0.1,
+        "p99": 0.4,
+        "p999": 50.7,
+        "max": 51.3,
+        "mean": 0.247,
+        "over10ms": 7
+      },
+      "appToHostToApp": {
+        "n": 3000,
+        "p50": 0.2,
+        "p99": 2.5,
+        "p999": 51.4,
+        "max": 51.5,
+        "mean": 0.567,
+        "over10ms": 18
+      }
+    }
+  },
+  "payloadAppToHost": {
+    "1KiB": {
+      "clone": {
+        "n": 200,
+        "p50": 0.1,
+        "p99": 0.5,
+        "p999": 1.1,
+        "max": 1.1,
+        "mean": 0.142,
+        "over10ms": 0
+      },
+      "transfer": {
+        "n": 200,
+        "p50": 0.1,
+        "p99": 0.6,
+        "p999": 0.9,
+        "max": 0.9,
+        "mean": 0.151,
+        "over10ms": 0
+      }
+    },
+    "64KiB": {
+      "clone": {
+        "n": 100,
+        "p50": 0.9,
+        "p99": 3.2,
+        "p999": 3.2,
+        "max": 3.2,
+        "mean": 0.942,
+        "over10ms": 0
+      },
+      "transfer": {
+        "n": 100,
+        "p50": 0.2,
+        "p99": 9.3,
+        "p999": 9.3,
+        "max": 9.3,
+        "mean": 0.316,
+        "over10ms": 0
+      }
+    },
+    "1MiB": {
+      "clone": {
+        "n": 30,
+        "p50": 3.4,
+        "p99": 8.9,
+        "p999": 8.9,
+        "max": 8.9,
+        "mean": 3.723,
+        "over10ms": 0
+      },
+      "transfer": {
+        "n": 30,
+        "p50": 1.4,
+        "p99": 3.1,
+        "p999": 3.1,
+        "max": 3.1,
+        "mean": 1.4,
+        "over10ms": 0
+      }
+    },
+    "16MiB": {
+      "clone": {
+        "n": 5,
+        "p50": 48.3,
+        "p99": 53.3,
+        "p999": 53.3,
+        "max": 53.3,
+        "mean": 48.8,
+        "over10ms": 5
+      },
+      "transfer": {
+        "n": 5,
+        "p50": 15,
+        "p99": 20.4,
+        "p999": 20.4,
+        "max": 20.4,
+        "mean": 15.98,
+        "over10ms": 5
+      }
+    },
+    "64MiB": {
+      "clone": {
+        "n": 3,
+        "p50": 163.3,
+        "p99": 164.1,
+        "p999": 164.1,
+        "max": 164.1,
+        "mean": 161.967,
+        "over10ms": 3
+      },
+      "transfer": {
+        "n": 3,
+        "p50": 62,
+        "p99": 73.9,
+        "p999": 73.9,
+        "max": 73.9,
+        "mean": 62.867,
+        "over10ms": 3
+      }
+    }
+  },
+  "portStream": {
+    "bytes": 268435456,
+    "ms": 176,
+    "MBps": 1525,
+    "hostHeapDeltaMiB": 0
+  },
+  "awaitableChain": {
+    "1 segments": {
+      "n": 50,
+      "p50": 0.2,
+      "p99": 0.5,
+      "p999": 0.5,
+      "max": 0.5,
+      "mean": 0.17,
+      "over10ms": 0,
+      "payloadN": 1
+    },
+    "2 segments": {
+      "n": 50,
+      "p50": 0.3,
+      "p99": 0.9,
+      "p999": 0.9,
+      "max": 0.9,
+      "mean": 0.316,
+      "over10ms": 0,
+      "payloadN": 2
+    },
+    "5 segments": {
+      "n": 50,
+      "p50": 0.7,
+      "p99": 1.8,
+      "p999": 1.8,
+      "max": 1.8,
+      "mean": 0.786,
+      "over10ms": 0,
+      "payloadN": 5
+    },
+    "10 segments": {
+      "n": 50,
+      "p50": 1.7,
+      "p99": 3,
+      "p999": 3,
+      "max": 3,
+      "mean": 1.694,
+      "over10ms": 0,
+      "payloadN": 10
+    }
+  },
+  "fireAndForget10k": {
+    "hostEmitMs": 1322.8,
+    "subscribers": 10,
+    "deliveredPerApp": [
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000
+    ],
+    "lastDeliveredAfterMs": 1330,
+    "appSpanMsP50": 1321.7
+  },
+  "storage": {
+    "page": {
+      "backend": "idb",
+      "small": {
+        "n": 10000,
+        "size": 1024,
+        "writeMs": 12084.3,
+        "writesPerSec": 828,
+        "writeSeqMsEach": 1.7,
+        "readMs": 2899.2,
+        "listMs": 222.2,
+        "listed": 10000,
+        "deleteMs": 15.1
+      },
+      "large": {
+        "mib": 100,
+        "bytes": 104857600,
+        "blobSize": 104857600,
+        "writeMs": 2314,
+        "readMs": 1348,
+        "blobMs": 256.9,
+        "writeMBps": 45,
+        "readMBps": 78
+      }
+    },
+    "worker": {
+      "backend": "web-object",
+      "small": {
+        "n": 10000,
+        "size": 1024,
+        "writeMs": 13339,
+        "writesPerSec": 750,
+        "writeSeqMsEach": 1.8,
+        "readMs": 2975.2,
+        "listMs": 207.1,
+        "listed": 10000,
+        "deleteMs": 20
+      },
+      "large": {
+        "mib": 100,
+        "bytes": 104857600,
+        "blobSize": 104857600,
+        "writeMs": 1030,
+        "readMs": 747,
+        "blobMs": 161.3,
+        "writeMBps": 102,
+        "readMBps": 140
+      }
+    }
+  }
+}

@@ -523,6 +523,25 @@ type FsResponse =
 | 目录 rename（任意大小） | 一次 IDB 事务 | 1–5 ms | 方案 A 需 O(n) 复制 |
 | 删除 10k 文件子树 | 移入 trash + 后台删除 | 前台 < 50 ms | 后台：Chromium ~7 s、Firefox ~70 s 的 `removeEntry`（仅对 OPFS 对象；内联文件只删 IDB 行，快得多） |
 
+**实测（全栈）**
+
+环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。 App 在 iframe 中经数据面访问；“页面”= 引擎在 Host 主线程（IndexedDB 后端），“Worker”= 引擎在 Storage Worker（Chromium/Firefox 为 OPFS，Playwright 的 WebKit 无头上下文没有 OPFS，回退 IndexedDB）。小文件 Chromium 1 万个，其他 3000 个。
+
+| 测量 | Chromium 页面 / Worker | Firefox 页面 / Worker | WebKit 页面 / Worker |
+|---|---|---|---|
+| 1 KiB 文件写入，32 个并发（个/秒） | 828 / 750 | 553 / 588 | 766 / 634 |
+| 1 KiB 文件顺序写入（ms/个） | 1.7 / 1.8 | 2.2 / 1.9 | 2.0 / 2.3 |
+| 读回全部小文件（ms，32 个并发） | 2899 / 2975（1 万） | 1922 / 1280 | 569 / 673 |
+| 列目录（ms） | 222 / 207（1 万项） | 260 / 93 | 44 / 38 |
+| 100 MiB 流式写 / 读（MB/s） | 45 / 78 · 102 / 140 | 80 / 163 · 121 / 227 | 178 / 552 · 186 / 400 |
+| 100 MiB 文件 `blob()`（ms） | 257 · 161 | 420 · 2 | 524 · 523 |
+
+结论：
+
+- 小文件写入由每次写一个 IndexedDB 事务决定（约 1.2–2 ms，与上表估计一致）；32 个并发只到约 600–800 个/秒，因为事务在同一数据库上串行。§3.11 可优化点 2 的“组提交”（同一窗口内的独立写合并为一个事务）是提高它的直接手段，尚未实现。
+- 数据面流在三个进程间（App iframe → Storage Worker）约 100–230 MB/s，明显低于同环境 PortStream 的 0.4–1.8 GB/s：每块一个请求、在途 4 块，往返时延成为上限。改进项：加大窗口或把存储流换成 PortStream（§3.6.3 第 1 条）。
+- `blob()` 在 Firefox OPFS 上按引用传递（2 ms，与大小无关）；Chromium OPFS 的 `File` 跨进程传递约 160 ms/100 MiB，IndexedDB 后端需要拷贝（0.25–0.5 s/100 MiB）。
+
 **内存**
 
 - Storage Worker：基线 2–5 MB（JS 堆 + IDB 连接）；每个在途流 ≤ 窗口 × 块 = 4 MiB（两侧合计 ≤ 8 MiB）；默认每端口并发流 ≤ 8、句柄 ≤ 256、watch ≤ 64 → 单实例最坏 ~32–64 MiB，正常 < 1 MiB。
