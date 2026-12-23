@@ -1,0 +1,44 @@
+name: Deploy runtime
+# The public runtime origin, https://{app}.graftrun.top on Cloudflare Workers (packages/runtime/deploy/cloudflare).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/runtime/**"
+      - "packages/app/src/**"
+      - "packages/protocol/src/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-runtime
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CONFIG: packages/runtime/deploy/cloudflare/wrangler.jsonc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run build
+      - name: Check the configuration (no Cloudflare secrets)
+        if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
+        run: npx -y wrangler@4 deploy --dry-run --config "$CONFIG"
+      - name: Deploy
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npx -y wrangler@4 deploy --config "$CONFIG"
+      - name: Smoke test
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: node packages/runtime/deploy/cloudflare/smoke.mjs graftrun.top
+      - name: Loading suite against the deployed origin (Chromium)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          cd packages/e2e
+          npx playwright install --with-deps chromium
+          GRAFT_E2E_RUNTIME='https://{app}.graftrun.top' npx playwright test loading --project=chromium
