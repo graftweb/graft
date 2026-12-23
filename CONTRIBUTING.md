@@ -7,6 +7,9 @@
 | `packages/protocol` | `@graft/protocol`: wire messages, manifest types and JSON Schema, error codes, names, contract helpers. No runtime dependencies. |
 | `packages/app` | `@graft/app`: the app SDK. |
 | `packages/host` | `@graft/host`: the host SDK (registry, runtime providers, channels and router, storage service and worker). |
+| `packages/pack` | `@graft/pack`: building and checking packages (the host's own import), the `graft` command. |
+| `packages/vite-plugin` | `@graft/vite-plugin`: graft.json, the simulated host at `/__graft/dev`, a `.graft` after build. |
+| `packages/create-graft-app` | `create-graft-app`: app templates (vanilla, vite-ts). |
 | `packages/runtime` | `@graft/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
 | `docs/design` | The design. Implementation follows it; a change of behavior changes the design in the same pull request. |
 
