@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@graft/protocol": src("protocol"),
+      "@graft/app/storage": fileURLToPath(new URL("./packages/app/src/storage/index.ts", import.meta.url)),
       "@graft/app": src("app"),
       "@graft/host": src("host"),
     },

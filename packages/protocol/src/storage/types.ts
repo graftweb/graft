@@ -1,4 +1,5 @@
-import type { WireStorageError } from "./errors.js";
+import type { WireError } from "../errors.js";
+import type { Source } from "../source.js";
 import type { DomainId } from "./path.js";
 
 export type Access = "r" | "rw";
@@ -42,10 +43,7 @@ export type BatchOp =
   | { op: "move"; path: string; to: string; overwrite?: boolean };
 
 /** The origin of a change: the host, an app instance, or the backend itself (files changed outside Graft). */
-export type ChangeSource =
-  | { kind: "host" }
-  | { kind: "app"; appId: string; instanceId: string }
-  | { kind: "external" };
+export type ChangeSource = Source | { kind: "external" };
 
 export interface ChangeRecord {
   seq: number;
@@ -155,7 +153,7 @@ export type FsOp = FsRequest["op"];
 
 export type FsResponse =
   | { id: number; ok: true; value?: unknown }
-  | { id: number; ok: false; error: WireStorageError };
+  | { id: number; ok: false; error: WireError };
 
 /** Unsolicited messages from the storage worker to a session. */
 export type FsNotice =
