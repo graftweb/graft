@@ -14,6 +14,7 @@ afterEach(async () => {
   for (const s of services.splice(0)) await s.close();
 });
 
+let last: { service: StorageService } | undefined;
 async function setup(manifests: Record<string, ManifestStorage> = {}, policy: StoragePolicy = {}) {
   const router = new FakeRouter();
   const service = await StorageService.create({
@@ -27,6 +28,7 @@ async function setup(manifests: Record<string, ManifestStorage> = {}, policy: St
   });
   services.push(service);
   const storage = (appId: string, instance?: string): AppStorage => createAppStorage(router.endpoint(app(appId, instance)));
+  last = { service };
   return { router, service, storage };
 }
 
@@ -461,5 +463,9 @@ describe("graft.fs.share", () => {
     expect(await code(e.share(team.file("z"), { to: "lend.f", access: "rw" }))).toBe("E_STORAGE_DENIED");
     const ok = await e.share(root.file("a"), { to: "lend.f", access: "r" });
     expect(ok.access).toBe("r");
+    const { service } = last!;
+    expect((await service.storage.leases()).map((l) => [l.from, l.to, l.path, l.access])).toEqual([["lend.e", "lend.f", "a", "r"]]);
+    const sessions = await service.storage.sessions();
+    expect(sessions.find((x) => x.appId === "lend.e")!.grants).toMatchObject({ "app:lend.e": "rw", "shared:team/x": "r" });
   });
 });

@@ -125,6 +125,10 @@ export interface HostStorage {
   info(): BackendInfo;
   watch(id: DomainId, path: string, cb: (changes: ChangeRecord[]) => void, options?: { recursive?: boolean }): Subscription;
   on(type: "degraded" | "lost", fn: (detail: unknown) => void): Subscription;
+  /** Loans in force between apps (graft.fs.share), for diagnostics. */
+  leases(): Promise<Lease[]>;
+  /** App instances with a storage session, and what they may use (diagnostics). */
+  sessions(): Promise<Array<{ instanceId: string; appId: string; grants: Record<string, Access>; leases: string[] }>>;
 }
 
 export function parseQuota(q: string | number | undefined): number | undefined {
@@ -637,6 +641,9 @@ export class StorageService {
       },
       info: () => structuredClone(this.#info),
       watch: (id, path, cb, options = {}) => host.watch({ domain: id, path, recursive: options.recursive ?? false }, cb),
+      leases: async () => this.leases(),
+      sessions: async () =>
+        [...this.#sessions].map(([instanceId, s]) => ({ instanceId, appId: s.source.appId, grants: { ...s.grants }, leases: [...s.leases.keys()] })),
       on: (type, fn) => {
         if (type === "lost") {
           this.#lostFns.add(fn);
