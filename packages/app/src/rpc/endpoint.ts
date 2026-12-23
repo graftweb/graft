@@ -31,7 +31,10 @@ import {
   type EventContext,
   type EventHandler,
   type EventMeta,
+  type EventSchema,
+  type MethodMeta,
   type MethodRef,
+  type MethodSchema,
   type PortLike,
   type PortMessage,
   type RemoteOf,
@@ -55,6 +58,9 @@ export interface ExposeOptions {
   /** At most this many calls run at once in this document; the rest wait. */
   concurrency?: number;
   instances?: "primary" | "any";
+  /** For capability descriptions (graft.describe, describeForAI). */
+  description?: string;
+  schema?: MethodSchema;
 }
 
 export type ConnectionState = "connecting" | "ready" | "disconnected";
@@ -228,7 +234,10 @@ export class Endpoint {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, f.bind(impl), opts);
+        const doc: ExposeOptions = {};
+        if (ref.options.description !== undefined) doc.description = ref.options.description;
+        if (ref.options.jsonSchema !== undefined) doc.schema = ref.options.jsonSchema;
+        return this.expose(ref.name, f.bind(impl), { ...doc, ...opts });
       });
       return () => offs.forEach((off) => off());
     }
@@ -236,9 +245,11 @@ export class Endpoint {
     assertName(name, "method name");
     if (this.methods.has(name)) throw new GraftError("E_EXISTS", `method '${name}' is already exposed`);
     this.methods.set(name, { fn: fn as MethodImpl, opts, running: 0, waiting: [] });
-    const meta: { allow?: AccessList; instances?: "primary" | "any" } = {};
+    const meta: MethodMeta = {};
     if (opts.allow !== undefined) meta.allow = opts.allow;
     if (opts.instances !== undefined) meta.instances = opts.instances;
+    if (opts.description !== undefined) meta.description = opts.description;
+    if (opts.schema !== undefined) meta.schema = opts.schema;
     this.link.send({ t: "reg", m: name, opts: meta });
     return () => {
       if (this.methods.get(name)?.fn !== fn) return;
@@ -420,12 +431,14 @@ export class Endpoint {
 
   // ----------------------------------------------------------------- events
 
-  declareEvent(name: string, opts: { allow?: AccessList; await?: boolean; cancelable?: boolean } = {}): void {
+  declareEvent(name: string, opts: { allow?: AccessList; await?: boolean; cancelable?: boolean; description?: string; schema?: EventSchema } = {}): void {
     assertName(name, "event name");
     const meta: EventMeta = {};
     if (opts.allow !== undefined) meta.allow = opts.allow;
     if (opts.await !== undefined) meta.await = opts.await;
     if (opts.cancelable !== undefined) meta.cancelable = opts.cancelable;
+    if (opts.description !== undefined) meta.description = opts.description;
+    if (opts.schema !== undefined) meta.schema = opts.schema;
     this.events.set(name, meta);
     this.link.send({ t: "decl", ev: name, opts: meta });
   }
