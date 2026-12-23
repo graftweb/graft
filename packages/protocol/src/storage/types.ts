@@ -89,6 +89,33 @@ export interface ListResult {
   cursor?: string;
 }
 
+/**
+ * A temporary loan of a file or directory of one app's domain to another app
+ * (graft.fs.share, docs/design/03 §3.13 D4). Structured-clone safe: the lending app hands
+ * it to the borrower, which opens it with storage.borrow(lease).
+ */
+export interface Lease {
+  id: string;
+  domain: DomainId;
+  path: string;
+  kind: NodeKind;
+  access: Access;
+  /** The lending app. */
+  from: string;
+  /** The app it is lent to. */
+  to: string;
+  /** Milliseconds since the epoch; null: until revoked or the lending session ends. */
+  expiresAt: number | null;
+}
+
+/** What a lease grants a session: a path (and, for a directory, what is below it). */
+export interface LeaseGrant {
+  id: string;
+  domain: DomainId;
+  path: string;
+  access: Access;
+}
+
 /** Limits of one data-plane session (docs/design/03 §3.11, §3.12). */
 export interface SessionLimits {
   maxInFlight: number;
@@ -119,6 +146,8 @@ export interface ConnectResult {
   caps: BackendCaps;
   limits: SessionLimits;
   persistent: boolean;
+  /** Leases lent to this app, in force when it connected. */
+  leases?: LeaseGrant[];
 }
 
 type Req<Op extends string, Body> = { id: number; op: Op } & Body;
@@ -159,6 +188,8 @@ export type FsResponse =
 /** Unsolicited messages from the storage worker to a session. */
 export type FsNotice =
   | { notice: "revoked"; domain: DomainId }
+  | { notice: "lease"; lease: LeaseGrant }
+  | { notice: "lease-revoked"; lease: string }
   | { notice: "closed"; reason: string };
 
 export type FsServerMessage = FsResponse | FsNotice | Array<FsResponse | FsNotice>;

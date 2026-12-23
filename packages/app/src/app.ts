@@ -49,6 +49,9 @@ export interface LazyStorage {
   acquire: AppStorage["acquire"];
   estimate: AppStorage["estimate"];
   info: AppStorage["info"];
+  share: AppStorage["share"];
+  borrow: AppStorage["borrow"];
+  revokeShare: AppStorage["revokeShare"];
   session(): Promise<AppStorage>;
   /** False when the host's storage fell back to memory; true until the client has loaded. */
   readonly persistent: boolean;
@@ -164,6 +167,9 @@ export class GraftApp {
       acquire: (name, o) => load().then((s) => s.acquire(name, o)),
       estimate: (dir, o) => load().then((s) => s.estimate(dir, o)),
       info: () => load().then((s) => s.info()),
+      share: (node, o) => load().then((s) => s.share(node, o)),
+      borrow: (lease) => load().then((s) => s.borrow(lease)),
+      revokeShare: (lease) => load().then((s) => s.revokeShare(lease)),
       session: load,
       get persistent() {
         return self.#storage ? self.#storage.persistent : true;

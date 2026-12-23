@@ -3,6 +3,8 @@ import {
   DEFAULT_LIMITS,
   HOST_SOURCE,
   isValidSharedName,
+  isWithin,
+  normalizePath,
   matchAccess,
   storageError,
   transfer,
@@ -11,6 +13,8 @@ import {
   type ChangeRecord,
   type ConnectResult,
   type DomainId,
+  type Lease,
+  type LeaseGrant,
   type Source,
   type Subscription,
   type WatchFilter,
@@ -55,9 +59,21 @@ export interface StorageQuotaPolicy {
   maxRequest?: number;
 }
 
+export interface ShareRequest {
+  from: Source & { kind: "app" };
+  to: string;
+  domain: DomainId;
+  path: string;
+  kind: "file" | "directory";
+  access: Access;
+  ttlMs: number | null;
+}
+
 export interface StoragePolicy {
   sharedStorage?: SharedStoragePolicy;
   storageQuota?: StorageQuotaPolicy;
+  /** May an app lend a path of its storage to another app (graft.fs.share)? Allowed by default. */
+  shareStorage?: (req: ShareRequest) => boolean | Promise<boolean>;
 }
 
 /** The part of the host's router the storage service uses (docs/design/02 §5.1, §6.5). */
@@ -141,7 +157,17 @@ const stronger = (a: Access | undefined, b: Access | undefined): Access | undefi
 interface AppSession {
   source: Source & { kind: "app" };
   grants: Record<string, Access>;
+  leases: Map<string, LeaseGrant>;
 }
+
+interface LeaseEntry {
+  lease: Lease;
+  /** The lending instance: the lease ends with its session. */
+  grantor: string;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const MAX_LEASE_MS = 7 * 24 * 3600 * 1000;
 
 function wrapSubscription(unsubscribe: () => void): Subscription {
   return Object.assign(() => unsubscribe(), { subscribed: Promise.resolve(), onRevoked: () => undefined });
@@ -158,6 +184,7 @@ export class StorageService {
   readonly #info: BackendInfo;
   readonly #o: StorageServiceOptions;
   readonly #sessions = new Map<string, AppSession>();
+  readonly #leases = new Map<string, LeaseEntry>();
   readonly #watchers = new Set<{ filter: WatchFilter; cb: (r: ChangeRecord[]) => void }>();
   readonly #host: StorageSession;
   readonly #systems = new Map<string, Promise<ContentStore>>();
@@ -290,9 +317,11 @@ export class StorageService {
       if (allowed) grants[id] = allowed;
     }
     const ch = new MessageChannel();
-    this.#sessions.set(caller.instanceId, { source: caller, grants });
-    this.engine.attach(ch.port1, { id: caller.instanceId, source: caller, grants });
-    return {
+    const leases = new Map<string, LeaseGrant>();
+    for (const e of this.#leases.values()) if (e.lease.to === caller.appId) leases.set(e.lease.id, grantOf(e.lease));
+    this.#sessions.set(caller.instanceId, { source: caller, grants, leases });
+    this.engine.attach(ch.port1, { id: caller.instanceId, source: caller, grants, leases: [...leases.values()] });
+    const result: ConnectResult = {
       port: ch.port2,
       app: own,
       grants,
@@ -300,6 +329,8 @@ export class StorageService {
       limits: DEFAULT_LIMITS,
       persistent: this.#info.caps.persistent,
     };
+    if (leases.size > 0) result.leases = [...leases.values()];
+    return result;
   }
 
   /** graft.fs.requestShared: decides by manifest, policy and ACL (docs/design/03 §3.3.2). */
@@ -353,7 +384,77 @@ export class StorageService {
   /** Ends an instance's session (its document went away: docs/design/02 §3.3). */
   async disconnect(instanceId: string, reason = "disconnected"): Promise<void> {
     this.#sessions.delete(instanceId);
+    for (const [id, e] of [...this.#leases]) if (e.grantor === instanceId) await this.revokeLease(id);
     await this.engine.detach(instanceId, reason);
+  }
+
+  /**
+   * graft.fs.share (docs/design/03 §3.13 D4): an app lends a file or directory of a domain it
+   * holds to another app, read-only or read-write, until it revokes it, the lease expires or
+   * the lending document goes away.
+   */
+  async share(caller: Source, target: { domain: DomainId; path: string }, to: string, access: Access, ttlMs?: number | null): Promise<Lease> {
+    if (caller.kind !== "app") throw storageError("E_STORAGE_INVALID", "the host has every domain already: it lends nothing");
+    const session = this.#sessions.get(caller.instanceId);
+    const domain = target?.domain;
+    const path = normalizePath(target?.path ?? "");
+    if (!session || typeof domain !== "string") throw storageError("E_STORAGE_DENIED", "connect to storage first");
+    if (access !== "r" && access !== "rw") throw storageError("E_STORAGE_INVALID", 'access is "r" or "rw"');
+    const held = session.grants[domain];
+    if (!held || (access === "rw" && held !== "rw")) {
+      throw storageError("E_STORAGE_DENIED", `this app cannot lend "${domain}/${path}" ${access === "rw" ? "for writing" : ""}`.trim(), { domain, path });
+    }
+    if (typeof to !== "string" || to === caller.appId) throw storageError("E_STORAGE_INVALID", "lend to another app");
+    if (!(await this.#o.resolveApp?.(to))) throw storageError("E_STORAGE_INVALID", `"${to}" is not installed`);
+    const info = await (await this.#host.domain(domain)).dir(path === "" ? "" : path).stat();
+    const ttl = ttlMs === undefined || ttlMs === null ? null : Math.max(1, Math.min(MAX_LEASE_MS, Math.floor(ttlMs)));
+    const req: ShareRequest = { from: caller, to, domain, path, kind: info.kind, access, ttlMs: ttl };
+    if (this.#o.policy?.shareStorage && !(await this.#o.policy.shareStorage(req))) {
+      throw storageError("E_STORAGE_DENIED", "the host refused the loan", { domain, path });
+    }
+    const id = "lease-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const lease: Lease = { id, domain, path, kind: info.kind, access, from: caller.appId, to, expiresAt: ttl === null ? null : Date.now() + ttl };
+    const entry: LeaseEntry = { lease, grantor: caller.instanceId };
+    if (ttl !== null) entry.timer = setTimeout(() => void this.revokeLease(id), ttl);
+    this.#leases.set(id, entry);
+    const grant = grantOf(lease);
+    for (const [sid, s] of this.#sessions) {
+      if (s.source.appId !== to) continue;
+      s.leases.set(id, grant);
+      this.engine.addLease(sid, grant);
+    }
+    return structuredClone(lease);
+  }
+
+  /** graft.fs.borrow: the borrowing app checks a lease it was given and gets what it covers. */
+  async borrow(caller: Source, leaseId: string): Promise<Lease> {
+    const e = typeof leaseId === "string" ? this.#leases.get(leaseId) : undefined;
+    if (caller.kind !== "app" || !e || e.lease.to !== caller.appId) throw storageError("E_STORAGE_DENIED", "no such lease for this app");
+    const s = this.#sessions.get(caller.instanceId);
+    if (s && !s.leases.has(leaseId)) {
+      const grant = grantOf(e.lease);
+      s.leases.set(leaseId, grant);
+      this.engine.addLease(caller.instanceId, grant);
+    }
+    return structuredClone(e.lease);
+  }
+
+  /** Ends a lease (the lender's revokeShare, its expiry, its session's end, or the host). */
+  async revokeLease(leaseId: string, by?: Source): Promise<void> {
+    const e = this.#leases.get(leaseId);
+    if (!e) return;
+    if (by && by.kind === "app" && by.appId !== e.lease.from) throw storageError("E_STORAGE_DENIED", "only the lending app revokes a lease");
+    this.#leases.delete(leaseId);
+    if (e.timer) clearTimeout(e.timer);
+    for (const [sid, s] of this.#sessions) {
+      if (!s.leases.delete(leaseId)) continue;
+      await this.engine.removeLease(sid, leaseId);
+    }
+  }
+
+  /** Leases in force (diagnostics). */
+  leases(): Lease[] {
+    return [...this.#leases.values()].map((e) => structuredClone(e.lease));
   }
 
   /** Takes access to a domain away from every session of an app (an ACL change, an uninstall). */
@@ -369,7 +470,8 @@ export class StorageService {
   canWatch(source: Source, domain: DomainId): boolean {
     if (source.kind === "host") return true;
     const s = this.#sessions.get(source.instanceId);
-    return !!s && s.source.appId === source.appId && domain in s.grants;
+    if (!s || s.source.appId !== source.appId) return false;
+    return domain in s.grants || [...s.leases.values()].some((l) => l.domain === domain);
   }
 
   async close(): Promise<void> {
@@ -398,6 +500,17 @@ export class StorageService {
     router.onChannel?.("*", (e) => {
       if (e.type === "disconnected" && e.role !== "loader" && this.#sessions.has(e.instanceId)) void this.disconnect(e.instanceId);
     });
+    router.expose(
+      "graft.fs.share",
+      (...args: unknown[]) => {
+        const ctx = args[args.length - 1] as CallContext;
+        const o = (args[2] ?? {}) as { access?: Access; ttlMs?: number | null };
+        return this.share(ctx.caller, args[0] as { domain: DomainId; path: string }, args[1] as string, o.access ?? "r", o.ttlMs);
+      },
+      { allow: "*" },
+    );
+    router.expose("graft.fs.borrow", (...args: unknown[]) => this.borrow((args[args.length - 1] as CallContext).caller, args[0] as string), { allow: "*" });
+    router.expose("graft.fs.revokeShare", (...args: unknown[]) => this.revokeLease(args[0] as string, (args[args.length - 1] as CallContext).caller), { allow: "*" });
     router.defineEvent("graft.fs.change", {
       match: (filter, payload, sub) => {
         const f = filter as WatchFilter | undefined;
@@ -426,6 +539,14 @@ export class StorageService {
     for (const [domain, list] of byDomain) {
       const to = [...this.#sessions].filter(([, s]) => domain in s.grants).map(([id]) => id);
       if (to.length > 0) router.emit("graft.fs.change", list, { to });
+      // Borrowers see only the changes under what they borrowed.
+      for (const [id, s] of this.#sessions) {
+        if (domain in s.grants) continue;
+        const lent = [...s.leases.values()].filter((l) => l.domain === domain);
+        if (lent.length === 0) continue;
+        const mine = list.filter((r) => lent.some((l) => isWithin(r.path, l.path) || (r.oldPath !== undefined && isWithin(r.oldPath, l.path))));
+        if (mine.length > 0) router.emit("graft.fs.change", mine, { to: [id] });
+      }
     }
   }
 
@@ -501,6 +622,10 @@ export class StorageService {
       },
     };
   }
+}
+
+function grantOf(l: Lease): LeaseGrant {
+  return { id: l.id, domain: l.domain, path: l.path, access: l.access };
 }
 
 /** Creates the storage service (docs/design/04 §SDK.3.1). */
