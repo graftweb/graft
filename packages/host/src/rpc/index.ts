@@ -14,6 +14,8 @@ export {
   type RouterLimits,
   type RouterOptions,
   type RouterPolicy,
+  type RouterInspection,
   type RouterStats,
+  type TraceEntry,
   type WindowLike,
 } from "./router.js";

@@ -28,6 +28,8 @@ export class Link {
   batching: boolean;
 
   private readonly onSendError: ((message: PortMessage, error: GraftError) => void) | undefined;
+  /** Sees every message sent (tools: traces). */
+  onSend: ((message: PortMessage) => void) | undefined;
 
   constructor(
     readonly port: PortLike,
@@ -61,6 +63,7 @@ export class Link {
    */
   send(message: PortMessage, transfer?: Transferable[], batch = false): void {
     if (this.closed) return;
+    this.onSend?.(message);
     if (this.batching && !transfer?.length && (batch || BATCHABLE.has(message.t))) {
       this.queue.push(message);
       if (!this.scheduled) {

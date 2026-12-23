@@ -212,6 +212,43 @@ export interface HostEmitOptions extends EmitOptions {
   to?: string | string[];
 }
 
+/** What the router knows of registrations, for tools (docs/design/04 §SDK.3.6). */
+export interface RouterInspection {
+  host: {
+    methods: { name: string; allow?: AccessList }[];
+    subscriptions: { pattern: string; from: SubFrom; priority: number }[];
+    events: { name: string; allow?: AccessList; await?: boolean; cancelable?: boolean }[];
+  };
+  instances: {
+    instanceId: string;
+    appId: string;
+    docSeq: number;
+    methods: { name: string; allow?: AccessList; instances?: string }[];
+    subscriptions: { pattern: string; from: SubFrom; priority: number; filter?: boolean }[];
+    events: { name: string; allow?: AccessList; await?: boolean; cancelable?: boolean }[];
+    /** The patterns the router told this instance it has subscribers for. */
+    interest: string[];
+  }[];
+}
+
+/** One message through the router, without its payload. */
+export interface TraceEntry {
+  at: number;
+  dir: "in" | "out";
+  instanceId: string;
+  role: Role;
+  t: string;
+  id?: number;
+  /** The method or event name. */
+  name?: string;
+  /** Of a call: "host", or the app (and instance). */
+  target?: string;
+  /** Of an error. */
+  code?: string;
+  /** Position in the batch the message came in. */
+  batch?: number;
+}
+
 export interface ChannelStats {
   instanceId: string;
   appId: string;
@@ -404,6 +441,7 @@ export class Router {
   private readonly listeners = new Map<string, Set<(e: ChannelEvent) => void>>();
   private readonly roundRobin = new Map<string, number>();
   private readonly contracts = new Map<string, { contract: Contract; source?: string }>();
+  private readonly taps = new Set<(e: TraceEntry) => void>();
   private nextHostSid = 1;
   private subSeq = 0;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -558,6 +596,7 @@ export class Router {
     const ch = new Channel(inst, hello.role, inst.docSeq, false);
     const mc = new MessageChannel();
     ch.link = new Link(mc.port1, (m) => this.receive(ch, m), { batching: hello.caps.includes(CAPS.batch), onSendError: (m, e) => this.logger.warn?.(`a '${m.t}' message to ${inst.id} could not be sent`, e) });
+    ch.link.onSend = (m) => this.taps.size && this.trace(ch, "out", m);
     inst.main = ch;
     const welcome: WelcomeMessage = { ...base, v: version, docSeq: inst.docSeq };
     welcome.host.origin = this.options.hostOrigin ?? (typeof location !== "undefined" ? location.origin : "");
@@ -658,9 +697,13 @@ export class Router {
     const msg = raw;
     if (this.debug) this.logger.debug?.(`← ${ch.inst.id} ${msg.t}`, msg);
     if (msg.t === "batch") {
-      for (const m of msg.ms) this.dispatch(ch, m);
+      msg.ms.forEach((m, i) => {
+        if (this.taps.size) this.trace(ch, "in", m, i);
+        this.dispatch(ch, m);
+      });
       return;
     }
+    if (this.taps.size) this.trace(ch, "in", msg);
     this.dispatch(ch, msg);
   }
 
@@ -779,6 +822,7 @@ export class Router {
     const aux = new Channel(inst, "app", ch.docSeq, true);
     const mc = new MessageChannel();
     aux.link = new Link(mc.port1, (m) => this.receive(aux, m));
+    aux.link.onSend = (m) => this.taps.size && this.trace(aux, "out", m);
     inst.aux.add(aux);
     this.logger.debug?.(`port '${purpose}' issued to ${inst.id}`);
     ch.link.send({ t: "ret", id, xs: [mc.port2] }, [mc.port2]);
@@ -1582,6 +1626,71 @@ export class Router {
   }
 
   // ---------------------------------------------------------- diagnostics
+
+  /** Listen to a summary of every message in and out (no payloads); costs nothing without listeners. */
+  tap(fn: (e: TraceEntry) => void): () => void {
+    this.taps.add(fn);
+    return () => this.taps.delete(fn);
+  }
+
+  private trace(ch: Channel, dir: "in" | "out", m: PortMessage, batch?: number): void {
+    const e: TraceEntry = { at: Date.now(), dir, instanceId: ch.inst.id, role: ch.role, t: m.t };
+    const r = m as unknown as Partial<Record<string, unknown>>;
+    if (typeof r.id === "number") e.id = r.id;
+    const name = r.m ?? r.ev;
+    if (typeof name === "string") e.name = name;
+    if (m.t === "call") e.target = m.to.kind === "host" ? "host" : m.to.instanceId ? `${m.to.appId}/${m.to.instanceId}` : m.to.appId;
+    if (m.t === "err" || m.t === "revoke") e.code = m.e.code;
+    if (batch !== undefined) e.batch = batch;
+    for (const fn of this.taps) {
+      try {
+        fn(e);
+      } catch {
+        // a tool's listener does not break routing
+      }
+    }
+  }
+
+  /** Every registration the router holds: host methods, events and subscriptions, and each instance's. */
+  inspect(): RouterInspection {
+    const ev = (name: string, d: { allow?: AccessList; await?: boolean; cancelable?: boolean }) => {
+      const out: RouterInspection["host"]["events"][number] = { name };
+      if (d.allow !== undefined) out.allow = d.allow;
+      if (d.await !== undefined) out.await = d.await;
+      if (d.cancelable !== undefined) out.cancelable = d.cancelable;
+      return out;
+    };
+    const host: RouterInspection["host"] = {
+      methods: [...this.hostMethods].map(([name, m]) => (m.opts.allow !== undefined ? { name, allow: m.opts.allow } : { name })),
+      subscriptions: [...this.hostSubs.values()].map((s) => ({ pattern: s.pattern, from: s.from, priority: s.prio })),
+      events: [...this.hostEvents].map(([name, d]) => ev(name, d)),
+    };
+    const instances: RouterInspection["instances"] = [];
+    for (const inst of this.instances.values()) {
+      const channels = [inst.main, ...inst.aux].filter((c): c is Channel => !!c && !c.closed);
+      const methods: RouterInspection["instances"][number]["methods"] = [];
+      const subscriptions: RouterInspection["instances"][number]["subscriptions"] = [];
+      const events: RouterInspection["instances"][number]["events"] = [];
+      const interest = new Set<string>();
+      for (const ch of channels) {
+        for (const [name, m] of ch.methods) {
+          const item: (typeof methods)[number] = { name };
+          if (m.allow !== undefined) item.allow = m.allow;
+          if (m.instances !== undefined) item.instances = m.instances;
+          methods.push(item);
+        }
+        for (const sub of ch.subs.values()) {
+          const item: (typeof subscriptions)[number] = { pattern: sub.pattern, from: sub.from, priority: sub.prio };
+          if (sub.filter !== undefined) item.filter = true;
+          subscriptions.push(item);
+        }
+        for (const [name, d] of ch.events) events.push(ev(name, d));
+        for (const p of ch.interest) interest.add(p);
+      }
+      instances.push({ instanceId: inst.id, appId: inst.appId, docSeq: inst.docSeq, methods, subscriptions, events, interest: [...interest].sort() });
+    }
+    return { host, instances };
+  }
 
   stats(): RouterStats {
     const now = Date.now();
