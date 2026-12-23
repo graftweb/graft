@@ -6,7 +6,7 @@ type Api = {
   origin(appId: string): Promise<string>;
   mount(appId: string, o?: { route?: string; version?: string; direct?: boolean; op?: "prefetch" | "purge" }): Promise<{ instanceId: string; src: string; direct: boolean; sandbox: string }>;
   unmount(id: string): void;
-  state(): { errors: unknown[]; readies: string[]; hellos: { instanceId: string; role: string }[] };
+  state(): { errors: unknown[]; readies: string[]; hellos: { instanceId: string; role: string }[]; diags: { instanceId: string; messages: string[] }[] };
 };
 declare const graftTest: Api;
 
@@ -178,4 +178,17 @@ test("prefetch pushes the package without opening the app", async ({ page }) => 
   const b = await mount(page, "com.acme.pre");
   expect(b.info.direct).toBe(true);
   expect(await appVersion(b.frame)).toBe("1.0.0");
+});
+
+test("diagnostics.early reports errors from before the app connects", async ({ page }) => {
+  await open(page);
+  await page.evaluate((f) => graftTest.install(f), app("com.acme.early", "1.0.0", {
+    "index.html": '<!doctype html><html><head><title>e</title></head><body><h1 id="v">1.0.0</h1><script src="/app.js"></script><script src="/boom.js"></script></body></html>',
+    "boom.js": "throw new Error('boom at start')",
+  }, { diagnostics: { early: true } }));
+  const { frame } = await mount(page, "com.acme.early");
+  expect(await appVersion(frame)).toBe("1.0.0");
+  await expect.poll(() => page.evaluate(() => graftTest.state().diags.flatMap((d) => d.messages).join("|"))).toContain("boom at start");
+  const html = await frame.evaluate(async () => (await fetch("/")).text());
+  expect(html).toContain('<head><script src="/__graft/early.js"></script><title>');
 });
