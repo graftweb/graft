@@ -8,7 +8,7 @@ const log = (page: Page) => page.locator("#log");
 
 test("generate, check, preview a draft, veto a delete, publish", async ({ page }) => {
   page.on("pageerror", (e) => console.log("pageerror", e.message));
-  await page.goto("/examples/erp/");
+  await page.goto("examples/erp/");
   await expect(page.locator("#status")).toHaveText("ready", { timeout: 15_000 });
   await expect(page.locator("#capabilities")).toContainText("erp.listOrders");
 
