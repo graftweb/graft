@@ -14,6 +14,18 @@ class LoaderError extends Error {
   constructor(public readonly code: string, public readonly reason: string, message: string) { super(message); }
 }
 
+/** What went wrong, as the host reports it (docs/design/01 §5.7). */
+function toLoaderError(e: unknown): LoaderError {
+  const name = (e as { name?: string })?.name;
+  const message = String((e as Error)?.message ?? e);
+  const code = (e as { code?: unknown })?.code;
+  if (typeof code === "string" && code.startsWith("E_")) return new LoaderError(code, "remote", message);
+  if (name === "QuotaExceededError") return new LoaderError("E_STORAGE_QUOTA", "runtime-cache", message);
+  // Storage in a third-party context refused (Firefox blocking third-party cookies, Safari with storage blocked).
+  if (name === "SecurityError") return new LoaderError("E_RUNTIME_UNSUPPORTED", "storage-blocked", message);
+  return new LoaderError("E_RUNTIME_UNREACHABLE", "loader", message);
+}
+
 const show = (text: string) => { document.body.textContent = text; };
 
 async function hostAllowed(origin: string): Promise<boolean> {
@@ -177,9 +189,8 @@ async function run(): Promise<void> {
       location.reload();
     }
   } catch (e) {
-    const le = e instanceof LoaderError ? e : null;
-    const code = le?.code ?? (e as { code?: string }).code ?? (e instanceof DOMException && e.name === "QuotaExceededError" ? "E_STORAGE_QUOTA" : "E_RUNTIME_UNREACHABLE");
-    await client.call(BOOT_METHODS.error, { code, ...(le ? { reason: le.reason } : {}), message: String((e as Error).message ?? e) }).catch(() => undefined);
+    const le = e instanceof LoaderError ? e : toLoaderError(e);
+    await client.call(BOOT_METHODS.error, { code: le.code, reason: le.reason, message: le.message }).catch(() => undefined);
   } finally {
     if (op) client.close();
   }
