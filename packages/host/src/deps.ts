@@ -229,10 +229,8 @@ export interface Runtime {
 
 // —— storage (docs/design/03 §3.3.3) ——
 
-/** The host storage facade; its full type comes from the storage service. */
-export interface HostStorage {
-  usage(): Promise<Record<string, number>>;
-}
+/** The host's own view of storage (docs/design/03 §3.3.3). */
+export type HostStorage = import("./storage/service.js").HostStorage;
 
 // —— DOM (injected so the facade runs under tests without a document) ——
 

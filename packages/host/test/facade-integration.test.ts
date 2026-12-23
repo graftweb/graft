@@ -1,6 +1,6 @@
 // The SDK facade over the real router and endpoint, with in-process windows.
 import { afterEach, describe, expect, test } from "vitest";
-import type { InstalledApp, Registry, RegistryEvent, Runtime } from "../src/deps.js";
+import type { InstalledApp, Registry, RegistryEvent, Runtime, HostStorage } from "../src/deps.js";
 import { FakeWindow, fakeDom, until, type Frame } from "./facade-harness.js";
 import { createHostWith, type GraftHost } from "../src/host.js";
 import { createRouter } from "../src/rpc/index.js";
@@ -44,7 +44,7 @@ async function setup(apps: InstalledApp[]) {
       router: (o) => createRouter({ window: hostWindow, policy: o.policy, debug: o.debug, logger: o.logger, onDemand: o.onDemand, heartbeatMs: 0 }),
       registry,
       runtime,
-      storage: { usage: async () => ({}) },
+      storage: { usage: async () => ({}) } as unknown as HostStorage,
       dom,
     },
   );

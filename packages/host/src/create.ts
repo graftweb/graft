@@ -1,12 +1,11 @@
-import { GraftError } from "@graft/protocol";
-import type { Dom, FramePlan, HostStorage, Runtime } from "./deps.js";
+import type { Dom, FramePlan, Runtime } from "./deps.js";
 import { browserDom } from "./dom.js";
 import { createHostWith, type CreateHostOptions, type GraftHost } from "./host.js";
 import { resolvePolicy, routerPolicy } from "./policy.js";
 import { createRegistry, type ContentStore } from "./registry/index.js";
 import { createRouter, type RouterOptions, type WindowLike } from "./rpc/index.js";
 import { facadeRegistry, graftRuntime, swRuntime, type RuntimeProvider } from "./runtime/index.js";
-import { contentStore, detectBackend, type BackendSpec, type StorageBackend } from "./storage/index.js";
+import { createStorageService, type BackendSpec, type ManifestStorage, type StorageBackend, type StoragePolicy } from "./storage/index.js";
 
 /**
  * Create a host (docs/design/04 §SDK.3.1): the router on this page's window, the storage, the
@@ -34,8 +33,16 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
     onDemand: (appId, instanceId) => onDemand!(appId, instanceId),
   });
 
-  const { storage, packages } = await openStorage(options.storage);
-  const registry = createRegistry({ store: packages });
+  let registry: ReturnType<typeof createRegistry> | undefined;
+  const service = await createStorageService({
+    ...storageBackend(options.storage),
+    ...(options.storageWorker ? { worker: options.storageWorker } : {}),
+    router,
+    policy: { sharedStorage: policy.sharedStorage as StoragePolicy["sharedStorage"] & object, storageQuota: policy.storageQuota },
+    // The manifest's storage section: quota and declared shared domains (docs/design/03 §3.3.2).
+    resolveApp: async (appId) => (await registry?.get(appId))?.manifest as { storage?: ManifestStorage } | undefined,
+  });
+  registry = createRegistry({ store: (await service.storage.system("packages")) as unknown as ContentStore });
   const runtime = graftRuntime({
     registry,
     provider: (options.runtime.provider as RuntimeProvider | undefined) ?? swRuntime(runtimeOptions(options.runtime)),
@@ -49,7 +56,7 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
     },
     registry: facadeRegistry(registry, (appId, o) => (o.purgeRuntime ? runtime.purge(appId) : Promise.resolve())),
     runtime: capRuntime(runtime, options.runtime),
-    storage,
+    storage: service.storage,
     dom,
   });
 }
@@ -58,20 +65,12 @@ function runtimeOptions(r: CreateHostOptions["runtime"]): { origin: string; orig
   return r.originSalt === undefined ? { origin: r.origin } : { origin: r.origin, originSalt: r.originSalt };
 }
 
-/**
- * The host's storage and the sys:packages content store of the registry. Until the storage
- * service is wired in, the registry sits directly on a backend and the host storage facade
- * reports itself as unavailable.
- */
-async function openStorage(spec: unknown): Promise<{ storage: HostStorage; packages: ContentStore }> {
-  const backend: StorageBackend =
-    spec && typeof spec === "object" && "openDomain" in spec ? (spec as StorageBackend) : (await detectBackend((spec as BackendSpec | undefined) ?? "auto")).backend;
-  const packages = contentStore(await backend.openDomain("sys:packages", { create: true })) as unknown as ContentStore;
-  const unavailable = (): never => {
-    throw new GraftError("E_RUNTIME_UNSUPPORTED", "this build of @graft/host has no storage service yet", { detail: { reason: "component-missing", part: "storage" } });
-  };
-  const storage = new Proxy({} as HostStorage, { get: (_t, p) => (p === "then" ? undefined : unavailable) });
-  return { storage, packages };
+/** options.storage: a backend, or what to probe for (docs/design/03 §3.4.2). */
+function storageBackend(spec: unknown): { backend?: StorageBackend | BackendSpec } {
+  if (spec === undefined) return {};
+  if (typeof spec === "string") return { backend: spec as BackendSpec };
+  if (spec && typeof spec === "object" && "openDomain" in spec) return { backend: spec as StorageBackend };
+  throw new TypeError("createHost: storage must be a storage backend or one of \"auto\", \"web-object\", \"idb\", \"memory\"");
 }
 
 /**

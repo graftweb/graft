@@ -64,13 +64,5 @@ export interface ConnectEndpointOptions {
 }
 export type ConnectEndpoint = (opts: ConnectEndpointOptions) => Promise<AppEndpoint>;
 
-/** The storage client's surface (docs/design/03 §3.5); its full types come with the storage package. */
-export interface AppStorage {
-  app(): Promise<unknown>;
-  shared(name: string): Promise<unknown>;
-  batch(fn: (b: unknown) => void, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<unknown>;
-  lock<T>(name: string, fn: () => Promise<T>, opts?: { mode?: "exclusive" | "shared"; signal?: AbortSignal; timeoutMs?: number }): Promise<T>;
-  estimate(): Promise<unknown>;
-  readonly persistent: boolean;
-}
-export type CreateAppStorage = (endpoint: AppEndpoint) => AppStorage;
+/** Builds the storage session over the endpoint (docs/design/03 §3.5). */
+export type CreateAppStorage = (endpoint: AppEndpoint) => import("./storage/index.js").AppStorage;
