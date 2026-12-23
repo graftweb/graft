@@ -90,6 +90,17 @@ describe("assembled host", () => {
     expect(await host.apps.list()).toEqual([]);
   });
 
+  test("without runtime options apps run on the public runtime origin", async () => {
+    const win = new FakeWindow();
+    const dom = fakeDom(win);
+    const host = await assembleHost({ storage: "memory", logger: silent }, { window: win, dom, heartbeatMs: 0 });
+    hosts.push(host);
+    await host.apps.install({ files: files("com.acme.report") });
+    host.mount("com.acme.report", "box");
+    await until(() => dom.frames.length === 1);
+    expect(dom.frames[0]!.plan.origin).toMatch(/^https:\/\/[a-z2-7]{26}\.graftrun\.top$/);
+  });
+
   test("an app that is not installed crashes its instance", async () => {
     const { host } = await setup();
     const inst = host.mount("com.acme.nope", "box");

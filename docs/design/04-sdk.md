@@ -48,7 +48,7 @@ import { webObjectBackend } from "@graft/host/storage";
 
 const host = await createHost({
   runtime: {
-    origin: "https://{app}.run.example.com",   // 运行域（可用公共运行域或自建）；{app} 替换为 01 §3.2 的 key（appId 加盐哈希）
+    origin: "https://{app}.run.example.com",   // 运行域；省略时为公共运行域 https://{app}.graftrun.top（DEFAULT_RUNTIME_ORIGIN，部署最新运行时，靠握手的协议版本区间协商；需固定版本请自托管）；{app} 替换为 01 §3.2 的 key（appId 加盐哈希）
     // 或 origin: "https://run.example.com"  单源路径模式：仅限全部 App 可信的开发场景（01 §3.3 方案 D），生产禁用
     originSalt: "…",                         // 可选：{app} 替换为 appId 加盐哈希的 key（01 §3.2），不暴露原始 appId
     provider: undefined,                     // 可选 RuntimeProvider（01 §10）：默认 SwRuntimeProvider；Tauri 用 ProtocolRuntimeProvider；开发用 DevRuntimeProvider

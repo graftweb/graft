@@ -44,8 +44,10 @@ export interface HostContext {
 }
 
 export interface CreateHostOptions extends HostContext {
-  runtime: {
-    origin: string;
+  /** Where apps run (docs/guide/runtime-origin.md). Default: the public runtime origin, DEFAULT_RUNTIME_ORIGIN. */
+  runtime?: {
+    /** The origin template; {app} becomes a key derived from the app id. Default DEFAULT_RUNTIME_ORIGIN. */
+    origin?: string;
     originSalt?: string;
     provider?: unknown;
     sandbox?: string;
