@@ -8,6 +8,7 @@
     "packages/app",
     "packages/host",
     "packages/runtime",
+    "packages/vite-plugin",
     "packages/e2e"
   ],
   "scripts": {
