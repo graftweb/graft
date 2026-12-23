@@ -5,6 +5,7 @@ import {
   isValidSharedName,
   matchAccess,
   storageError,
+  transfer,
   type Access,
   type CallContext,
   type ChangeRecord,
@@ -379,7 +380,11 @@ export class StorageService {
   #register(router: StorageRouter): void {
     router.expose(
       "graft.fs.connect",
-      (...args: unknown[]) => this.connect((args[args.length - 1] as CallContext).caller),
+      // The data-plane port travels with the answer (docs/design/03 §3.6.1).
+      async (...args: unknown[]) => {
+        const r = await this.connect((args[args.length - 1] as CallContext).caller);
+        return transfer(r, [r.port]);
+      },
       { allow: "*" },
     );
     router.expose(

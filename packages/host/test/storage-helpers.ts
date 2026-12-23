@@ -1,4 +1,4 @@
-import type { Source, SubscribeOptions, Subscription } from "@graft/protocol";
+import { isTransferred, type Source, type SubscribeOptions, type Subscription } from "@graft/protocol";
 import type { StorageEndpoint } from "@graft/app/storage";
 import type { StorageRouter } from "../src/storage/service.js";
 
@@ -32,7 +32,8 @@ export class FakeRouter implements StorageRouter {
       call: async (_target, method, ...args) => {
         const fn = this.methods.get(method);
         if (!fn) throw new Error(`no method ${method}`);
-        return fn(...args, { caller: source, signal: new AbortController().signal, deadline: Infinity });
+        const r = await fn(...args, { caller: source, signal: new AbortController().signal, deadline: Infinity });
+        return isTransferred(r) ? r.value : r;
       },
       on: (name: string, handler: (p: unknown, ev: unknown) => unknown, options?: SubscribeOptions): Subscription => {
         const sub: Sub = { source, name, handler, filter: options?.filter };
