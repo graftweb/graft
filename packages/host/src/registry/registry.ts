@@ -1,9 +1,7 @@
 import { GraftError, draftAppId, parseDerivedAppId } from "@graft/protocol";
 import type { ManifestIssue, PackageIndex, PackageProvenance, ResolvedManifest } from "@graft/protocol";
-import { canonicalJSON, sha256Hex } from "../package/hash.js";
-import { importPackage } from "../package/import.js";
-import type { ImportOptions, PackageLimits, PackageSource } from "../package/import.js";
-import { writeZip } from "../package/zip.js";
+import { canonicalJSON, importPackage, sha256Hex, writeZip } from "@graft/pack";
+import type { ImportOptions, PackageLimits, PackageSource } from "@graft/pack";
 import type { ContentStore } from "./store.js";
 
 /** What a host granted of what an app's manifest asks for (docs/design/01 §2.4); loads read only this. */

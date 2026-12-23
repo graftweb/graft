@@ -4,6 +4,7 @@
   "type": "module",
   "workspaces": [
     "packages/protocol",
+    "packages/pack",
     "packages/app",
     "packages/host",
     "packages/runtime",
@@ -17,6 +18,7 @@
     "test:e2e": "npm test -w @graft/e2e"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "fake-indexeddb": "^6.2.9",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"

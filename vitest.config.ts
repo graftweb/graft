@@ -9,6 +9,7 @@ export default defineConfig({
       "@graft/protocol": src("protocol"),
       "@graft/app": src("app"),
       "@graft/host": src("host"),
+      "@graft/pack": src("pack"),
     },
   },
   test: {
