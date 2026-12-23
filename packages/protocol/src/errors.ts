@@ -46,10 +46,13 @@ export const ERROR_CODES = [
 
 export type GraftErrorCode = (typeof ERROR_CODES)[number];
 
-const KNOWN = new Set<string>(ERROR_CODES);
-
+/**
+ * Whether code has the form of an error code. Codes this build does not know (from a
+ * newer peer) are kept as they are rather than replaced; the check is a pattern so that
+ * apps do not carry the whole list.
+ */
 export function isErrorCode(code: unknown): code is GraftErrorCode {
-  return typeof code === "string" && KNOWN.has(code);
+  return typeof code === "string" && /^E_[A-Z0-9_]{1,40}$/.test(code);
 }
 
 /** The serialized form of an error (structured-clone safe). */
@@ -117,7 +120,7 @@ export function toWireError(error: unknown, includeStack = false, depth = 0): Wi
   return wire;
 }
 
-/** Rebuild a GraftError from its wire form. Unknown codes become E_PROTOCOL. */
+/** Rebuild a GraftError from its wire form. A value that is not an error code becomes E_PROTOCOL. */
 export function fromWireError(wire: unknown): GraftError {
   if (!wire || typeof wire !== "object") return new GraftError("E_PROTOCOL", "malformed error");
   const w = wire as Partial<WireError>;
