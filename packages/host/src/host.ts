@@ -1,0 +1,576 @@
+import {
+  GraftError,
+  type AppId,
+  type CallOptions,
+  type DiagEntry,
+  type Dom,
+  type EmitOptions,
+  type EmitResult,
+  type EventHandler,
+  type ExposeOptions,
+  type HostEmitOptions,
+  type HostStorage,
+  type InstalledApp,
+  type InstalledVersion,
+  type InstallOptions,
+  type InstanceId,
+  type JsonValue,
+  type Logger,
+  type MethodContext,
+  type MethodImpl,
+  type OnOptions,
+  type PackageSource,
+  type Registry,
+  type RegistryEvent,
+  type Router,
+  type RouterOptions,
+  type Runtime,
+  type Subscription,
+  type Target,
+  type Unsubscribe,
+  type ValidationResult,
+} from "./deps.js";
+import { AppInstance, type FrameAttributes, type InstanceState } from "./instance.js";
+import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
+import { makeRemote, type Remote } from "./remote.js";
+import { VERSION } from "./version.js";
+import type { Contract, ImplOf } from "@graft/protocol";
+
+export interface HostContext {
+  /** Shown to apps as app.context.host.name. */
+  name?: string;
+  locale?: string;
+  theme?: { mode: "light" | "dark"; tokens?: Record<string, string> };
+}
+
+export interface CreateHostOptions extends HostContext {
+  runtime: {
+    origin: string;
+    originSalt?: string;
+    provider?: unknown;
+    sandbox?: string;
+    allow?: string;
+  };
+  storage?: unknown;
+  policy?: HostPolicy;
+  logger?: Logger;
+  /** Development: ACL denials say why (E_ACCESS_DENIED + hint), wire tracing, globalThis.__GRAFT__. */
+  debug?: boolean;
+}
+
+/** The parts createHost assembles; tests pass fakes. */
+export interface HostComponents {
+  router(opts: RouterOptions): Router;
+  registry: Registry;
+  runtime: Runtime;
+  storage: HostStorage;
+  dom: Dom;
+}
+
+export interface LaunchOptions {
+  instanceId?: InstanceId;
+  version?: string;
+  route?: string;
+  params?: Record<string, JsonValue>;
+  keepAlive?: boolean;
+  /** Push the package and activate the app's service worker only; the instance stays hibernated until resume(). */
+  prefetchOnly?: boolean;
+  signal?: AbortSignal;
+}
+export interface MountOptions extends LaunchOptions {
+  frame?: FrameAttributes;
+}
+
+export interface InstanceLifecycleEvent {
+  instance: AppInstance;
+  state: InstanceState;
+  prev: InstanceState;
+}
+export interface HostLifecycleEvents {
+  installed: { app: InstalledApp };
+  updated: { app: InstalledApp; previousVersion: string };
+  uninstalled: { appId: AppId };
+  instance: InstanceLifecycleEvent;
+}
+
+export interface InstanceDiagnostics {
+  id: InstanceId;
+  appId: AppId;
+  version: string;
+  state: InstanceState;
+  keepAlive: boolean;
+  lastActive: number;
+  timings: AppInstance["timings"];
+  pendingCalls?: number;
+  oldestPendingMs?: number;
+}
+export interface HostDiagnostics {
+  instances: InstanceDiagnostics[];
+  router: ReturnType<Router["stats"]>;
+  policy: ResolvedPolicy;
+}
+
+
+export interface AppRegistry {
+  install(source: PackageSource, opts?: InstallOptions): Promise<InstalledApp>;
+  validate(source: PackageSource): Promise<ValidationResult>;
+  list(): Promise<InstalledApp[]>;
+  get(appId: AppId): Promise<InstalledApp | undefined>;
+  versions(appId: AppId): Promise<InstalledVersion[]>;
+  setActiveVersion(appId: AppId, version: string): Promise<void>;
+  publish(draftId: AppId, opts?: { deleteDraft?: boolean }): Promise<InstalledApp>;
+  uninstall(appId: AppId, opts?: { deleteStorage?: boolean; purgeRuntime?: boolean }): Promise<void>;
+  export(appId: AppId, version?: string): Promise<Blob>;
+}
+
+let nextId = 0;
+function newInstanceId(): InstanceId {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return "i_" + (++nextId).toString(36) + rand;
+}
+
+export class GraftHost {
+  readonly apps: AppRegistry;
+  readonly storage: HostStorage;
+  readonly policy: ResolvedPolicy;
+
+  #router: Router;
+  #registry: Registry;
+  #runtime: Runtime;
+  #dom: Dom;
+  #logger: Logger;
+  #context: HostContext;
+  #instances = new Map<InstanceId, AppInstance>();
+  #manifests = new Map<AppId, InstalledApp>();
+  #listeners = new Map<keyof HostLifecycleEvents, Set<(e: any) => void>>();
+  #offs: Unsubscribe[] = [];
+  #disposed = false;
+
+  constructor(options: CreateHostOptions, parts: HostComponents, installed: InstalledApp[]) {
+    this.#dom = parts.dom;
+    this.#logger = options.logger ?? console;
+    this.policy = resolvePolicy(options.policy, parts.dom.deviceMemory());
+    this.#context = { name: options.name ?? "", ...(options.locale ? { locale: options.locale } : {}), ...(options.theme ? { theme: options.theme } : {}) };
+    for (const app of installed) this.#manifests.set(app.appId, app);
+    this.#registry = parts.registry;
+    this.#runtime = parts.runtime;
+    this.storage = parts.storage;
+    this.#router = parts.router({
+      policy: routerPolicy(this.policy),
+      debug: options.debug ?? false,
+      logger: this.#logger,
+      onDemand: (appId, instanceId) => this.#onDemand(appId, instanceId),
+    });
+    this.apps = this.#makeApps();
+    this.#offs.push(this.#registry.subscribe((e) => this.#registryEvent(e)));
+    this.#exposeBuiltins();
+  }
+
+  get instances(): ReadonlyMap<InstanceId, AppInstance> {
+    return this.#instances;
+  }
+
+  // —— apps and instances ——
+
+  mount(appId: AppId, container: unknown, opts: MountOptions = {}): AppInstance {
+    return this.#open(appId, container, opts);
+  }
+
+  launch(appId: AppId, opts: LaunchOptions = {}): AppInstance {
+    return this.#open(appId, null, opts);
+  }
+
+  #open(appId: AppId, container: unknown | null, opts: MountOptions): AppInstance {
+    this.#assertAlive();
+    if (opts.instanceId) {
+      const existing = this.#instances.get(opts.instanceId);
+      if (existing && existing.state !== "terminated") {
+        if (existing.appId !== appId) throw new GraftError("E_EXISTS", "instance " + opts.instanceId + " belongs to " + existing.appId);
+        void existing.resume(container ?? undefined);
+        return existing;
+      }
+    }
+    const app = this.#manifests.get(appId);
+    if (app?.manifest.instances?.multiple === false) {
+      const running = [...this.#instances.values()].find((i) => i.appId === appId && i.state !== "terminated");
+      if (running) {
+        if (this.policy.singleInstance === "reject") {
+          throw new GraftError("E_SINGLE_INSTANCE", appId + " allows a single instance", {
+            hint: "Use host.instances to find the running instance, or set policy.singleInstance to \"reuse\".",
+          });
+        }
+        if (container !== null && container !== running.container) void running.moveTo(container);
+        else void running.resume();
+        return running;
+      }
+    }
+    const inst = new AppInstance(
+      {
+        router: this.#router,
+        runtime: this.#runtime,
+        dom: this.#dom,
+        policy: this.policy,
+        logger: this.#logger,
+        getApp: (id) => this.#getApp(id),
+        context: (i) => this.#instanceContext(i),
+        stateChanged: (i, s, p) => this.#stateChanged(i, s, p),
+      },
+      {
+        id: opts.instanceId ?? newInstanceId(),
+        appId,
+        ...(opts.version !== undefined ? { version: opts.version } : {}),
+        ...(opts.route !== undefined ? { route: opts.route } : {}),
+        ...(opts.params !== undefined ? { params: opts.params } : {}),
+        ...(opts.keepAlive !== undefined ? { keepAlive: opts.keepAlive } : {}),
+        ...(opts.frame !== undefined ? { frame: opts.frame } : {}),
+      },
+    );
+    this.#instances.set(inst.id, inst);
+    opts.signal?.addEventListener("abort", () => void inst.terminate("aborted"));
+    if (opts.prefetchOnly) {
+      void this.#prefetch(inst, container);
+    } else {
+      void inst.start(container);
+      this.#enforceLimit(inst);
+    }
+    return inst;
+  }
+
+  async #prefetch(inst: AppInstance, container: unknown | null): Promise<void> {
+    // The instance waits, without a frame, where resume() will start it.
+    inst.park(container);
+    try {
+      await this.#runtime.prewarm(await this.#getApp(inst.appId));
+    } catch (e) {
+      this.#logger.warn("graft: prefetch of " + inst.appId + " failed", e);
+    }
+  }
+
+  /** Push packages and activate service workers ahead of use (docs/design/01 §11). Default: apps of recent instances. */
+  async prewarm(appIds?: AppId[]): Promise<void> {
+    const ids = appIds ?? [...new Set([...this.#instances.values()].sort((a, b) => b.lastActive - a.lastActive).map((i) => i.appId))].slice(0, 3);
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          await this.#runtime.prewarm(await this.#getApp(id));
+        } catch (e) {
+          this.#logger.warn("graft: prewarm of " + id + " failed", e);
+        }
+      }),
+    );
+  }
+
+  async #getApp(appId: AppId): Promise<InstalledApp> {
+    const app = (await this.#registry.get(appId)) ?? undefined;
+    if (!app) {
+      throw new GraftError("E_NOT_FOUND_APP", appId + " is not installed", { hint: "Install it with host.apps.install(source) first." });
+    }
+    this.#manifests.set(appId, app);
+    return app;
+  }
+
+  #stateChanged(inst: AppInstance, state: InstanceState, prev: InstanceState): void {
+    if (state === "terminated") this.#instances.delete(inst.id);
+    this.#emitLifecycle("instance", { instance: inst, state, prev });
+  }
+
+  /** Hibernate least recently used background instances above maxLiveInstances (docs/design/04 §SDK.8.4). */
+  #enforceLimit(keep?: AppInstance): void {
+    const live = [...this.#instances.values()].filter((i) => i.live);
+    let excess = live.length - this.policy.maxLiveInstances;
+    if (excess <= 0) return;
+    const candidates = live
+      .filter((i) => i !== keep && !i.keepAlive && this.#manifests.get(i.appId)?.manifest.hibernate !== false)
+      .filter((i) => !i.frame || !this.#dom.isVisible(i.frame))
+      .sort((a, b) => a.lastActive - b.lastActive);
+    for (const inst of candidates) {
+      if (excess-- <= 0) break;
+      void inst.hibernate();
+    }
+    if (excess > 0) this.#logger.warn("graft: " + live.length + " live instances exceed maxLiveInstances; the others are visible or keepAlive");
+  }
+
+  /** Start or wake a provider for a call or a wakeOn event. */
+  async #onDemand(appId: AppId, instanceId?: InstanceId): Promise<boolean> {
+    if (instanceId) {
+      const inst = this.#instances.get(instanceId);
+      if (!inst || inst.appId !== appId || inst.state === "terminated") return false;
+      if (inst.state === "hibernated") await inst.resume();
+      if (inst.state === "crashed") return false;
+      await inst.ready;
+      return true;
+    }
+    const all = [...this.#instances.values()].filter((i) => i.appId === appId);
+    const live = all.find((i) => i.live);
+    if (live) {
+      await live.ready;
+      return true;
+    }
+    const sleeping = all.find((i) => i.state === "hibernated");
+    if (sleeping) {
+      await sleeping.resume();
+      await sleeping.ready;
+      return true;
+    }
+    if (!(await this.#mayStart(appId))) return false;
+    const inst = this.launch(appId);
+    await inst.ready;
+    return true;
+  }
+
+  async #mayStart(appId: AppId): Promise<boolean> {
+    if (this.policy.onDemand) return this.policy.onDemand(appId);
+    const app = this.#manifests.get(appId) ?? (await this.#registry.get(appId));
+    return app?.manifest.activation === "on-demand";
+  }
+
+  // —— host endpoint (docs/design/04 §SDK.3.5) ——
+
+  expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  expose(nameOrContract: string | Contract, fn: MethodImpl | Record<string, MethodImpl>, opts?: ExposeOptions): Unsubscribe {
+    this.#assertAlive();
+    if (typeof nameOrContract === "string") return this.#router.expose(nameOrContract, fn as MethodImpl, opts);
+    const impl = fn as Record<string, MethodImpl>;
+    const refs = nameOrContract.methods as Record<string, { name: string }>;
+    const offs = Object.entries(refs).map(([key, ref]) => {
+      const m = impl[key];
+      if (typeof m !== "function") throw new TypeError("missing implementation of " + ref.name);
+      return this.#router.expose(ref.name, m, opts);
+    });
+    return () => offs.forEach((off) => off());
+  }
+
+  call(target: Target, method: string, ...args: unknown[]): Promise<unknown> {
+    return this.#call(target, method, args, {});
+  }
+
+  with(opts: CallOptions): { call(target: Target, method: string, ...args: unknown[]): Promise<unknown>; remote<C>(target: Target, contract?: C): Remote<C> } {
+    return {
+      call: (target, method, ...args) => this.#call(target, method, args, opts),
+      remote: <C>(target: Target, contract?: C) => makeRemote<C>((m, a, o) => this.#call(target, m, a, { ...opts, ...o }), contract),
+    };
+  }
+
+  remote<C>(target: Target, contract?: C): Remote<C> {
+    return makeRemote<C>((m, a, o) => this.#call(target, m, a, o), contract);
+  }
+
+  #call(target: Target, method: string, args: unknown[], opts: CallOptions): Promise<unknown> {
+    this.#assertAlive();
+    if (typeof target === "object") this.#instances.get(target.instance)?.touch();
+    return this.#router.call(target, method, args, opts);
+  }
+
+  emit(event: string, payload?: unknown, opts?: HostEmitOptions & { await?: false }): void;
+  emit(event: string, payload: unknown, opts: HostEmitOptions & { await: true }): Promise<EmitResult>;
+  emit(event: string, payload?: unknown, opts: HostEmitOptions = {}): Promise<EmitResult> | void {
+    this.#assertAlive();
+    const waking = this.#wakeFor(event, opts);
+    if (waking.length === 0) return this.#router.emit(event, payload, opts);
+    // wakeOn: start or wake the listed apps, then deliver (docs/design/04 §SDK.8.4).
+    const delivered = Promise.allSettled(waking).then(() => this.#router.emit(event, payload, opts) as Promise<EmitResult> | undefined);
+    if (opts.await) return delivered as Promise<EmitResult>;
+    delivered.catch((e) => this.#logger.warn("graft: emit of " + event + " failed", e));
+  }
+
+  #wakeFor(event: string, opts: HostEmitOptions): Promise<unknown>[] {
+    const out: Promise<unknown>[] = [];
+    const wanted = (app: InstalledApp | undefined) => !!app?.manifest.wakeOn?.includes(event);
+    const to = opts.to === undefined ? undefined : new Set(Array.isArray(opts.to) ? opts.to : [opts.to]);
+    for (const inst of this.#instances.values()) {
+      if (inst.state !== "hibernated" || !wanted(this.#manifests.get(inst.appId))) continue;
+      if (to && !to.has(inst.id) && !to.has(inst.appId)) continue;
+      out.push(inst.resume().then(() => inst.ready));
+    }
+    if (opts.to === undefined) {
+      for (const app of this.#manifests.values()) {
+        if (app.manifest.activation !== "on-demand" || !wanted(app)) continue;
+        if ([...this.#instances.values()].some((i) => i.appId === app.appId && i.state !== "terminated")) continue;
+        out.push(this.launch(app.appId).ready);
+      }
+    }
+    return out;
+  }
+
+  on(event: string, fn: EventHandler, opts?: OnOptions): Subscription {
+    this.#assertAlive();
+    return this.#router.on(event, fn, opts);
+  }
+
+  /** Change what apps see as app.context (locale, theme, ...); each instance gets a graft.context event. */
+  setContext(ctx: Partial<HostContext>): void {
+    this.#context = { ...this.#context, ...ctx };
+    for (const inst of this.#instances.values()) {
+      if (inst.state === "ready") this.#router.emit("graft.context", this.#instanceContext(inst), { to: inst.id });
+    }
+  }
+
+  // —— lifecycle events, diagnostics ——
+
+  onLifecycle<K extends keyof HostLifecycleEvents>(type: K, fn: (e: HostLifecycleEvents[K]) => void): Unsubscribe {
+    let set = this.#listeners.get(type);
+    if (!set) this.#listeners.set(type, (set = new Set()));
+    set.add(fn);
+    return () => set.delete(fn);
+  }
+
+  #emitLifecycle<K extends keyof HostLifecycleEvents>(type: K, e: HostLifecycleEvents[K]): void {
+    for (const fn of this.#listeners.get(type) ?? []) {
+      try {
+        fn(e);
+      } catch (err) {
+        this.#logger.error("graft: lifecycle listener failed", err);
+      }
+    }
+  }
+
+  diagnostics(): HostDiagnostics {
+    const stats = this.#router.stats();
+    return {
+      instances: [...this.#instances.values()].map((i) => {
+        const d: InstanceDiagnostics = {
+          id: i.id,
+          appId: i.appId,
+          version: i.version,
+          state: i.state,
+          keepAlive: i.keepAlive,
+          lastActive: i.lastActive,
+          timings: i.timings,
+        };
+        const per = stats.perInstance?.[i.id];
+        if (per) {
+          d.pendingCalls = per.pendingCalls;
+          d.oldestPendingMs = per.oldestPendingMs;
+        }
+        return d;
+      }),
+      router: stats,
+      policy: this.policy,
+    };
+  }
+
+  async dispose(): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    await Promise.all([...this.#instances.values()].map((i) => i.terminate("host disposed")));
+    for (const off of this.#offs) off();
+    this.#router.dispose();
+    this.#listeners.clear();
+  }
+
+  #assertAlive(): void {
+    if (this.#disposed) throw new GraftError("E_TARGET_UNAVAILABLE", "the host was disposed");
+  }
+
+  // —— registry facade ——
+
+  #makeApps(): AppRegistry {
+    const r = this.#registry;
+    return {
+      install: (source, opts) => r.install(source, opts),
+      validate: (source) => r.validate(source),
+      list: () => r.list(),
+      get: (id) => r.get(id),
+      versions: (id) => r.versions(id),
+      setActiveVersion: (id, v) => r.setActiveVersion(id, v),
+      publish: (draftId, opts) => r.publish(draftId, opts),
+      uninstall: async (id, opts) => {
+        await Promise.all([...this.#instances.values()].filter((i) => i.appId === id).map((i) => i.terminate("uninstalled")));
+        await r.uninstall(id, opts);
+      },
+      export: (id, v) => r.export(id, v),
+    };
+  }
+
+  #registryEvent(e: RegistryEvent): void {
+    switch (e.type) {
+      case "installed":
+        this.#manifests.set(e.app.appId, e.app);
+        this.#emitLifecycle("installed", { app: e.app });
+        break;
+      case "updated":
+        this.#manifests.set(e.app.appId, e.app);
+        this.#emitLifecycle("updated", { app: e.app, previousVersion: e.previousVersion });
+        void this.#notifyUpdate(e.app);
+        break;
+      case "uninstalled":
+        this.#manifests.delete(e.appId);
+        this.#emitLifecycle("uninstalled", { appId: e.appId });
+        break;
+    }
+  }
+
+  /** Running instances learn of a new version; the manifest's update mode says what follows (docs/design/01 §8.1). */
+  async #notifyUpdate(app: InstalledApp): Promise<void> {
+    const mode = app.manifest.update ?? "prompt";
+    if (mode === "next-launch") return;
+    for (const inst of [...this.#instances.values()]) {
+      if (inst.appId !== app.appId || inst.state !== "ready" || inst.version === app.activeVersion) continue;
+      try {
+        const r = await this.#router.emit(
+          "graft.lifecycle.update",
+          { version: app.activeVersion },
+          { await: true, cancelable: true, to: inst.id, timeoutMs: this.policy.suspendTimeoutMs },
+        );
+        if (mode === "reload" && !(r && r.cancelled)) await inst.reload({ version: app.activeVersion });
+      } catch (err) {
+        this.#logger.warn("graft: update notice to " + inst.id + " failed", err);
+      }
+    }
+  }
+
+  // —— built-in methods the app SDK calls (graft.app.*) ——
+
+  #exposeBuiltins(): void {
+    const own = (ctx: MethodContext): AppInstance => {
+      const c = ctx.caller;
+      const inst = c.kind === "app" ? this.#instances.get(c.instanceId) : undefined;
+      if (!inst) throw new GraftError("E_TARGET_UNAVAILABLE", "the caller is not an instance of this host");
+      return inst;
+    };
+    const lastCtx = (args: unknown[]): MethodContext => args[args.length - 1] as MethodContext;
+    const builtins: Record<string, (...args: any[]) => unknown> = {
+      "graft.app.route": (route: unknown, ctx: MethodContext) => {
+        if (typeof route === "string") own(ctx).reportRoute(route);
+      },
+      "graft.app.title": (title: unknown, ctx: MethodContext) => {
+        if (typeof title === "string") own(ctx).reportTitle(title.slice(0, 500));
+      },
+      "graft.app.diag": (entries: unknown, ctx: MethodContext) => {
+        const inst = own(ctx);
+        if (!Array.isArray(entries)) return;
+        for (const e of entries.slice(0, 20) as DiagEntry[]) {
+          if (e && typeof e.message === "string") inst.reportDiag({ ...e, message: e.message.slice(0, 4096) });
+        }
+      },
+      "graft.app.exit": (...a) => {
+        void own(lastCtx(a)).terminate("exited");
+      },
+    };
+    for (const [name, fn] of Object.entries(builtins)) this.#offs.push(this.#router.expose(name, fn, { allow: "*" }));
+  }
+
+  /** app.context (docs/design/04 §SDK.4.1), sent in the welcome of each document. */
+  #instanceContext(inst: AppInstance): Record<string, unknown> {
+    return { appId: inst.appId, instanceId: inst.id, version: inst.version, params: inst.params, route: inst.route, ...this.#publicContext() };
+  }
+
+  #publicContext() {
+    return {
+      host: { name: this.#context.name ?? "", sdkVersion: VERSION },
+      ...(this.#context.locale ? { locale: this.#context.locale } : {}),
+      ...(this.#context.theme ? { theme: this.#context.theme } : {}),
+    };
+  }
+}
+
+/** Assemble a host from its parts (createHost does this with the real ones). */
+export async function createHostWith(options: CreateHostOptions, parts: HostComponents): Promise<GraftHost> {
+  const installed = await parts.registry.list();
+  const host = new GraftHost(options, parts, installed);
+  if (options.debug) (globalThis as { __GRAFT__?: GraftHost }).__GRAFT__ = host;
+  return host;
+}
+
+export type { EmitOptions, InstanceState };
