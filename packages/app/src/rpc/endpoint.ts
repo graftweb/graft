@@ -8,7 +8,10 @@ import {
   Link,
   assertName,
   assertPattern,
+  StreamSet,
   collectTransferables,
+  decodeStreams,
+  encodeStreams,
   fromWireError,
   isContract,
   isTransferred,
@@ -140,6 +143,8 @@ export class Endpoint {
   /** Resolves when the host answered the sync with ready. */
   readonly connected: Promise<void>;
   private appReadySent = false;
+  /** Streams passed in calls over this endpoint; failed if it closes. */
+  private readonly streams = new StreamSet();
 
   readonly docSeq: number;
   readonly host: { origin: string; caps: string[] };
@@ -205,6 +210,7 @@ export class Endpoint {
   private fail(error: GraftError): void {
     this.setState("disconnected");
     this.readyReject(error);
+    this.streams.failAll(error);
     for (const p of this.pending.values()) p.reject(error);
     this.pending.clear();
     for (const c of this.incoming.values()) c.abort(error);
@@ -275,7 +281,9 @@ export class Endpoint {
     if (signal?.aborted) return Promise.reject(abortError(signal));
     if (this.pending.size >= MAX_PENDING) return Promise.reject(new GraftError("E_BACKPRESSURE", "too many calls in flight"));
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const { values, xs } = unwrapTransfers(args, options.transfer);
+    const unwrapped = unwrapTransfers(args, options.transfer);
+    const xs = unwrapped.xs;
+    const values = unwrapped.values.map((v) => encodeStreams(v, xs, { set: this.streams }));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -368,7 +376,8 @@ export class Endpoint {
         if (controller.signal.aborted) throw abortError(controller.signal);
         const ctx: CallContext = { caller, signal: controller.signal, deadline };
         if (msg.fv !== undefined) ctx.callerVersion = msg.fv;
-        const result = await entry.fn(...msg.a, ctx);
+        const args = msg.a.map((a) => decodeStreams(a, { set: this.streams }));
+        const result = await entry.fn(...args, ctx);
         if (controller.signal.aborted) return;
         let value = result;
         let xs: Transferable[];
@@ -378,6 +387,7 @@ export class Endpoint {
         } else {
           xs = entry.opts.transferResult === "auto" ? collectTransferables(result) : [];
         }
+        value = encodeStreams(value, xs, { set: this.streams });
         try {
           this.link.send(xs.length ? { t: "ret", id, v: value, xs } : { t: "ret", id, v: value }, xs);
         } catch (error) {
@@ -676,7 +686,7 @@ export class Endpoint {
         const p = this.pending.get(msg.id);
         if (!p) break;
         this.pending.delete(msg.id);
-        p.resolve(msg.v !== undefined ? msg.v : msg.xs?.[0]);
+        p.resolve(msg.v !== undefined ? decodeStreams(msg.v, { set: this.streams }) : msg.xs?.[0]);
         break;
       }
       case "err": {
@@ -714,6 +724,11 @@ export class Endpoint {
       }
       case "ping":
         this.link.send({ t: "pong" });
+        break;
+      case "bye":
+        // The host closed this channel (instance terminated or replaced).
+        this.link.close();
+        this.fail(new GraftError("E_DISCONNECTED", "the host closed the channel"));
         break;
       default:
         break;

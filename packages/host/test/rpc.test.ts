@@ -406,6 +406,19 @@ describe("documents and ports", () => {
     expect(h.router.stats().instances).toBe(0);
   });
 
+  test("a detached document learns at once: its pending calls fail with E_DISCONNECTED", async () => {
+    h = harness();
+    h.router.expose("erp.hang", () => new Promise(() => {}));
+    const doc = await h.instance("com.acme.crm", "b1").open();
+    const states: string[] = [];
+    doc.onState((s) => states.push(s));
+    const p = doc.call("host", "erp.hang").catch((e) => e);
+    await sleep(5);
+    h.router.detach("b1");
+    await expect(p).resolves.toMatchObject({ code: "E_DISCONNECTED" });
+    expect(states).toEqual(["disconnected"]);
+  });
+
   test("an additional port carries the same identity", async () => {
     h = harness();
     let seen: Source | undefined;

@@ -1,0 +1,2 @@
+# Barrel files only gain export lines: merge them line by line.
+packages/*/src/index.ts merge=union
