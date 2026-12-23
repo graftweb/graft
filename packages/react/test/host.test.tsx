@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { StrictMode } from "react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "vitest";
+import type { GraftHost } from "@graft/host";
+import { GraftApp, GraftHostProvider, useHostMethod, useInstance } from "../src/host.js";
+import { FakeHost, type FakeInstance } from "../../host/test/fake-host.js";
+
+const tick = () => act(() => new Promise((r) => setTimeout(r, 5)));
+afterEach(() => cleanup());
+
+function withHost(host: FakeHost, node: React.ReactNode, strict = false) {
+  const tree = <GraftHostProvider host={host as unknown as GraftHost}>{node}</GraftHostProvider>;
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+}
+const only = (h: FakeHost) => [...h.instances.values()][0] as FakeInstance;
+
+describe("<GraftApp>", () => {
+  test("mounts into its container and shows the fallback until ready", async () => {
+    const host = new FakeHost();
+    withHost(host, <GraftApp appId="com.acme.report" params={{ id: "1" }} route="/r" fallback={<p>loading</p>} style={{ height: 300 }} />);
+    expect(host.mounts).toHaveLength(1);
+    expect(host.mounts[0]).toMatchObject({ appId: "com.acme.report", opts: { params: { id: "1" }, route: "/r" } });
+    expect((host.mounts[0]!.container as HTMLElement).parentElement?.getAttribute("data-graft-app")).toBe("com.acme.report");
+    expect(screen.getByText("loading")).toBeTruthy();
+    await act(async () => only(host).setState("ready"));
+    expect(screen.queryByText("loading")).toBeNull();
+  });
+
+  test("StrictMode's double mount keeps one instance; unmount ends it after a tick", async () => {
+    const host = new FakeHost();
+    const r = withHost(host, <GraftApp appId="a" />, true);
+    await tick();
+    expect(host.mounts).toHaveLength(1);
+    expect(only(host).calls).not.toContain("terminate");
+    r.unmount();
+    await tick();
+    expect(only(host).calls).toContain("terminate");
+  });
+
+  test("keepAlive hibernates on unmount and resumes the same instance on mount", async () => {
+    const host = new FakeHost();
+    const r = withHost(host, <GraftApp appId="a" keepAlive />);
+    expect(host.mounts[0]!.opts).toMatchObject({ instanceId: "a", keepAlive: true });
+    r.unmount();
+    await tick();
+    expect(only(host).calls).toEqual(["hibernate"]);
+    withHost(host, <GraftApp appId="a" keepAlive />);
+    expect(host.instances.size).toBe(1);
+    expect(only(host).calls).toContain("resume");
+  });
+
+  test("params and route changes go to the instance; the app's route changes come back", async () => {
+    const host = new FakeHost();
+    const routes: string[] = [];
+    const view = (p: { id: string; route: string }) => <GraftApp appId="a" params={{ id: p.id }} route={p.route} onRouteChange={(x) => routes.push(x)} />;
+    const r = withHost(host, view({ id: "1", route: "/a" }));
+    await tick();
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}>{view({ id: "2", route: "/b" })}</GraftHostProvider>);
+    await tick();
+    expect(only(host).calls).toEqual(['setParams:{"id":"2"}', "navigate:/b"]);
+    act(() => only(host).fire("navigate", "/c"));
+    expect(routes).toEqual(["/c"]);
+  });
+
+  test("a crash shows errorFallback; retry resumes; autoRestart retries first", async () => {
+    const host = new FakeHost();
+    withHost(host, <GraftApp appId="a" autoRestart={1} errorFallback={(e, retry) => <button onClick={retry}>{String((e as Error).message)}</button>} />);
+    await act(async () => only(host).setState("crashed", new Error("boom")));
+    await tick();
+    expect(only(host).calls).toEqual(["resume"]);
+    expect(screen.queryByText("boom")).toBeNull();
+    await act(async () => only(host).setState("crashed", new Error("boom again")));
+    await tick();
+    const button = screen.getByText("boom again");
+    await act(async () => button.click());
+    expect(only(host).calls).toEqual(["resume", "resume"]);
+    expect(screen.queryByText("boom again")).toBeNull();
+  });
+});
+
+describe("hooks", () => {
+  test("useHostMethod exposes while mounted and calls the latest function", async () => {
+    const host = new FakeHost();
+    function Methods({ n }: { n: number }) {
+      useHostMethod("erp.n", () => n);
+      return null;
+    }
+    const r = withHost(host, <Methods n={1} />);
+    expect(host.methods.get("erp.n")!()).toBe(1);
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}><Methods n={2} /></GraftHostProvider>);
+    expect(host.methods.get("erp.n")!()).toBe(2);
+    r.unmount();
+    expect(host.methods.has("erp.n")).toBe(false);
+  });
+
+  test("useInstance follows an app's instance and its state", async () => {
+    const host = new FakeHost();
+    function Status() {
+      const { state } = useInstance("a");
+      return <p>state: {state ?? "none"}</p>;
+    }
+    withHost(host, <><Status /><GraftApp appId="a" /></>);
+    await tick();
+    expect(screen.getByText("state: loading")).toBeTruthy();
+    await act(async () => only(host).setState("ready"));
+    expect(screen.getByText("state: ready")).toBeTruthy();
+  });
+
+  test("GraftHostProvider without options or host reports it", () => {
+    render(<GraftHostProvider errorFallback={(e) => <p>{(e as Error).message}</p>} />);
+    expect(screen.getByText(/needs options or host/)).toBeTruthy();
+  });
+});

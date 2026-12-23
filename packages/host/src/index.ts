@@ -31,6 +31,7 @@ export type {
   MethodContext,
   PackageSource,
   Source,
+  SubscribeOptions,
   Subscription,
   Target,
   ValidationResult,
