@@ -6,7 +6,7 @@ import type { RuntimeProvider } from "./provider.js";
 
 export const RUNTIME_VERSION = "0.0.0";
 
-/** Which package an origin last received completely, so that a later load can open the app directly (docs/design/01 §5.5). A hint only. */
+/** Which package an origin last received completely, so that a later load can open the app directly (docs/design/01 §5.5). A hint only; "" means none. */
 export interface DeliveryHints {
   get(origin: string): string | undefined;
   set(origin: string, contentHash: string): void;
@@ -119,9 +119,9 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
       const r = arg as BootReady;
       const plan = plans.get(key(ctx.caller));
       if (!plan || r?.contentHash !== plan.contentHash) throw new GraftError("E_ACCESS_DENIED", "ready for a package that was not planned");
-      hints.set(plan.origin, plan.contentHash);
+      hints.set(plan.origin, r.purged ? "" : plan.contentHash);
       plans.delete(key(ctx.caller));
-      opts.onReady?.(ctx.caller, plan.contentHash);
+      opts.onReady?.(ctx.caller, r.purged ? "" : plan.contentHash);
     },
 
     async [BOOT_METHODS.error](arg, ctx): Promise<void> {

@@ -54,6 +54,8 @@ export interface BootPlan {
 
 export interface BootReady {
   contentHash: Hash;
+  /** The loader cleared the origin (op "purge") instead of storing the package. */
+  purged?: boolean;
 }
 
 export interface BootErrorReport {
