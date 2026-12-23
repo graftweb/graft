@@ -48,6 +48,7 @@ async function runtime(_req, res, url) {
     return;
   }
   if (p === "/__graft/sw.js") return file("__graft/sw.js", { "service-worker-allowed": "/", "cache-control": "no-cache" });
+  if (p === "/__graft/early.js") return file("__graft/early.js", { "cache-control": "no-cache" });
   if (/^\/__graft\/init-[0-9a-f]+\.js$/.test(p)) return file(p.slice(1), { "cache-control": "public, max-age=31536000, immutable" });
   return file("__graft/init.html", loaderHeaders);
 }

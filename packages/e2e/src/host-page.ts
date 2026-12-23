@@ -21,7 +21,11 @@ const loader = createLoaderService({
 const router = createRouter({ window });
 loader.register(router);
 const hellos: { instanceId: string; role: string }[] = [];
-router.onChannel("*", (ev) => { if (ev.type === "connected") hellos.push({ instanceId: ev.instanceId, role: ev.role }); });
+const diags: { instanceId: string; messages: string[] }[] = [];
+router.onChannel("*", (ev) => {
+  if (ev.type === "connected") hellos.push({ instanceId: ev.instanceId, role: ev.role });
+  if (ev.type === "diag") diags.push({ instanceId: ev.instanceId, messages: ev.items.map((i) => i.kind + ": " + i.message) });
+});
 
 let seq = 0;
 
@@ -61,7 +65,7 @@ const api = {
     document.getElementById(instanceId)?.remove();
   },
   state() {
-    return { errors, readies, hellos };
+    return { errors, readies, hellos, diags };
   },
   BOOT_METHODS,
 };

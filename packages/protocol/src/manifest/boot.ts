@@ -28,6 +28,8 @@ export interface BootPolicy {
   coep?: "credentialless" | "require-corp";
   /** Send Cross-Origin-Resource-Policy: cross-origin (a cross-origin isolated host embeds the app). */
   corp: boolean;
+  /** Insert /__graft/early.js into HTML documents: errors before the app connects reach the host (manifest diagnostics.early). */
+  early?: boolean;
 }
 
 /** What /__graft/env.json answers. */
