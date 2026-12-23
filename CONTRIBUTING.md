@@ -1,0 +1,27 @@
+# Contributing
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/protocol` | `@graft/protocol`: wire messages, manifest types and JSON Schema, error codes, names, contract helpers. No runtime dependencies. |
+| `packages/app` | `@graft/app`: the app SDK. |
+| `packages/host` | `@graft/host`: the host SDK (registry, runtime providers, channels and router, storage service and worker). |
+| `packages/runtime` | `@graft/runtime`: the runtime origin's static files (loader, service worker, deployment configuration). |
+| `docs/design` | The design. Implementation follows it; a change of behavior changes the design in the same pull request. |
+
+## Commands
+
+```sh
+npm install
+npm run build       # every package, protocol first
+npm run typecheck   # the whole repository, sources and tests
+npm test            # unit tests (vitest)
+```
+
+## Conventions
+
+- TypeScript, ES modules, strict mode. Packages that run in apps or the runtime origin have no runtime dependencies.
+- Tests live in each package's `test/` directory, named `*.test.ts`. Browser behavior is tested end to end with Playwright in Chromium, Firefox and WebKit.
+- Commit messages: `type(scope): summary` (`feat(host): …`, `fix(runtime): …`, `docs(design): …`, `test(app): …`).
+- Code, comments and documents describe the code and its reasons; they do not refer to issue trackers, chat threads or people.

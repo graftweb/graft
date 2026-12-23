@@ -1,0 +1,31 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@graft/protocol": [
+        "packages/protocol/src/index.ts"
+      ],
+      "@graft/protocol/*": [
+        "packages/protocol/src/*"
+      ],
+      "@graft/app": [
+        "packages/app/src/index.ts"
+      ],
+      "@graft/app/*": [
+        "packages/app/src/*"
+      ],
+      "@graft/host": [
+        "packages/host/src/index.ts"
+      ],
+      "@graft/host/*": [
+        "packages/host/src/*"
+      ]
+    }
+  },
+  "include": [
+    "packages/*/src",
+    "packages/*/test"
+  ]
+}
