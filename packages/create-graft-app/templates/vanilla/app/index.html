@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<h1>{{title}}</h1>
+<p id="who"></p>
+<textarea id="note" rows="4" cols="40" placeholder="Saved in this app's storage domain"></textarea>
+<button id="save">Save</button>
+<script type="module">
+  // The runtime origin serves the SDK: no build step.
+  import { connect } from "/__graft/sdk/app.js";
+
+  const app = await connect({ fallback: "standalone" });
+  const $ = (id) => document.getElementById(id);
+  $("who").textContent = app.context.appId + " in " + (app.context.host.name || "a host");
+
+  const note = (await app.storage.app()).file("note.txt");
+  if (await note.exists()) $("note").value = await note.readText();
+  $("save").onclick = () => note.writeText($("note").value);
+
+  app.expose("app.ping", () => "pong");
+  app.ready();
+</script>

@@ -1,0 +1,73 @@
+# @graft/app
+
+> The SDK of a Graft app: a complete web app that runs sandboxed inside a host page (an iframe on a runtime origin of its own) and talks to the host and to other apps through methods and events. Its data lives in the host's storage. Design: https://github.com/webpodjs/graft/tree/main/docs/design
+
+## Minimal app
+
+graft.json at the package root:
+
+    { "$schema": "https://graft.dev/schema/graft.v1.json", "graft": 1, "id": "com.example.todo", "name": "Todo", "version": "0.1.0" }
+
+index.html (no build step; the runtime origin serves the SDK):
+
+    <script type="module">
+      import { connect } from "/__graft/sdk/app.js";   // or: import { connect } from "@graft/app" with a bundler
+      const app = await connect({ fallback: "standalone" });
+      app.expose("todo.count", () => 3);
+      app.ready();
+    </script>
+
+Package it: `npx graft pack <dir>` (@graft/pack), or `vite build` with @graft/vite-plugin. Check it: `npx graft check <dir|file.graft>`.
+
+## Connect
+
+- `const app = await connect(opts?)`: idempotent. opts: `timeoutMs` (10000), `fallback: "standalone"` (run outside a host with a local stand-in), `autoRoute` (report SPA routes, default true).
+- `app.context`: `{ appId, instanceId, version, params, route, host: { name, sdkVersion, origin, capabilities }, locale?, theme? }`.
+- `app.ready()`: call once your methods and subscriptions are registered.
+
+## Methods
+
+- `app.expose(name, (…args, ctx) => result, { allow?, check?, concurrency?, instances? })`. ctx: `{ caller, callerVersion?, signal, deadline }`; `caller` is `{ kind: "host" }` or `{ kind: "app", appId, instanceId }`, written by the host (cannot be forged).
+- Without `allow` only the host (and this app's other instances) may call. `allow: "*"` lets every app call; `allow: ["com.acme.*", "org.x.y"]` lists apps (".*" is a prefix; it never matches draft ids "<appId>--draft-<n>").
+- `await app.call(target, name, …args)`; target: `"host"`, an appId, or `{ app, instance }`. Options: `app.with({ timeoutMs, signal, transfer, waitForProviderMs, retry }).call(…)`. Default timeout 30 s.
+- Typed: `const Erp = defineContract("erp", { methods: { getOrder: method<(id: string) => Order>() }, events: { changed: event<{ id: string }>() } })`; `app.remote("host", Erp).getOrder("42")`; `.getOrder.with({ timeoutMs: 5000 })("42")`; `app.expose(Erp, { getOrder(id, ctx) { … } })`.
+
+## Events
+
+- `app.on(name | "prefix.*", (payload, ev) => …, { from?: "host" | appId | "*" | [...], priority? })` returns a Subscription: call it to unsubscribe; `await sub.subscribed`; `sub.onRevoked(fn)`.
+- `app.emit(name, payload)`: fire and forget. Nothing is sent when nobody listens.
+- `const r = await app.emit(name, payload, { await: true, cancelable: true, timeoutMs, subscriberTimeoutMs, onError })`: subscribers run one after another by priority (higher first); each may return a new payload; `return ev.cancel("reason")` stops the chain. r: `{ cancelled, payload, by?, reason?, errors }`.
+- `app.declareEvent(name, { allow, await, cancelable })`: who may subscribe. Awaited/cancelable events without allow: host only. Plain events without allow: any app.
+- ev: `{ source, name, awaitable, cancelable, signal, cancel(reason) }`.
+
+## Storage (data lives in the host, not in the app's origin)
+
+- `const dir = await app.storage.app()` (private to this app) or `await app.storage.shared("acme.crm/contacts")` (declared in graft.json "storage.shared").
+- `dir.file("a.txt")`: `exists()`, `stat()`, `readText()`, `bytes()`, `blob()`, `readStream()`, `writeText(s)`, `writeJSON(v)`, `write(bytes)`, `writeStream()`, `open({ mode })`, `rename()`, `moveTo()`, `copyTo()`, `delete()`, `watch(cb)`.
+- `dir.dir("sub")`, `dir.entries()`, `dir.create()`, `dir.delete({ recursive })`, `dir.watch(cb, { recursive })`. Also `app.storage.batch(fn)`, `app.storage.lock(name, fn)`, `app.storage.estimate()`.
+
+## Lifecycle
+
+- `app.onSuspend(() => app.setSnapshot(small JSON))` (3 s), `app.onResume((snapshot) => …)`, `app.onUpdate(({ version }) => false /* to postpone the reload */)`, `app.onNavigate(route => …)`, `app.setTitle(t)`, `app.reportRoute(r)`, `app.exit()`.
+
+## Zero-copy and streams
+
+- `app.call(t, m, transfer(buffer))`: the ArrayBuffer moves (detached on your side). Return `transfer(value, [buf])` from a method to do the same.
+- ReadableStream / WritableStream arguments and results stream with backpressure. MessagePorts are always transferred.
+
+## Errors
+
+Every failure is a GraftError with a stable `code` and often a `hint`: E_NOT_FOUND_METHOD (missing, or not allowed), E_ACCESS_DENIED, E_TIMEOUT, E_ABORTED, E_DISCONNECTED, E_TARGET_UNAVAILABLE, E_HIBERNATED, E_SERIALIZE (not cloneable), E_REMOTE (the other side threw), E_INVALID_NAME, E_RESERVED, E_STORAGE_* (detail.errno).
+
+## Rules
+
+1. Register methods and subscriptions, then call app.ready().
+2. Store data with app.storage, not localStorage or IndexedDB: the app's origin is a cache the browser may clear.
+3. Name methods and events "namespace.name" (letters, digits, "-"); "graft.*" is reserved.
+4. Leave allow out unless other apps must call you; then list them, or use "*" deliberately.
+5. Never trust arguments: validate input of every exposed method (contracts accept Standard Schema validators).
+6. Values must be structured-cloneable: no functions, DOM nodes or class instances with behavior.
+7. Serve the app at the root of its origin (Vite: base "/"); use relative or root-absolute URLs.
+8. Expect E_DISCONNECTED and E_TIMEOUT; retry only idempotent calls (`retry` option).
+9. Keep snapshots small (≤ 64 KB); save real data to storage in onSuspend.
+10. Declare what you expose and use in graft.json ("exports", "uses"): hosts show it when installing.

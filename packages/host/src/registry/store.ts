@@ -1,4 +1,4 @@
-import { sha256Hex } from "../package/hash.js";
+import { sha256Hex } from "@graft/pack";
 
 /** Content-addressed store of a system storage domain (docs/design/03 §3.3.4); keys are SHA-256 as lowercase hex. */
 export interface ContentStore {

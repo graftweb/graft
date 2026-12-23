@@ -1,0 +1,66 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, test } from "vitest";
+import { build } from "vite";
+import { checkPackage } from "@graft/pack";
+import { checkPath } from "@graft/pack/node";
+import graft from "../../vite-plugin/src/index.js";
+import { main } from "../src/cli.js";
+import { appIdFor, scaffold } from "../src/index.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
+});
+const temp = async (parent = tmpdir()) => {
+  const d = await mkdtemp(join(parent, "graft-create-"));
+  dirs.push(d);
+  return d;
+};
+
+describe("create-graft-app", () => {
+  test("the vanilla template is a valid package as created", async () => {
+    const dir = join(await temp(), "my-notes");
+    const r = await scaffold({ dir, template: "vanilla", id: "com.acme.notes" });
+    expect(r.files).toEqual([".gitignore", "README.md", "app/graft.json", "app/index.html", "package.json"]);
+    const check = await checkPath(join(dir, "app"));
+    expect(check.ok && check.index.appId).toBe("com.acme.notes");
+    expect(await readFile(join(dir, "README.md"), "utf8")).toContain("com.acme.notes");
+  });
+
+  test("the vite-ts template builds into a valid .graft", async () => {
+    // Inside the repository, so that @graft/app resolves to the workspace package.
+    const parent = await temp(fileURLToPath(new URL(".", import.meta.url)));
+    const dir = join(parent, "orders-app");
+    const r = await scaffold({ dir });
+    expect(r.id).toBe("app.orders-app");
+    expect(r.files).toEqual(expect.arrayContaining(["graft.dev.ts", "index.html", "public/graft.json", "src/main.ts", "vite.config.ts", ".gitignore"]));
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+    expect(pkg.name).toBe("orders-app");
+    expect(pkg.dependencies["@graft/app"]).toBe("^0.0.0");
+    await build({ root: dir, configFile: false, logLevel: "silent", build: { target: "es2022" }, plugins: [graft()] });
+    const built = await checkPackage(new Uint8Array(await readFile(join(dir, "app.orders-app-0.1.0.graft"))));
+    expect(built.ok).toBe(true);
+    if (built.ok) expect(Object.keys(built.index.files).some((p) => p.startsWith("/assets/") && p.endsWith(".js"))).toBe(true);
+  }, 60_000);
+
+  test("refuses a non-empty directory, a bad id and an unknown template", async () => {
+    const dir = await temp();
+    await scaffold({ dir: join(dir, "a"), template: "vanilla" });
+    await expect(scaffold({ dir: join(dir, "a") })).rejects.toThrow(/not empty/);
+    await expect(scaffold({ dir: join(dir, "b"), id: "Bad Id" })).rejects.toThrow(/appId/);
+    await expect(scaffold({ dir: join(dir, "c"), template: "nope" as "vanilla" })).rejects.toThrow(/unknown template/);
+    expect(appIdFor("My App!")).toBe("app.my-app");
+  });
+
+  test("the command", async () => {
+    const dir = await temp();
+    const out: string[] = [];
+    expect(await main([join(dir, "x"), "--template", "vanilla", "--id", "com.acme.x"], (s) => out.push(s))).toBe(0);
+    expect(out.join("\n")).toContain("Created com.acme.x");
+    expect(await main([], (s) => out.push(s))).toBe(2);
+    expect(await main([join(dir, "x")], (s) => out.push(s))).toBe(1);
+  });
+});
