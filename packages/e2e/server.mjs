@@ -60,6 +60,11 @@ async function runtime(_req, res, url) {
   }
   if (p === "/__graft/sw.js") return file("__graft/sw.js", { "service-worker-allowed": "/", "cache-control": "no-cache" });
   if (/^\/__graft\/init-[0-9a-f]+\.js$/.test(p)) return file(p.slice(1), { "cache-control": "public, max-age=31536000, immutable" });
+  if (/^\/__graft\/sdk\/(?:chunks\/)?[\w.-]+\.js$/.test(p)) {
+    const rel = p.slice(1);
+    if (!(await stat(join(site, rel)).catch(() => null))) { res.writeHead(404, common).end(); return; }
+    return file(rel, { "cache-control": p.includes("/chunks/") ? "public, max-age=31536000, immutable" : "no-cache" });
+  }
   return file("__graft/init.html", loaderHeaders);
 }
 
