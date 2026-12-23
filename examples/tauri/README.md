@@ -1,27 +1,27 @@
-# Graft on Tauri: a runtime without a service worker
+# Graft host in Tauri
 
-The technical check of docs/design/01 §10.2: a Tauri 2 application serves Graft app packages through a custom
-protocol instead of a runtime origin with a service worker. Each app gets an origin of its own (graft://<key>/), the
-routing rules are the service worker's (src-tauri/src/routes.rs, tested against the same vectors as
-packages/protocol), and the page in dist/ checks what the design relies on:
+A Tauri 2 application that is a Graft host (docs/design/01 §10.2): createHost with the graft:// runtime and storage
+on disk from @graft/host-tauri, and the Rust plugin tauri-plugin-graft. Two apps are installed from files: one keeps
+a run counter in its storage domain and exposes a method; the other calls that method through the host. The page
+checks the result, prints it on the Rust side and closes the window.
 
 | Check | |
 |---|---|
-| distinctOrigins | two apps have two origins, neither opaque |
-| eventOriginMatches | a message's origin is the app's origin, as the router's identity check needs |
-| storageSeparate | localStorage is per app |
-| siblingBlocked | an app cannot script another app's document |
-| spaFallback | a deep link of a single-page app answers with its index.html |
-| missingIs404 | a missing file is a 404, not the fallback |
-| portTransfer | a MessagePort posted with the app's exact origin as target reaches it and works |
+| graftOrigins | each app on an origin of its own, graft://<key> |
+| ready | both apps connect over the host router and become ready |
+| appToAppThroughHost | one app calls another through the host |
+| storageKept | the counter survives a restart (run it twice: runs goes up) |
+| contentsOnDisk | a 100 KB file the app writes is an object under <app data>/graft/objects |
 
 ## Run
 
 Linux needs the WebKitGTK development packages (Ubuntu: libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev).
 
+    npm install && npm run build          # the packages, at the repository root
+    node examples/tauri/build.mjs         # the frontend into examples/tauri/dist
     cd examples/tauri/src-tauri
-    cargo test                 # the routing vectors
-    cargo run                  # opens the window; prints GRAFT_TAURI_REPORT {...} and exits
-    xvfb-run -a cargo run      # the same without a display
+    cargo run                             # or: xvfb-run -a cargo run
+    # GRAFT_TAURI_REPORT {"runs":1,...,"ok":true}
 
-The application exits after printing its report; "ok": true means every check passed.
+The routing rules the plugin applies are the service worker's; packages/host-tauri/tauri-plugin runs the shared
+vectors of packages/protocol/test (cargo test there).
