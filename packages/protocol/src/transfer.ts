@@ -100,3 +100,19 @@ export function collectTransferables(value: unknown): Transferable[] {
   walk(value, 0);
   return [...found];
 }
+
+/**
+ * MessagePorts inside value (same walk as collectTransferables). A port cannot be
+ * cloned, only transferred, so senders always add these to the transfer list.
+ */
+export function collectPorts(value: unknown): MessagePort[] {
+  if (typeof MessagePort !== "function") return [];
+  return collectTransferables(value).filter((t): t is MessagePort => t instanceof MessagePort);
+}
+
+/** xs plus the ports found in values, without duplicates. */
+export function withPorts(values: readonly unknown[], xs: readonly Transferable[]): Transferable[] {
+  const out = new Set<Transferable>(xs);
+  for (const v of values) for (const p of collectPorts(v)) out.add(p);
+  return [...out];
+}

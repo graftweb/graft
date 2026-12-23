@@ -16,6 +16,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./rpc": {
+      "types": "./dist/rpc/index.d.ts",
+      "default": "./dist/rpc/index.js"
+    },
     "./storage-worker": {
       "types": "./dist/storage/worker-entry.d.ts",
       "default": "./dist/storage/worker-entry.js"
@@ -34,6 +38,7 @@
   },
   "dependencies": {
     "@graft/protocol": "0.0.0",
-    "@graft/app": "0.0.0"
+    "@graft/app": "0.0.0",
+    "@graft/pack": "0.0.0"
   }
 }

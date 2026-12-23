@@ -1,0 +1,8 @@
+import { defineConfig } from "vite";
+import graft from "@graft/vite-plugin";
+
+export default defineConfig({
+  base: "/", // an app is served at the root of its origin
+  build: { target: "es2022" }, // top-level await
+  plugins: [graft()],
+});
