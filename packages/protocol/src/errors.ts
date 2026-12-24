@@ -19,6 +19,7 @@ export const ERROR_CODES = [
   "E_EXISTS",
   "E_INVALID_NAME",
   "E_BACKPRESSURE",
+  "E_MESSAGE_TOO_LARGE",
   "E_PROTOCOL",
   "E_PROTOCOL_VERSION",
   // Registry, loading, instances

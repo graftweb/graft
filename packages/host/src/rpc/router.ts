@@ -62,6 +62,7 @@ import {
   type WireError,
   type WireTarget,
 } from "@graftweb/protocol";
+import { cloneSizeOver } from "./size.js";
 
 // ------------------------------------------------------------------ types
 
@@ -106,6 +107,8 @@ export interface RouterLimits {
   violations: number;
   /** Diagnostic items accepted per diag message. */
   diagItems: number;
+  /** Estimated clone size of one message from a channel, bytes; transferred buffers do not count. */
+  messageBytes: number;
 }
 
 export interface Logger {
@@ -279,7 +282,7 @@ export interface RouterStats {
   channelList: ChannelStats[];
 }
 
-const DEFAULT_LIMITS: RouterLimits = { inflight: 1024, subscriptions: 1000, messageRate: 5000, violations: 100, diagItems: 50 };
+const DEFAULT_LIMITS: RouterLimits = { inflight: 1024, subscriptions: 1000, messageRate: 5000, violations: 100, diagItems: 50, messageBytes: 64 * 2 ** 20 };
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_SUBSCRIBER_TIMEOUT_MS = 3_000;
 const DEFAULT_WAIT_PROVIDER_MS = 10_000;
@@ -712,7 +715,38 @@ export class Router {
     if (++ch.violations > this.limits.violations) this.closeChannel(ch, "protocol violations");
   }
 
+  /** A message over the size limit: whoever waits for it learns why, and it goes no further. */
+  private tooLarge(ch: Channel, msg: PortMessage, size: number): void {
+    const limit = this.limits.messageBytes;
+    const error = new GraftError("E_MESSAGE_TOO_LARGE", `a message of about ${size} bytes is over the limit of ${limit}`, {
+      detail: { size, limit },
+      hint: "Send large data with transfer() or as a stream.",
+    });
+    this.logger.warn?.(`message from instance ${ch.inst.id} too large`, { t: msg.t, size, limit });
+    switch (msg.t) {
+      case "call":
+      case "sub":
+        ch.link.send({ t: "err", id: msg.id, e: this.wireError(error) });
+        return;
+      case "emit":
+        if (msg.id !== undefined) ch.link.send({ t: "err", id: msg.id, e: this.wireError(error) });
+        return;
+      case "ret":
+      case "err":
+      case "evack": {
+        const o = ch.outgoing.get(msg.id);
+        ch.outgoing.delete(msg.id);
+        o?.reject(error);
+        return;
+      }
+      default:
+        return this.violation(ch, { t: msg.t });
+    }
+  }
+
   private dispatch(ch: Channel, msg: PortMessage): void {
+    const size = cloneSizeOver([msg], (msg as { xs?: unknown[] }).xs ?? [], this.limits.messageBytes);
+    if (size !== undefined) return this.tooLarge(ch, msg, size);
     switch (msg.t) {
       case "sync":
         if (ch.synced) return this.violation(ch, msg);
