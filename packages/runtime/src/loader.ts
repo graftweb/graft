@@ -129,6 +129,18 @@ async function store(client: BootClient, plan: BootPlan): Promise<RuntimeIndex> 
   return { ...rest, format: 1, files, packs: n };
 }
 
+const currentRecord = (contentHash: string) => new Response(JSON.stringify({ contentHash }), { headers: { "content-type": "application/json" } });
+
+/** Writes the package and its index, and makes it the origin's current one. */
+async function install(meta: Cache, client: BootClient, plan: BootPlan): Promise<void> {
+  const pending: PendingWrite = { contentHash: plan.contentHash, blobs: Object.values(plan.files).map((f) => f.h), since: Date.now() };
+  await meta.put(pendingKey(plan.contentHash), new Response(JSON.stringify(pending)));
+  const idx = await store(client, plan);
+  await meta.put(pkgKey(plan.contentHash), new Response(JSON.stringify(idx), { headers: { "content-type": "application/json" } }));
+  await meta.delete(pendingKey(plan.contentHash));
+  await meta.put(CURRENT_KEY, currentRecord(plan.contentHash));
+}
+
 async function run(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const explicit = location.pathname === "/__graft/init";
@@ -164,16 +176,19 @@ async function run(): Promise<void> {
       const blobs = await caches.open(BLOBS_CACHE);
       for (const k of keysOf(idx)) if (!(await blobs.match(k))) { idx = undefined; break; }
     }
-    if (!idx) {
-      const pending: PendingWrite = { contentHash: plan.contentHash, blobs: Object.values(plan.files).map((f) => f.h), since: Date.now() };
-      await meta.put(pendingKey(plan.contentHash), new Response(JSON.stringify(pending)));
-      idx = await store(client, plan);
-      await meta.put(pkgKey(plan.contentHash), new Response(JSON.stringify(idx), { headers: { "content-type": "application/json" } }));
-      await meta.delete(pendingKey(plan.contentHash));
-    }
-    await meta.put(CURRENT_KEY, new Response(JSON.stringify({ contentHash: plan.contentHash }), { headers: { "content-type": "application/json" } }));
+    if (!idx) await install(meta, client, plan);
+    else await meta.put(CURRENT_KEY, currentRecord(plan.contentHash));
     const w = await activeWorker(await reg);
-    await ask(w, { type: "current", contentHash: plan.contentHash });
+    if (!(await ask(w, { type: "current", contentHash: plan.contentHash }))) {
+      // WebKit: once the origin's service worker registration is gone (the app unregistered it), the caches that
+      // existed then no longer reach the new worker, whatever is written to them. New caches do: start over once.
+      await caches.delete(META_CACHE);
+      await caches.delete(BLOBS_CACHE);
+      await install(await caches.open(META_CACHE), client, plan);
+      if (!(await ask(w, { type: "current", contentHash: plan.contentHash }))) {
+        throw new LoaderError("E_RUNTIME_UNSUPPORTED", "cache-unreadable", "the service worker cannot read the package cache");
+      }
+    }
     void ask(w, { type: "gc" }).catch(() => undefined);
     await client.call(BOOT_METHODS.ready, { contentHash: plan.contentHash });
     if (op === "prefetch") return;
