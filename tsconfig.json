@@ -25,6 +25,9 @@
       "@graftweb/host": [
         "packages/host/src/index.ts"
       ],
+      "@graftweb/host/storage": [
+        "packages/host/src/storage/public.ts"
+      ],
       "@graftweb/host/*": [
         "packages/host/src/*"
       ],

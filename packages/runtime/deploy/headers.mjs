@@ -13,12 +13,16 @@ export const COMMON = {
   "Referrer-Policy": "no-referrer",
 };
 
-/** The loader page, which also answers every path that is not under /__graft/. */
+/**
+ * The loader page, which also answers every path that is not under /__graft/. no-transform keeps proxies and CDNs
+ * from rewriting it: Cloudflare, for one, skips its HTML features (Web Analytics, Rocket Loader, Email Address
+ * Obfuscation) on such responses, whose scripts the page's CSP would refuse anyway.
+ */
 export function loaderHeaders(frameAncestors = "*") {
   return {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors " + frameAncestors,
     "Cross-Origin-Embedder-Policy": "require-corp",
-    "Cache-Control": "no-cache",
+    "Cache-Control": "no-cache, no-transform",
   };
 }
 

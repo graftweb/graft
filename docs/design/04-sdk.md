@@ -21,8 +21,8 @@
 | `@graftweb/protocol` | 线协议消息类型与编解码、错误码、契约工具类型（`defineContract`、`Transfer<T>`）、清单类型与 JSON Schema | 两侧共享 | ≤ 3 KB（类型为主；JSON Schema 单独入口 `@graftweb/protocol/manifest.schema.json`） |
 | `@graftweb/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graftweb/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载；standalone 回退同样按需加载 | App iframe | 核心 ≤ 10 KB；`/storage` ≤ 6 KB |
 | `@graftweb/app-fs`（可选） | `fs.promises` 子集适配、SQLite-wasm VFS（03 §3.5.3） | App iframe | ≤ 4 KB |
-| `@graftweb/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端 | Host 页面 | ≤ 20 KB（不含存储后端） |
-| `@graftweb/host/storage` | 存储服务（Storage Worker、FsEngine）与内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `memoryBackend()`（03 §3.4） | Host（Worker） | ≤ 15 KB（Worker 内，不占 Host 主包） |
+| `@graftweb/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端；存储引擎与包解析/ZIP 首次使用时按需加载 | Host 页面 | 核心 ≤ 48 KB；存储引擎 chunk ≤ 20 KB；安装/ZIP chunk ≤ 6 KB |
+| `@graftweb/host/storage` | 内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `idbTreeBackend()` / `memoryBackend()`、`detectBackend()`，自定义后端的基类 `TreeBackend`（03 §3.4）；只传后端名（`"auto"` 等）时无需导入。`@graftweb/host/storage-worker` 是 Storage Worker 入口（引擎在 Worker 内） | Host（页面或 Worker） | 计入存储引擎 chunk |
 | `@graftweb/host-tauri` | `tauriBackend({ root })` 与 `ProtocolRuntimeProvider`（01 §10.2） | Host（Tauri） | — |
 | `@graftweb/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
 | `@graftweb/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graftweb/react/host`、`@graftweb/react/app`） | 两侧 | 各 ≤ 2 KB |
@@ -33,8 +33,11 @@
 
 依据与说明：
 - App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）这类只做请求/应答的库是下限；Graft 的端点还有可等待事件链、Subscription 与按需转发、流与端口收集、导航重连，核心预算定为 ≤ 10 KB（流、standalone 回退、诊断与路由监听均为按需 chunk）；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
-- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect, defineContract, transfer } from "@graftweb/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
-- Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graftweb/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
+- App 核心目前约 9.7 KB，余量约 300 B：端点（`rpc/endpoint`，约 11 KB min）已把流、可等待事件链、standalone 按需加载，剩下的是每个 App 都要的调用/暴露/订阅与错误序列化，没有可再拆的大块。新增进核心的功能应按需加载（例如契约 Standard Schema 校验只在方法带 `~standard` 时加载）；确实放不下时再评估预算，而不是挤占现有功能。
+- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，gzip -9。App 入口 `export { connect, defineContract, transfer } from "@graftweb/app"`，Host 入口 `export { createHost } from "@graftweb/host"`；"核心"为入口 chunk 加它静态导入的 chunk，其余各行为首次使用时加载的 chunk（App：storage、standalone；Host：存储引擎、安装/ZIP）。`--check` 超预算即失败，CI 中运行。
+- Host SDK 每个 Host 只加载一次，预算比 App 宽，但最初的 20 KB 没有算进路由器与 Host 侧存储服务。0.2 实测核心约 44 KB，构成（min）：路由器约 31 KB（方法/事件路由、ACL、转发、可等待事件链、流）、Host 门面与实例约 17 KB、协议约 16 KB、Host 侧存储服务与 Directory/File 视图约 27 KB、清单校验约 9 KB、运行时提供方约 8 KB、注册表约 6 KB。预算定为 48 KB。按需部分：存储引擎与后端（FsEngine、TreeBackend、IDB/OPFS，约 17 KB）在首次存储访问时加载，用 Storage Worker 时只在 Worker 内；包解析与 ZIP（`@graftweb/pack`，约 4.5 KB）在安装包、存储导出/导入时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate；`@graftweb/devtools`（约 4 KB）是独立包，Host 不引用。
+- 打包器注意：esbuild 代码分割按静态可达分配文件，核心用到的 index 再导出的模块即使未被使用也会进入核心 chunk（Rollup/Vite 先摇树再分块，不受影响）。所以后端只从 `@graftweb/host/storage` 导出，Host 内部也不经存储 index 引用服务；`@graftweb/protocol` 入口再导出的清单校验（`validateManifest`，供安装时用）在 esbuild 下仍落在核心（约 3 KB gzip）。
+- 后续拆分（降低 Host 核心）：(1) Host 侧存储视图（Directory/File，约 15 KB min）与域管理/共享/配额在首次存储使用时加载；(2) 路由器的可等待事件链与流转发按需加载（与 App 侧 `awaited`/`streams` chunk 同法）；(3) 清单校验移到 `@graftweb/protocol/manifest` 子入口，核心不再经协议入口触及它（破坏性，随下一个允许破坏的版本）。
 - `/__graft/init` 页必须是固定路径（catch-all 与 `init?to=` 都指向它），版本化的是它引用的脚本 `/__graft/init-<ver>.js`，可长缓存（`Cache-Control: immutable`）；`sw.js` 路径固定（SW 的身份与更新检查按脚本 URL；作用域靠 `Service-Worker-Allowed`），用 `importScripts` 拉版本化实现（01 §3.4）。
 - **App SDK 的提供方式有两种**：(a) App 构建时 bundle 进去（版本由 App 锁定）；(b) 运行域提供 `/__graft/sdk/app.js`，App 用 `<script type="module">import { connect } from "/__graft/sdk/app.js"`（无构建场景、AI 生成小程序首选）。线协议带版本区间并做能力协商（02 §3.1 的 hello `v:[min,max]` + `caps`），两者可共存。
 
