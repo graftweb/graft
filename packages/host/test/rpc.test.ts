@@ -524,6 +524,30 @@ describe("documents and ports", () => {
     expect(items).toEqual([expect.objectContaining({ kind: "error", message: "boom" })]);
   });
 
+  test("a message over the size limit fails with E_MESSAGE_TOO_LARGE; transferred buffers do not count", async () => {
+    h = harness({ limits: { messageBytes: 1024 } });
+    const seen = vi.fn((x: unknown) => (x instanceof ArrayBuffer ? x.byteLength : String(x).length));
+    h.router.expose("erp.take", seen);
+    const ep = await h.instance("com.acme.crm", "b1").open();
+    await expect(ep.call("host", "erp.take", "x".repeat(100))).resolves.toBe(100);
+    const big = ep.call("host", "erp.take", "x".repeat(1000));
+    await expect(big).rejects.toMatchObject({ code: "E_MESSAGE_TOO_LARGE", detail: { limit: 1024 } });
+    await expect(ep.call("host", "erp.take", new ArrayBuffer(4096))).rejects.toMatchObject({ code: "E_MESSAGE_TOO_LARGE" });
+    await expect(ep.call("host", "erp.take", transfer(new ArrayBuffer(4096)))).resolves.toBe(4096);
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  test("a result or an awaited event over the size limit fails whoever waits for it", async () => {
+    h = harness({ limits: { messageBytes: 1024 } });
+    const ep = await h.instance("com.acme.crm", "b1").open();
+    ep.expose("crm.dump", () => "y".repeat(2000));
+    await expect(h.router.call("com.acme.crm", "crm.dump", [])).rejects.toMatchObject({ code: "E_MESSAGE_TOO_LARGE" });
+    const got = vi.fn();
+    await h.router.on("crm.big", got, { from: "com.acme.crm" }).subscribed;
+    await expect(ep.emit("crm.big", "z".repeat(2000), { await: true })).rejects.toMatchObject({ code: "E_MESSAGE_TOO_LARGE" });
+    expect(got).not.toHaveBeenCalled();
+  });
+
   test("malformed messages do not get through", async () => {
     h = harness({ limits: { violations: 2 } });
     const doc = await h.instance("com.acme.crm", "b1").open();

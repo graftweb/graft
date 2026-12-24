@@ -28,6 +28,7 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
     window: env.window,
     ...(env.heartbeatMs !== undefined ? { heartbeatMs: env.heartbeatMs } : {}),
     policy: routerPolicy(policy),
+    limits: { messageBytes: policy.maxMessageBytes },
     debug: options.debug ?? false,
     logger,
     onDemand: (appId, instanceId) => onDemand!(appId, instanceId),
@@ -46,6 +47,7 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
   const runtime = graftRuntime({
     registry,
     provider: (options.runtime?.provider as RuntimeProvider | undefined) ?? swRuntime(runtimeOptions(options.runtime ?? {})),
+    enforceCsp: policy.enforceCsp,
   });
   runtime.bind(router, dom);
 

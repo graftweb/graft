@@ -254,7 +254,7 @@ sequenceDiagram
 type WireError = {          // 即 GraftError{code,message,detail,hint,…}；完整码表见附录 §4
   code: string;        // 通信层相关：E_NOT_FOUND_APP | E_NOT_FOUND_METHOD | E_ACCESS_DENIED | E_TIMEOUT | E_ABORTED
                        // | E_TARGET_UNAVAILABLE | E_DISCONNECTED | E_HIBERNATED | E_SERIALIZE（不可克隆）
-                       // | E_PROTOCOL_VERSION | E_RESERVED | E_EXISTS | E_INVALID_NAME | E_BACKPRESSURE
+                       // | E_PROTOCOL_VERSION | E_RESERVED | E_EXISTS | E_INVALID_NAME | E_BACKPRESSURE | E_MESSAGE_TOO_LARGE
                        // | E_PROTOCOL（畸形消息，通常不暴露给 App 代码）| E_REMOTE（handler 抛出）
   message: string;
   name?: string;       // handler 抛出的原始错误名（E_REMOTE 时）
@@ -435,7 +435,10 @@ graft.json 中的方法/事件声明（exports，01 §2.4）可让 Host 在 App 
 ### 7.4 其他防护
 
 - **输入校验**：Host 对每条消息做类型/字段校验；名称正则；拒绝未知 t。
-- **资源限制**（每实例）：在途调用数、订阅数（默认 1000）、单条消息克隆体积上限（默认 64 MiB，转移对象不计入但计入流配额）、消息速率（令牌桶，默认 5000 msg/s，超出排队，持续超出则节流并上报）。这些限额只作用于经 Router 的流量；Host 签发但不经 Router 的端口由其服务方自设限额——存储数据面端口见 03 §3.11/§3.12（每端口并发 64、句柄 256、流 8、域配额），经 Router 转发后两端直连的 PortStream 受其信用窗口约束。
+- **资源限制**（每实例）：在途调用数、订阅数（默认 1000）、单条消息克隆体积上限（见下）、消息速率（令牌桶，默认 5000 msg/s，超出排队，持续超出则节流并上报）。这些限额只作用于经 Router 的流量；Host 签发但不经 Router 的端口由其服务方自设限额——存储数据面端口见 03 §3.11/§3.12（每端口并发 64、句柄 256、流 8、域配额），经 Router 转发后两端直连的 PortStream 受其信用窗口约束。
+- **单条消息体积上限**（`policy.maxMessageBytes`，默认 64 MiB）：Router 对 App 文档发来的每条消息（批量消息逐条）估算克隆体积——复制的 ArrayBuffer 字节数（同一 buffer 只算一次）、字符串每字符 2 字节、其余每个值几个字节；消息 xs 中转移的 buffer 与 Blob 不计。超限的 call、sub、带 id 的 emit 回 E_MESSAGE_TOO_LARGE（detail: { size, limit }，hint 建议 transfer() 或流）；超限的 ret / err / evack 让等它的那次调用或事件链以同一错误失败；不等待的 emit 丢弃并记日志；其他类型计为协议违规。检查发生在浏览器已经投递之后，所以它阻止的是消息继续走（进 Host 方法、转发给别的 App 再克隆一次），不阻止接收本身。估算是对消息的一次遍历，超过上限即停。
+  - 64 MiB 的依据：结构化克隆约数百 MB/s（§9.2），64 MiB 在 Host 主线程上克隆一次约 0.1–0.3 s，已是可感知卡顿的上限，转发给另一个 App 还要再克隆一次；更大的数据本应用 transfer() 或 PortStream（§8）。正常 RPC 是 KB 级，存储单条消息上限 256 KiB（03），这个上限不会误伤。
+  - 只在 Host 侧检查：App SDK 体积预算已近上限，且 App 侧检查拦不住恶意 App。
 - **信息最小化**：stack 仅开发模式转发；interest 不暴露订阅者身份；from 只含 appId/instanceId。
 - **Host 方法的安全**：Host 方法收到的 ctx.caller 是可信的，但参数不可信——Host 实现方必须当作外部输入校验（文档中强调；可用 04 §SDK.5.3 的可选运行时 schema 校验）。
 - **点击劫持/导航**：与通信层无关的 iframe sandbox、CSP 见 01 §4、§5.4；通信层只要求 iframe 不被允许 allow-top-navigation。

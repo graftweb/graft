@@ -3,12 +3,15 @@
 import { createHost } from "../../host/src/index.js";
 import type { AppInstance } from "../../host/src/index.js";
 
+const params = new URLSearchParams(location.search);
 const host = await createHost({
   name: "e2e host",
   // ?runtime=<origin template> runs against another runtime origin, such as a deployed one.
-  runtime: { origin: new URLSearchParams(location.search).get("runtime") ?? location.protocol + "//{app}." + location.host },
+  runtime: { origin: params.get("runtime") ?? location.protocol + "//{app}." + location.host },
   storage: "memory",
   debug: true,
+  // ?enforceCsp=0 leaves the app's CSP to its service worker alone.
+  policy: { enforceCsp: params.get("enforceCsp") !== "0", readyTimeoutMs: Number(params.get("readyTimeoutMs") ?? 15_000) },
 });
 
 const calls: string[] = [];

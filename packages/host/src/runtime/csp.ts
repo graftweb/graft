@@ -31,3 +31,17 @@ export function buildCsp(grant: Grant, hostOrigins: string[], baseline: Record<s
   d.set("frame-ancestors", new Set(hostOrigins.filter((o) => TOKEN.test(o))));
   return [...d].map(([k, v]) => k + " " + [...v].join(" ")).join("; ");
 }
+
+/**
+ * The policy a frame's csp attribute requires (CSP Embedded Enforcement, docs/design/01 §6.3): the app's fetch
+ * directives. A document loads in the frame only if its own CSP is at least as strict: the service worker's is,
+ * unless the app rewrote it, and so is the loader page's (default-src 'none'). base-uri and form-action stay out:
+ * default-src does not cover them, so the loader page's CSP would not be as strict; frame-ancestors cannot be
+ * required by an embedder.
+ */
+export function embeddedCsp(grant: Grant, baseline: Record<string, string[]> = BASELINE_CSP): string {
+  return buildCsp(grant, [], baseline)
+    .split("; ")
+    .filter((d) => !/^(base-uri|form-action|frame-ancestors)\b/.test(d))
+    .join("; ");
+}

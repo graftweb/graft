@@ -31,6 +31,15 @@ export interface HostPolicy {
   singleInstance?: "reuse" | "reject";
   sharedStorage?: SharedStoragePolicy;
   storageQuota?: { app?: number; shared?: number };
+  /** Largest message an app document may send, by its estimated clone size; transferred buffers do not count (docs/design/02 §7.4). */
+  maxMessageBytes?: number;
+  /**
+   * The browser enforces each app's CSP, not only its service worker: frames carry the CSP in their csp attribute
+   * (CSP Embedded Enforcement, Chromium only), so an app that rewrites its service worker still cannot connect
+   * beyond what it was granted (docs/design/01 §6.3). Default true; false is the way out for a runtime origin whose
+   * pages carry a CSP of their own that is not as strict.
+   */
+  enforceCsp?: boolean;
 }
 
 export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand">> {
@@ -58,11 +67,14 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
     singleInstance: policy.singleInstance ?? "reuse",
     sharedStorage: policy.sharedStorage ?? "acl",
     storageQuota: { app: policy.storageQuota?.app ?? 100 * MiB, shared: policy.storageQuota?.shared ?? 500 * MiB },
+    maxMessageBytes: policy.maxMessageBytes ?? 64 * MiB,
+    enforceCsp: policy.enforceCsp ?? true,
   };
   if (policy.canCall) resolved.canCall = policy.canCall;
   if (policy.canSubscribe) resolved.canSubscribe = policy.canSubscribe;
   if (policy.onDemand) resolved.onDemand = policy.onDemand;
   if (resolved.maxLiveInstances < 1) throw new RangeError("maxLiveInstances must be at least 1");
+  if (!(resolved.maxMessageBytes > 0)) throw new RangeError("maxMessageBytes must be positive");
   if (resolved.callTimeoutMs > resolved.maxTimeoutMs) resolved.callTimeoutMs = resolved.maxTimeoutMs;
   return resolved;
 }

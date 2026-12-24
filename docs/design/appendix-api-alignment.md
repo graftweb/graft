@@ -44,7 +44,7 @@
 | 清单 `exports` 与代码 `allow` | 取交集（清单不能被代码放宽）|
 | 防探测 | 生产：无权调用与不存在统一 `E_NOT_FOUND_METHOD`；`createHost({ debug: true })`：`E_ACCESS_DENIED` + hint |
 | 订阅被拒 | 始终明确 `E_ACCESS_DENIED`（经 `subscribed` reject / `onRevoked`）；理由：订阅不泄露可利用的能力，明确失败便于排错 |
-| Host 策略字段 | `policy.defaultMethodAccess / defaultEventAccess / defaultWaitableEventAccess / canCall / canSubscribe / wildcardSource / maxTimeoutMs / sharedStorage / storageQuota / onDemand` |
+| Host 策略字段 | `policy.defaultMethodAccess / defaultEventAccess / defaultWaitableEventAccess / canCall / canSubscribe / wildcardSource / maxTimeoutMs / sharedStorage / storageQuota / onDemand / maxMessageBytes / enforceCsp` |
 | `ctx.caller` / `ev.source` | 均为 `Source`；调用方版本另给 `ctx.callerVersion`（kind 为 "app" 时） |
 | 派生 appId（草稿/预览） | 格式 `"<appId>--draft-<n>"`；普通 appId 禁止包含 `"--"`；允许名单通配（如 `com.acme.*`）不隐式匹配派生 id；草稿 Grant 单独裁决（01 §2.4/§3.2）；Host SDK：`apps.install(src, { draft: true })`、`apps.publish(draftId)` |
 
@@ -66,6 +66,7 @@
 | E_EXISTS | 同一实例重名注册方法 |
 | E_INVALID_NAME | 方法/事件名不合正则或超长 |
 | E_BACKPRESSURE | 本地队列/在途上限/速率超出 |
+| E_MESSAGE_TOO_LARGE | 单条消息估算克隆体积超过 Host 上限（`policy.maxMessageBytes`，默认 64 MiB；转移的 buffer 不计；detail: { size, limit }）|
 | E_PROTOCOL | 畸形消息（一般不暴露给 App 代码，计数/断开）|
 | E_PROTOCOL_VERSION | 协议版本不兼容（welcome 带 error）|
 | E_MANIFEST_INVALID · E_PACKAGE_INVALID | 安装/校验 |

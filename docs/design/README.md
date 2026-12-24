@@ -106,9 +106,9 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 | App 越权调用/订阅 | Host Router 权威校验允许名单 + 被调用方 SDK 二次校验；安全默认（D8）；生产模式无权与不存在统一返回 `E_NOT_FOUND_METHOD` 防探测 |
 | App 读写他人数据 | 数据只在 Host 侧；存储端口绑定身份与授权表；路径在 Worker 内规范化，无法穿越域根；共享域 ACL（D15） |
 | App 劫持 Host 页面 | sandbox 禁止 `allow-top-navigation*`；带沙盒标志的 frame 不能导航兄弟 frame；`frame-ancestors` 限定 Host |
-| App 外泄数据到网络 | SW 注入 CSP（`connect-src` 等）为**纵深防御**：App 与 SW 同源，可篡改自己的 SW/缓存；Chromium 可用 iframe `csp` 属性（CSP Embedded Enforcement）做硬约束；根本控制是 Host 只交给 App 其 Grant 允许的数据 |
+| App 外泄数据到网络 | SW 注入 CSP（`connect-src` 等）为**纵深防御**：App 与 SW 同源，可篡改自己的 SW/缓存；Chromium 上 iframe `csp` 属性（CSP Embedded Enforcement）做硬约束（默认开启，`policy.enforceCsp`），挡不住 frame 自身导航外泄；根本控制是 Host 只交给 App 其 Grant 允许的数据 |
 | 合谋 App 绕过允许名单 | 已知风险：未入 PSL 时同站子域可写共享 Cookie 形成隐蔽信道；运行域服务器不发 Cookie；未来可列入 PSL 消除（D2） |
-| App 拖垮 Host | 每实例在途调用/订阅/消息速率/克隆体积上限；流信用窗口；存储域配额；心跳与看门狗；LRU 休眠 |
+| App 拖垮 Host | 每实例在途调用/订阅/消息速率上限；单条消息克隆体积上限（默认 64 MiB，E_MESSAGE_TOO_LARGE）；流信用窗口；存储域配额；心跳与看门狗；LRU 休眠 |
 | 运行域代码被篡改 | 企业自托管运行域；公共运行域按版本不可变发布、可复现构建 |
 
 ## 5. 资源与性能汇总
@@ -138,7 +138,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 4. **共享存储域授权**：`policy.sharedStorage` 默认 `"acl"`；未在清单声明的共享域一律拒绝。
 5. **App 卸载时私有数据**：默认保留（回收站 30 天），Host 可配置。
 6. **v1 范围外**：App 自带 SW、lazy 资源按需拉取、App↔App 直连通道、函数/对象代理参数、多设备同步、Host 统一注入 importmap；协议预留扩展位。
-7. **网络外连硬约束**：仅当 Host 策略声明"禁止外连"时在 Chromium 启用 iframe `csp` 属性。
+7. **网络外连硬约束**：默认禁止外连（只放宽 Grant 批准的源），Chromium 上 iframe 带 `csp` 属性由浏览器强制（`policy.enforceCsp`，可关闭）。
 8. **WebPod**：Graft 不依赖 WebPod；需要在浏览器内构建 App 的应用只在必要的页面自行引入 WebPod（D17）。
 9. **AI 草稿预览数据**：草稿为派生 appId，私有域初始为空；Host 可显式授予草稿对正式版私有域的只读访问或复制快照（04 §SDK.11）。
 10. **Tauri**：接口在 v1 定型，实现放在 Web 版之后。

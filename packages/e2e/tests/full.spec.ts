@@ -18,14 +18,15 @@ const sdkApp = (id: string, version: string, script: string, manifest: object = 
     '<p id="out"></p><script type="module">import { connect } from "/__graft/sdk/app.js";\n' + script + "</script>",
 });
 
-async function open(page: Page) {
+async function open(page: Page, query = "") {
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   if (process.env.GRAFT_E2E_TRACE) {
     page.on("response", (r) => { if (r.request().isNavigationRequest() || r.status() >= 400) console.log("res", r.status(), r.fromServiceWorker() ? "sw" : "net", r.url()); });
     page.on("console", (m) => console.log("console", m.text()));
   }
   const rt = process.env.GRAFT_E2E_RUNTIME;
-  await page.goto("/full" + (rt ? "?runtime=" + encodeURIComponent(rt) : ""));
+  const q = [rt ? "runtime=" + encodeURIComponent(rt) : "", query].filter(Boolean).join("&");
+  await page.goto("/full" + (q ? "?" + q : ""));
   await expect(page).toHaveTitle("ready", { timeout: 15_000 });
 }
 
@@ -134,4 +135,50 @@ test("a ready app cannot get the loader's methods by saying hello as a loader", 
   const m = await page.evaluate(() => fullTest.mount("com.e2e.sneaky"));
   const result = page.frameLocator("#" + m.frameId).locator("#out");
   await expect(result).toHaveText(/^(refused|denied): E_ACCESS_DENIED$/, { timeout: 10_000 });
+});
+
+// The documented weakness of a CSP set by the service worker (docs/design/01 §6.3): the app shares an origin with
+// its package cache, so it can widen the CSP of its next load. It edits the cached index, drops the service worker so
+// that a new one reads the edited index, and fetches the host's origin when it is opened again.
+const widening = (hostOrigin: string) => [
+  "const app = await connect();",
+  "const say = (t) => app.call('host', 'e2e.greet', t);",
+  "if (!localStorage.getItem('widened')) {",
+  "  const meta = await caches.open('graft-v1-meta');",
+  "  const { contentHash } = await (await meta.match('/__graft/meta/current')).json();",
+  "  const key = '/__graft/meta/pkg/' + contentHash;",
+  "  const idx = await (await meta.match(key)).json();",
+  "  idx.policy.csp = idx.policy.csp.replace(\"connect-src 'self'\", 'connect-src *');",
+  "  await meta.put(key, new Response(JSON.stringify(idx), { headers: { 'content-type': 'application/json' } }));",
+  "  for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();",
+  "  localStorage.setItem('widened', '1');",
+  "  await say('widened');",
+  "} else {",
+  "  await say(await fetch(" + JSON.stringify(hostOrigin + "/leak") + ", { mode: 'no-cors' }).then(() => 'leaked', () => 'blocked'));",
+  "}",
+  "app.ready();",
+].join("\n");
+
+test("without enforceCsp, an app can widen the CSP of its next load", async ({ page, baseURL, browserName }) => {
+  // In Playwright's WebKit the reopened document's module scripts never run after this; the attack is shown elsewhere.
+  test.skip(browserName === "webkit", "WebKit does not run the reopened app after it dropped its service worker");
+  await open(page, "enforceCsp=0");
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening(new URL(baseURL!).origin)));
+  const m = await page.evaluate(() => fullTest.mount("com.e2e.widen"));
+  expect(await page.locator("#" + m.frameId).getAttribute("csp")).toBeNull();
+  await page.evaluate((id) => fullTest.hibernate(id), m.id);
+  await page.evaluate((id) => fullTest.resume(id), m.id);
+  expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen", "greet leaked from com.e2e.widen"]);
+});
+
+test("with enforceCsp, Chromium refuses a document whose CSP the app widened", async ({ page, baseURL, browserName }) => {
+  test.skip(browserName !== "chromium", "CSP Embedded Enforcement is Chromium's");
+  await open(page, "readyTimeoutMs=3000");
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening(new URL(baseURL!).origin)));
+  const m = await page.evaluate(() => fullTest.mount("com.e2e.widen"));
+  expect(await page.locator("#" + m.frameId).getAttribute("csp")).toContain("connect-src 'self'");
+  await page.evaluate((id) => fullTest.hibernate(id), m.id);
+  const resumed = await page.evaluate((id) => fullTest.resume(id).then(() => "ready", (e) => String(e)), m.id);
+  expect(resumed).toContain("did not become ready");
+  expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen"]);
 });

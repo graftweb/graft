@@ -19,6 +19,7 @@ import {
   type Subscription,
   type WatchFilter,
 } from "@graftweb/protocol";
+import type { ImportResult } from "./archive.js";
 import type { BackendInfo, DomainAcl, DomainInfo, StorageBackend } from "./backend.js";
 import { detectBackend, type BackendSpec } from "./backends.js";
 import { casOnDirectory, contentStore, type ContentStore } from "./cas.js";
@@ -123,6 +124,10 @@ export interface HostStorage {
   estimate(): Promise<{ usage: number; quota: number; persisted: boolean }>;
   requestPersistence(): Promise<boolean>;
   info(): BackendInfo;
+  /** The domain as a ZIP archive, for backups (docs/design/03 §3.12); import() reads it back. */
+  export(id: DomainId): ReadableStream<Uint8Array>;
+  /** Writes an archive from export() into a domain; replace also removes what the archive does not have. */
+  import(id: DomainId, archive: Blob, options?: { replace?: boolean }): Promise<ImportResult>;
   watch(id: DomainId, path: string, cb: (changes: ChangeRecord[]) => void, options?: { recursive?: boolean }): Subscription;
   on(type: "degraded" | "lost", fn: (detail: unknown) => void): Subscription;
   /** Loans in force between apps (graft.fs.share), for diagnostics. */
@@ -640,6 +645,23 @@ export class StorageService {
         return storage?.persist ? storage.persist() : false;
       },
       info: () => structuredClone(this.#info),
+      // The archive code loads on first use.
+      export: (id) => {
+        let inner: ReadableStreamDefaultReader<Uint8Array> | undefined;
+        return new ReadableStream<Uint8Array>(
+          {
+            pull: async (controller) => {
+              inner ??= (await import("./archive.js")).exportDomain(domain(id).root()).getReader();
+              const { done, value } = await inner.read();
+              if (done) controller.close();
+              else controller.enqueue(value);
+            },
+            cancel: (reason) => inner?.cancel(reason),
+          },
+          { highWaterMark: 0 },
+        );
+      },
+      import: async (id, archive, options) => (await import("./archive.js")).importDomain(await domain(id).root(), archive, options),
       watch: (id, path, cb, options = {}) => host.watch({ domain: id, path, recursive: options.recursive ?? false }, cb),
       leases: async () => this.leases(),
       sessions: async () =>
