@@ -178,8 +178,9 @@ test("a ready app cannot get the loader's methods by saying hello as a loader", 
 
 // The documented weakness of a CSP set by the service worker (docs/design/01 §6.3): the app shares an origin with
 // its package cache, so it can widen the CSP of its next load. It edits the cached index, drops the service worker so
-// that a new one reads the edited index, and fetches the host's origin when it is opened again.
-const widening = (hostOrigin: string) => [
+// that a new one reads the edited index, and fetches another origin of the runtime domain when it is opened again (the
+// host page's origin would not do: a page on an https runtime origin cannot reach http://localhost whatever its CSP).
+const widening = () => [
   "const app = await connect();",
   "const say = (t) => app.call('host', 'e2e.greet', t);",
   "if (!localStorage.getItem('widened')) {",
@@ -193,14 +194,15 @@ const widening = (hostOrigin: string) => [
   "  localStorage.setItem('widened', '1');",
   "  await say('widened');",
   "} else {",
-  "  await say(await fetch(" + JSON.stringify(hostOrigin + "/leak") + ", { mode: 'no-cors' }).then(() => 'leaked', () => 'blocked'));",
+  "  const target = location.protocol + '//leak.' + location.host.slice(location.host.indexOf('.') + 1) + '/leak';",
+  "  await say(await fetch(target, { mode: 'no-cors' }).then(() => 'leaked', () => 'blocked'));",
   "}",
   "app.ready();",
 ].join("\n");
 
-test("without enforceCsp, an app can widen the CSP of its next load", async ({ page, baseURL, browserName }) => {
+test("without enforceCsp, an app can widen the CSP of its next load", async ({ page, browserName }) => {
   await open(page, "enforceCsp=0");
-  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening(new URL(baseURL!).origin)));
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening()));
   const m = await page.evaluate(() => fullTest.mount("com.e2e.widen"));
   expect(await page.locator("#" + m.frameId).getAttribute("csp")).toBeNull();
   await page.evaluate((id) => fullTest.hibernate(id), m.id);
@@ -211,10 +213,10 @@ test("without enforceCsp, an app can widen the CSP of its next load", async ({ p
   expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen", "greet " + second + " from com.e2e.widen"]);
 });
 
-test("with enforceCsp, Chromium refuses a document whose CSP the app widened", async ({ page, baseURL, browserName }) => {
+test("with enforceCsp, Chromium refuses a document whose CSP the app widened", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "CSP Embedded Enforcement is Chromium's");
   await open(page, "readyTimeoutMs=3000");
-  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening(new URL(baseURL!).origin)));
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening()));
   const m = await page.evaluate(() => fullTest.mount("com.e2e.widen"));
   expect(await page.locator("#" + m.frameId).getAttribute("csp")).toContain("connect-src 'self'");
   await page.evaluate((id) => fullTest.hibernate(id), m.id);
