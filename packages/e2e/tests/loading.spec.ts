@@ -135,6 +135,21 @@ test("self-heals after its caches and service worker are gone", async ({ page })
   expect(roles).toEqual(["loader", "loader"]);
 });
 
+test("self-heals after its service worker is gone and its caches stay", async ({ page }) => {
+  // WebKit: once the registration is gone, the caches that existed then no longer reach the new worker.
+  await open(page);
+  await page.evaluate((f) => graftTest.install(f), app("com.acme.rereg", "1.0.0"));
+  const { frame } = await mount(page, "com.acme.rereg", { route: "/deep/link" });
+  await appVersion(frame);
+  await frame.evaluate(async () => {
+    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    document.body.dataset.path = "";
+    location.reload();
+  });
+  expect(await appVersion(frame)).toBe("1.0.0");
+  expect(new URL(frame.url()).pathname).toBe("/deep/link");
+});
+
 test("an instance keeps the version it loaded while a newer one is current", async ({ page }) => {
   await open(page);
   await page.evaluate((f) => graftTest.install(f), app("com.acme.ver", "1.0.0", { "old.js": "old" }));
