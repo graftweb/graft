@@ -32,10 +32,14 @@
     "./site/*": "./dist/site/*",
     "./deploy/*": "./deploy/*"
   },
+  "bin": {
+    "graft-runtime": "dist/cli.js"
+  },
   "files": [
     "dist",
     "deploy/nginx.conf.example",
     "deploy/headers.mjs",
+    "deploy/headers.d.mts",
     "deploy/cloudflare/worker.js",
     "deploy/cloudflare/wrangler.jsonc",
     "deploy/cloudflare/smoke.mjs"

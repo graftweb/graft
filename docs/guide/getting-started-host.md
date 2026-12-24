@@ -8,7 +8,7 @@ A host installs app packages and mounts them. This page builds a page that insta
 npm install @graftweb/host
 ```
 
-You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graftweb/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, the repository's test server serves one on `http://{app}.localhost:<port>` (below).
+You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graftweb/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, `npx graft-runtime serve` (from `@graftweb/runtime`) serves one on `http://{app}.localhost:4400`, and `graftRuntime()` of `@graftweb/vite-plugin` makes a Vite dev server one; see [local development](runtime-origin.md#local-development).
 
 ## 2. Create the host
 

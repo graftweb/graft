@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-// @ts-expect-error: plain ES modules of the deployment, without types
 import { headersFor } from "../deploy/headers.mjs";
 // @ts-expect-error: plain ES modules of the deployment, without types
 import worker from "../deploy/cloudflare/worker.js";

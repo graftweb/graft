@@ -51,13 +51,26 @@ node packages/runtime/deploy/cloudflare/smoke.mjs <domain>                 # a r
 
 ## Local development
 
-Browsers resolve `*.localhost` to the loopback address, treat it as a secure context and every `<key>.localhost` as a site of its own. The repository's test server serves a host page on `http://localhost:<port>` and the runtime origin on `http://{app}.localhost:<port>`:
+Browsers resolve `*.localhost` to the loopback address, treat it as a secure context and every `<key>.localhost` as a site of its own, so a runtime origin runs locally on `http://{app}.localhost:<port>` without DNS or certificates. Two ways, both serving `@graftweb/runtime`'s site with the headers and routing of the Cloudflare Worker:
 
 ```sh
-npm run build && PORT=8788 node packages/e2e/server.mjs
+npm install -D @graftweb/runtime
+npx graft-runtime serve                    # http://{app}.localhost:4400; --port, --host-origin <origin> to restrict
 ```
 
-with `runtime: { origin: "http://{app}.localhost:8788" }`. For an app alone, `@graftweb/vite-plugin`'s dev server is a runtime origin and a simulated host in one.
+with `runtime: { origin: "http://{app}.localhost:4400" }` in the host's development configuration. Or, when the host is a Vite project, its dev server is the runtime origin too:
+
+```ts
+// vite.config.ts
+import { graftRuntime } from "@graftweb/vite-plugin";
+export default { plugins: [graftRuntime()] };
+
+// the host (types: "@graftweb/vite-plugin/client")
+import { runtimeOrigin } from "virtual:graft/runtime"; // "http://{app}.localhost:<dev port>" in development, undefined after build
+const host = await createHost({ runtime: { origin: runtimeOrigin } });
+```
+
+By default both let any host origin embed apps, as the public runtime origin does; `--host-origin` (`graftRuntime({ hosts })`) restricts them. In Node, `createRuntimeHandler({ hosts })` of `@graftweb/runtime/node` is the same handler, for a server of your own. For an app alone, `graft()` of `@graftweb/vite-plugin` serves the app with a simulated host.
 
 ## Browsers
 
