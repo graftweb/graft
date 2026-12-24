@@ -1,11 +1,14 @@
-/** JSON Schema of graft.json (docs/design/01 §2.4); published as https://graft.dev/schema/graft.v1.json. */
+/**
+ * JSON Schema of graft.json (docs/design/01 §2.4). The package ships it as schema/graft.v1.json (build-schema.mjs),
+ * served from npm by jsDelivr at its $id (MANIFEST_SCHEMA_URL).
+ */
 const names = { type: "array", items: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)*$", maxLength: 128 } } as const;
 const namePatterns = { type: "array", items: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)*(\\.\\*)?$", maxLength: 128 } } as const;
 const absPath = { type: "string", pattern: "^/" } as const;
 
 export const manifestSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
-  $id: "https://graft.dev/schema/graft.v1.json",
+  $id: "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json",
   title: "Graft app manifest (graft.json)",
   type: "object",
   required: ["graft", "id", "version"],

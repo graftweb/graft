@@ -95,7 +95,7 @@
 | 预热 | `host.prewarm(appIds?: AppId[])`：按 App 推包 + 激活 SW，无通用空闲池 |
 | 运行域 | `createHost({ runtime: { origin, originSalt?, provider?: RuntimeProvider, sandbox?, allow? } })`；RuntimeProvider 接口以 01 §10 为准 |
 | 清单 activation | `"on-open"`（默认）或 `"on-demand"`（被调用或 `wakeOn` 列出的事件/方法到来时启动，受 `policy.onDemand`） |
-| 清单基础字段 | `"$schema": "https://graft.dev/schema/graft.v1.json"`、`"graft": 1`、`"entry": "/index.html"`（默认） |
+| 清单基础字段 | `"$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json"`、`"graft": 1`、`"entry": "/index.html"`（默认） |
 | 清单 diagnostics | `boolean \| { errors?: boolean, console?: boolean, early?: boolean }`：errors 默认 true（SDK 捕获），console 默认 false，early 默认 false（SW 注入 early.js） |
 | 清单 update | `"reload" \| "prompt" \| "next-launch"`；运行中实例收到 `graft.lifecycle.update`（01 §8.1） |
 | iframe allow | Grant 批准的 `permissions.browser` ∩ `runtime.allow`（Host 上限，默认空） |

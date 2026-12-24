@@ -7,7 +7,7 @@ An app is a static web app with a `graft.json`. It runs in an iframe on the runt
 Two files:
 
 ```json
-{ "$schema": "https://graft.dev/schema/graft.v1.json", "graft": 1, "id": "com.acme.todo", "name": "Todo", "version": "0.1.0" }
+{ "$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json", "graft": 1, "id": "com.acme.todo", "name": "Todo", "version": "0.1.0" }
 ```
 
 ```html

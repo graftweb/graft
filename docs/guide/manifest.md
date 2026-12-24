@@ -1,12 +1,12 @@
 # graft.json
 
-The manifest says how the host and the runtime origin treat an app; it says nothing about the app's logic. Only `graft`, `id` and `version` are required. The JSON Schema is `https://graft.dev/schema/graft.v1.json` (exported as `manifestSchema` by `@graftweb/protocol`); put it in `$schema` and editors complete and check the fields.
+The manifest says how the host and the runtime origin treat an app; it says nothing about the app's logic. Only `graft`, `id` and `version` are required. The JSON Schema is `https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json` (exported as `manifestSchema` by `@graftweb/protocol`, and shipped in it as `schema/graft.v1.json`, which jsDelivr serves at that URL); put it in `$schema` and editors complete and check the fields. The former URL, `https://graft.dev/schema/graft.v1.json`, is still accepted with a warning: that domain is not Graft's, so replace it.
 
 A manifest **asks**; the host **decides**. Permissions, CSP additions, shared storage and exports are granted (or not) at install, and only the grant counts afterwards.
 
 ```json
 {
-  "$schema": "https://graft.dev/schema/graft.v1.json",
+  "$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json",
   "graft": 1,
   "id": "com.acme.erp.purchase-approval",
   "version": "1.4.0",

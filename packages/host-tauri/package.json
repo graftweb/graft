@@ -34,8 +34,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@graftweb/host": "0.0.0",
-    "@graftweb/protocol": "0.0.0"
+    "@graftweb/host": "^0.0.0",
+    "@graftweb/protocol": "^0.0.0"
   },
   "publishConfig": {
     "access": "public"

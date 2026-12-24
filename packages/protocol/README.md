@@ -13,4 +13,4 @@ export const Erp = defineContract("erp", {
 });
 ```
 
-`manifestSchema` is the JSON Schema of `graft.json` (`https://graft.dev/schema/graft.v1.json`); `validateManifest(json)` returns the resolved manifest and its issues. See [graft.json](../../docs/guide/manifest.md) and [methods and events](../../docs/guide/methods-and-events.md).
+`manifestSchema` is the JSON Schema of `graft.json`. The package also ships it as `schema/graft.v1.json` (`@graftweb/protocol/schema/graft.v1.json`), which jsDelivr serves at its `$id`, `https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json` (`MANIFEST_SCHEMA_URL`); `validateManifest(json)` returns the resolved manifest and its issues. See [graft.json](../../docs/guide/manifest.md) and [methods and events](../../docs/guide/methods-and-events.md).

@@ -23,6 +23,8 @@ for d in $dirs; do
   (cd "packages/$d" && npm pack --pack-destination "$out" >/dev/null)
 done
 # npm names scoped tarballs graftweb-<name>-<version>.tgz.
+# jsDelivr serves the manifest's JSON Schema from the protocol package (MANIFEST_SCHEMA_URL).
+tar -tzf "$out/graftweb-protocol-$version.tgz" | grep -qx package/schema/graft.v1.json || { echo "no schema/graft.v1.json in @graftweb/protocol"; exit 1; }
 
 # The runtime origin's static site, for deployment (docs/guide/runtime-origin.md).
 tar -czf "$out/graft-runtime-site-$version.tgz" -C packages/runtime/dist site

@@ -37,8 +37,8 @@
   },
   "peerDependencies": {
     "svelte": ">=4",
-    "@graftweb/host": "0.0.0",
-    "@graftweb/app": "0.0.0"
+    "@graftweb/host": "^0.0.0",
+    "@graftweb/app": "^0.0.0"
   },
   "peerDependenciesMeta": {
     "@graftweb/host": {

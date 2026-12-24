@@ -71,7 +71,7 @@ interface FileEntry {
 
 ~~~jsonc
 {
-  "$schema": "https://graft.dev/schema/graft.v1.json",
+  "$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json",
   "graft": 1,                                   // 清单格式版本
   "id": "com.acme.erp.purchase-approval",       // appId：[a-z0-9.-]，3–128 字符，反向域名或 slug；不得包含 "--"（保留给派生 appId，见 3.2）
   "version": "1.4.0",                           // semver
