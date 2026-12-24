@@ -1,0 +1,32 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Graft API",
+  "entryPointStrategy": "packages",
+  "entryPoints": [
+    "packages/protocol",
+    "packages/pack",
+    "packages/app",
+    "packages/app-fs",
+    "packages/sqlite",
+    "packages/host",
+    "packages/host-tauri",
+    "packages/runtime",
+    "packages/react",
+    "packages/vue",
+    "packages/svelte",
+    "packages/devtools",
+    "packages/vite-plugin",
+    "packages/create"
+  ],
+  "packageOptions": {
+    "entryPoints": ["src/index.ts"],
+    "tsconfig": "tsconfig.build.json",
+    "validation": { "notExported": false }
+  },
+  "readme": "docs/api.md",
+  "out": "dist/api",
+  "includeVersion": false,
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "sourceLinkTemplate": "https://github.com/graftweb/graft/blob/{gitRevision}/{path}#L{line}"
+}

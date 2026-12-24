@@ -15,5 +15,5 @@ app.ready();
 ```
 
 - Guide: [getting started](../../docs/guide/getting-started-app.md), [methods and events](../../docs/guide/methods-and-events.md), [storage](../../docs/guide/storage.md).
-- `llms.txt` in this package is the whole API in one page, for AI assistants.
+- `llms.txt` in this package is the whole API in one page, for AI assistants (`@graftweb/app/llms.txt`, with Vite `import text from "@graftweb/app/llms.txt?raw"`).
 - `@graftweb/app/storage` (the storage client) and the standalone stand-in are loaded on first use; the core is ≤ 10 KB gzip (`npm run size`).
