@@ -63,6 +63,23 @@ test("one app calls another through the host", async ({ page }) => {
   expect(await page.evaluate((id) => fullTest.call(id, "consumer.run"), c.id)).toEqual({ sum: 5, caller: "com.e2e.consumer" });
 });
 
+test("a container moved in the DOM: the iframe reloads, and the instance gets its new document", async ({ page }) => {
+  await open(page);
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.moved", "1.0.0", "const doc = crypto.randomUUID(); const app = await connect(); app.expose('m.doc', () => doc); app.ready();"));
+  const m = await page.evaluate(() => fullTest.mount("com.e2e.moved"));
+  const before = await page.evaluate((id) => fullTest.call(id, "m.doc"), m.id);
+  // Not through the host (instance.moveTo): the page moves the container, as a framework or a custom element may.
+  await page.evaluate((frameId) => {
+    const box = document.getElementById(frameId)!.parentElement!;
+    const elsewhere = document.createElement("section");
+    document.body.append(elsewhere);
+    elsewhere.append(box);
+  }, m.frameId);
+  const after = await page.evaluate((id) => fullTest.call(id, "m.doc"), m.id);
+  expect(after).not.toBe(before);
+  expect((await page.evaluate(() => fullTest.state())).states).toContain("com.e2e.moved booting→ready");
+});
+
 test("hibernate and resume reopen the app directly", async ({ page }) => {
   await open(page);
   await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.sleepy", "1.0.0", "const app = await connect(); app.expose('s.ping', () => 'pong'); app.ready();"));

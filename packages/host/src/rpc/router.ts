@@ -149,6 +149,8 @@ export interface RouterOptions {
 export interface FrameLike {
   addEventListener(type: "load", listener: () => void): void;
   removeEventListener(type: "load", listener: () => void): void;
+  /** The iframe's current window: a new one once the iframe is removed and inserted again. */
+  readonly contentWindow?: unknown;
 }
 
 export interface AttachOptions {
@@ -551,13 +553,28 @@ export class Router {
   // ------------------------------------------------------------ handshake
 
   private windowMessage(event: MessageEvent): void {
-    const inst = event.source ? this.byWindow.get(event.source) : undefined;
+    const inst = event.source ? (this.byWindow.get(event.source) ?? this.reinserted(event.source)) : undefined;
     if (!inst || event.origin !== inst.origin) return;
     if (isHelloMessage(event.data)) this.hello(inst, event);
     else if (isDiagMessage(event.data)) {
       const items = event.data.items.slice(0, this.limits.diagItems).map(toDiagEntry).filter((x): x is DiagEntry => !!x);
       if (items.length) this.fire({ type: "diag", instanceId: inst.id, items });
     }
+  }
+
+  /**
+   * An iframe moved in the DOM (removed and inserted again) gets a new window, whose documents say hello from it:
+   * the instance is the iframe's, whatever its window now.
+   */
+  private reinserted(source: unknown): Instance | undefined {
+    for (const inst of this.instances.values()) {
+      if (inst.frame?.contentWindow !== source || inst.window === source) continue;
+      this.byWindow.delete(inst.window);
+      inst.window = source;
+      this.byWindow.set(source, inst);
+      return inst;
+    }
+    return undefined;
   }
 
   private hello(inst: Instance, event: MessageEvent): void {

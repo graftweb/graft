@@ -28,6 +28,7 @@ class FakeWindow {
 
 export class FakeFrame {
   private readonly listeners = new Set<() => void>();
+  contentWindow: unknown;
   addEventListener(_t: "load", l: () => void): void {
     this.listeners.add(l);
   }
@@ -56,6 +57,8 @@ export interface FakeInstance {
   open(opts?: { role?: "app" | "loader"; expectedHostOrigins?: string[]; timeoutMs?: number }): Promise<Endpoint>;
   /** Send a raw window message from the instance's window to the host. */
   post(data: unknown, origin?: string): void;
+  /** The iframe removed and inserted again: a new window (its document is gone). */
+  reinsert(): void;
   aux(endpoint: Endpoint): Promise<Endpoint>;
 }
 
@@ -69,13 +72,16 @@ export function harness(options: Partial<RouterOptions> = {}): Harness {
       const origin = opts.origin ?? `https://${appId.replace(/[^a-z0-9]/g, "")}.run.example`;
       const frame = new FakeFrame();
       let selfWindow = new FakeWindow();
-      // The WindowProxy of the iframe as the host sees it: stable across documents.
-      const proxy = {
+      // The WindowProxy of the iframe as the host sees it: stable across documents, a new one if the iframe is
+      // removed and inserted again.
+      const windowProxy = () => ({
         postMessage: (m: unknown, targetOrigin: string, transfer?: Transferable[]) => {
           if (targetOrigin !== "*" && targetOrigin !== origin) return;
           selfWindow.dispatch(m, HOST_ORIGIN, parentProxy, transfer);
         },
-      };
+      });
+      let proxy = windowProxy();
+      frame.contentWindow = proxy;
       const parentProxy = {
         postMessage: (m: unknown, _targetOrigin: string) => hostWindow.dispatch(m, origin, proxy),
       };
@@ -100,6 +106,11 @@ export function harness(options: Partial<RouterOptions> = {}): Harness {
         },
         post(data, o = origin) {
           hostWindow.dispatch(data, o, proxy);
+        },
+        reinsert() {
+          selfWindow = new FakeWindow();
+          proxy = windowProxy();
+          frame.contentWindow = proxy;
         },
         async aux(endpoint) {
           const port = await endpoint.requestPort("worker");
