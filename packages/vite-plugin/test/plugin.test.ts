@@ -1,10 +1,11 @@
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { request } from "node:http";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { build, createServer, type ViteDevServer } from "vite";
 import { checkPackage } from "@graftweb/pack";
-import graft, { appIdFromPackageName } from "../src/index.js";
+import graft, { appIdFromPackageName, graftRuntime } from "../src/index.js";
 
 let dir: string | undefined;
 let link: string | undefined;
@@ -103,5 +104,58 @@ describe("dev", () => {
     const sdk = await get("/__graft/sdk/app.js");
     expect(sdk.status).toBe(200);
     expect(sdk.text).toContain("export");
+  }, 30_000);
+});
+
+describe("graftRuntime (a host's dev server)", () => {
+  // fetch() does not let a request set its Host header.
+  const get = (base: string, path: string, host: string) =>
+    new Promise<{ status: number; headers: Record<string, unknown>; text: string }>((ok, fail) => {
+      const u = new URL(base);
+      request({ host: u.hostname, port: u.port, path, headers: { host } }, (res) => {
+        let text = "";
+        res.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => ok({ status: res.statusCode!, headers: res.headers, text }));
+      }).on("error", fail).end();
+    });
+
+  test("*.localhost is the runtime origin; other names are the host's, which learns the origin", async () => {
+    const root = await project({
+      "index.html": '<!doctype html><title>host</title><script type="module" src="/main.js"></script>',
+      "main.js": 'import { runtimeOrigin } from "virtual:graft/runtime"; console.log(runtimeOrigin);',
+      "site/__graft/init.html": "<!doctype html>loader",
+      "site/__graft/sw.js": "// sw",
+    });
+    server = await createServer({
+      root, configFile: false, logLevel: "silent", server: { port: 0, host: "127.0.0.1" },
+      plugins: [graftRuntime({ site: join(root, "site"), hosts: ["http://localhost:5173"] })],
+    });
+    await server.listen();
+    const base = server.resolvedUrls!.local[0]!;
+    const port = new URL(base).port;
+    const loader = await get(base, "/orders/1", "k.localhost:" + port);
+    expect([loader.status, loader.text, loader.headers["cross-origin-embedder-policy"]]).toEqual([200, "<!doctype html>loader", "require-corp"]);
+    expect(loader.headers["content-security-policy"]).toContain("frame-ancestors http://localhost:5173");
+    const sw = await get(base, "/__graft/sw.js", "k.localhost:" + port);
+    expect([sw.status, sw.headers["service-worker-allowed"]]).toEqual([200, "/"]);
+    expect(JSON.parse((await get(base, "/__graft/runtime.json", "k.localhost:" + port)).text)).toEqual({ hosts: ["http://localhost:5173"] });
+    expect((await get(base, "/__graft/missing.js", "k.localhost:" + port)).status).toBe(404);
+    const page = await get(base, "/", "localhost:" + port);
+    expect(page.text).toContain("<title>host</title>");
+    expect(page.text).toContain("/@vite/client");
+    const virtual = await get(base, "/@id/__x00__graft:runtime", "localhost:" + port);
+    expect(virtual.text).toContain('"//{app}.localhost"');
+  }, 30_000);
+
+  test("after build, virtual:graft/runtime is undefined", async () => {
+    const root = await project({
+      "index.html": '<!doctype html><title>host</title><script type="module" src="/main.js"></script>',
+      "main.js": 'import { runtimeOrigin } from "virtual:graft/runtime"; window.origin_ = runtimeOrigin ?? "default";',
+    });
+    await build({ root, configFile: false, logLevel: "silent", build: { minify: false }, plugins: [graftRuntime()] });
+    const { readdir } = await import("node:fs/promises");
+    const js = (await readdir(join(root, "dist/assets"))).find((f) => f.endsWith(".js"))!;
+    const out = await readFile(join(root, "dist/assets", js), "utf8");
+    expect(out).not.toContain("{app}.localhost");
+    expect(out).toContain('"default"');
   }, 30_000);
 });

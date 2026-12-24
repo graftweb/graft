@@ -1,7 +1,7 @@
 {
   "name": "@graftweb/vite-plugin",
   "version": "0.0.0",
-  "description": "Vite plugin for Graft apps: graft.json, a simulated host in development, a .graft after build",
+  "description": "Vite plugin for Graft: graft.json, a simulated host and a .graft for apps; a local runtime origin for hosts",
   "keywords": [
     "graft",
     "vite",
@@ -22,10 +22,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./client.d.ts"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "client.d.ts"
   ],
   "sideEffects": false,
   "engines": {
@@ -38,7 +42,8 @@
     "@graftweb/app": "^0.0.0",
     "@graftweb/host": "^0.0.0",
     "@graftweb/pack": "^0.0.0",
-    "@graftweb/protocol": "^0.0.0"
+    "@graftweb/protocol": "^0.0.0",
+    "@graftweb/runtime": "^0.0.0"
   },
   "peerDependencies": {
     "vite": ">=5"

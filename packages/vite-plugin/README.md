@@ -21,3 +21,20 @@ export default {
   context: { params: { greeting: "hello" }, locale: "en" },
 };
 ```
+
+## Hosts: `graftRuntime()`
+
+In a host's Vite project, `graftRuntime()` makes the dev server a runtime origin as well: requests for `*.localhost` get `@graftweb/runtime`'s site (loader page, service worker, SDK, with the headers of a deployment), every other request is the host's. `virtual:graft/runtime` gives the origin to pass to `createHost`; add `"@graftweb/vite-plugin/client"` to `compilerOptions.types` for its types.
+
+```ts
+// vite.config.ts
+import { graftRuntime } from "@graftweb/vite-plugin";
+export default { plugins: [graftRuntime()] }; // graftRuntime({ hosts: ["http://localhost:5173"] }) to restrict who may embed apps
+
+// the host
+import { createHost } from "@graftweb/host";
+import { runtimeOrigin } from "virtual:graft/runtime"; // "http://{app}.localhost:<port>" in development; undefined after build
+const host = await createHost({ runtime: { origin: runtimeOrigin } }); // after build: the default, or your own
+```
+
+Without Vite, `npx graft-runtime serve` of `@graftweb/runtime` is the same runtime origin on a port of its own.
