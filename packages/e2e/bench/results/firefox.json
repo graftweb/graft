@@ -2,40 +2,75 @@
   "browser": "firefox",
   "version": "132.0",
   "memory": {
-    "baseMiB": 368.8,
-    "1 apps": {
-      "totalMiB": 378.3,
-      "perAppMiB": 9.5
+    "sitePerApp": {
+      "baseMiB": 422.4,
+      "baseProcs": 6,
+      "1 apps": {
+        "totalMiB": 431.7,
+        "perAppMiB": 9.3,
+        "procs": 6
+      },
+      "5 apps": {
+        "totalMiB": 460,
+        "perAppMiB": 7.5,
+        "procs": 6
+      },
+      "10 apps": {
+        "totalMiB": 494.8,
+        "perAppMiB": 7.2,
+        "procs": 6
+      },
+      "20 apps": {
+        "totalMiB": 509.9,
+        "perAppMiB": 4.4,
+        "procs": 6
+      }
     },
-    "5 apps": {
-      "totalMiB": 407.8,
-      "perAppMiB": 7.8
-    },
-    "10 apps": {
-      "totalMiB": 403,
-      "perAppMiB": 3.4
+    "sharedSite": {
+      "baseMiB": 439.1,
+      "baseProcs": 6,
+      "1 apps": {
+        "totalMiB": 437.3,
+        "perAppMiB": -1.8,
+        "procs": 6
+      },
+      "5 apps": {
+        "totalMiB": 456.3,
+        "perAppMiB": 3.4,
+        "procs": 6
+      },
+      "10 apps": {
+        "totalMiB": 489.5,
+        "perAppMiB": 5,
+        "procs": 6
+      },
+      "20 apps": {
+        "totalMiB": 506.1,
+        "perAppMiB": 3.4,
+        "procs": 6
+      }
     }
   },
-  "hostReadyMs": 46,
+  "hostReadyMs": 40,
   "startup": {
     "cold": {
-      "totalMs": 121,
-      "frameCreated": 14,
-      "loaderConnected": 30,
-      "appConnected": 117,
-      "appReady": 120
+      "totalMs": 95,
+      "frameCreated": 11,
+      "loaderConnected": 27,
+      "appConnected": 93,
+      "appReady": 95
     },
     "secondInstance": {
-      "totalMs": 43,
-      "frameCreated": 13,
-      "appConnected": 39,
-      "appReady": 43
+      "totalMs": 38,
+      "frameCreated": 10,
+      "appConnected": 35,
+      "appReady": 38
     },
     "warmAfterTerminate": {
-      "totalMs": 46,
-      "frameCreated": 12,
-      "appConnected": 44,
-      "appReady": 45
+      "totalMs": 41,
+      "frameCreated": 11,
+      "appConnected": 38,
+      "appReady": 41
     }
   },
   "calls": {
@@ -46,55 +81,55 @@
         "p99": 2,
         "p999": 2,
         "max": 2,
-        "mean": 0.34,
+        "mean": 0.33,
         "over10ms": 0
       },
       "appToHost": {
         "n": 500,
         "p50": 0,
-        "p99": 2,
-        "p999": 14,
-        "max": 14,
-        "mean": 0.378,
+        "p99": 1,
+        "p999": 13,
+        "max": 13,
+        "mean": 0.354,
         "over10ms": 1
       },
       "appToHostToApp": {
         "n": 500,
         "p50": 1,
         "p99": 2,
-        "p999": 3,
-        "max": 3,
-        "mean": 0.55,
-        "over10ms": 0
+        "p999": 12,
+        "max": 12,
+        "mean": 0.56,
+        "over10ms": 1
       }
     },
     "hostLongTasks50msEvery100ms": {
       "hostToApp": {
         "n": 3000,
         "p50": 0,
-        "p99": 3,
+        "p99": 2,
         "p999": 51,
-        "max": 54,
-        "mean": 0.63,
-        "over10ms": 20
+        "max": 52,
+        "mean": 0.583,
+        "over10ms": 18
       },
       "appToHost": {
         "n": 3000,
         "p50": 0,
         "p99": 3,
-        "p999": 55,
-        "max": 56,
-        "mean": 0.646,
-        "over10ms": 19
+        "p999": 51,
+        "max": 52,
+        "mean": 0.594,
+        "over10ms": 18
       },
       "appToHostToApp": {
         "n": 3000,
-        "p50": 1,
+        "p50": 0,
         "p99": 50,
-        "p999": 53,
-        "max": 55,
-        "mean": 1.18,
-        "over10ms": 36
+        "p999": 64,
+        "max": 68,
+        "mean": 1.235,
+        "over10ms": 39
       }
     }
   },
@@ -103,19 +138,19 @@
       "clone": {
         "n": 200,
         "p50": 0,
-        "p99": 3,
-        "p999": 3,
-        "max": 3,
-        "mean": 0.37,
+        "p99": 1,
+        "p999": 2,
+        "max": 2,
+        "mean": 0.35,
         "over10ms": 0
       },
       "transfer": {
         "n": 200,
         "p50": 0,
-        "p99": 2,
-        "p999": 3,
-        "max": 3,
-        "mean": 0.37,
+        "p99": 1,
+        "p999": 1,
+        "max": 1,
+        "mean": 0.325,
         "over10ms": 0
       }
     },
@@ -123,87 +158,87 @@
       "clone": {
         "n": 100,
         "p50": 1,
-        "p99": 4,
-        "p999": 4,
-        "max": 4,
-        "mean": 1.12,
+        "p99": 1,
+        "p999": 1,
+        "max": 1,
+        "mean": 0.72,
         "over10ms": 0
       },
       "transfer": {
         "n": 100,
         "p50": 1,
-        "p99": 3,
-        "p999": 3,
-        "max": 3,
-        "mean": 0.73,
-        "over10ms": 0
+        "p99": 11,
+        "p999": 11,
+        "max": 11,
+        "mean": 0.66,
+        "over10ms": 1
       }
     },
     "1MiB": {
       "clone": {
         "n": 30,
-        "p50": 5,
-        "p99": 17,
-        "p999": 17,
-        "max": 17,
-        "mean": 6.167,
-        "over10ms": 2
+        "p50": 4,
+        "p99": 10,
+        "p999": 10,
+        "max": 10,
+        "mean": 4.633,
+        "over10ms": 0
       },
       "transfer": {
         "n": 30,
         "p50": 3,
-        "p99": 12,
-        "p999": 12,
-        "max": 12,
-        "mean": 3.367,
-        "over10ms": 1
+        "p99": 3,
+        "p999": 3,
+        "max": 3,
+        "mean": 2.667,
+        "over10ms": 0
       }
     },
     "16MiB": {
       "clone": {
         "n": 5,
-        "p50": 94,
-        "p99": 102,
-        "p999": 102,
-        "max": 102,
-        "mean": 92.2,
+        "p50": 68,
+        "p99": 76,
+        "p999": 76,
+        "max": 76,
+        "mean": 69,
         "over10ms": 5
       },
       "transfer": {
         "n": 5,
-        "p50": 54,
-        "p99": 59,
-        "p999": 59,
-        "max": 59,
-        "mean": 53.6,
+        "p50": 38,
+        "p99": 41,
+        "p999": 41,
+        "max": 41,
+        "mean": 38.8,
         "over10ms": 5
       }
     },
     "64MiB": {
       "clone": {
         "n": 3,
-        "p50": 324,
-        "p99": 330,
-        "p999": 330,
-        "max": 330,
-        "mean": 322.333,
+        "p50": 281,
+        "p99": 284,
+        "p999": 284,
+        "max": 284,
+        "mean": 282,
         "over10ms": 3
       },
       "transfer": {
         "n": 3,
-        "p50": 163,
-        "p99": 183,
-        "p999": 183,
-        "max": 183,
-        "mean": 163.333,
+        "p50": 158,
+        "p99": 159,
+        "p999": 159,
+        "max": 159,
+        "mean": 158,
         "over10ms": 3
       }
     }
   },
   "portStream": {
     "bytes": 268435456,
-    "ms": 656,
-    "MBps": 409,
+    "ms": 606,
+    "MBps": 443,
     "hostHeapDeltaMiB": null
   },
   "awaitableChain": {
@@ -213,43 +248,43 @@
       "p99": 1,
       "p999": 1,
       "max": 1,
-      "mean": 0.4,
+      "mean": 0.36,
       "over10ms": 0,
       "payloadN": 1
     },
     "2 segments": {
       "n": 50,
       "p50": 1,
-      "p99": 3,
-      "p999": 3,
-      "max": 3,
-      "mean": 0.72,
+      "p99": 5,
+      "p999": 5,
+      "max": 5,
+      "mean": 1.44,
       "over10ms": 0,
       "payloadN": 2
     },
     "5 segments": {
       "n": 50,
       "p50": 2,
-      "p99": 8,
-      "p999": 8,
-      "max": 8,
-      "mean": 1.72,
+      "p99": 3,
+      "p999": 3,
+      "max": 3,
+      "mean": 1.52,
       "over10ms": 0,
       "payloadN": 5
     },
     "10 segments": {
       "n": 50,
       "p50": 3,
-      "p99": 6,
-      "p999": 6,
-      "max": 6,
+      "p99": 5,
+      "p999": 5,
+      "max": 5,
       "mean": 2.94,
       "over10ms": 0,
       "payloadN": 10
     }
   },
   "fireAndForget10k": {
-    "hostEmitMs": 151,
+    "hostEmitMs": 140,
     "subscribers": 10,
     "deliveredPerApp": [
       10000,
@@ -263,8 +298,8 @@
       10000,
       10000
     ],
-    "lastDeliveredAfterMs": 934,
-    "appSpanMsP50": 573
+    "lastDeliveredAfterMs": 808,
+    "appSpanMsP50": 486
   },
   "storage": {
     "page": {
@@ -272,23 +307,23 @@
       "small": {
         "n": 3000,
         "size": 1024,
-        "writeMs": 2821,
-        "writesPerSec": 1063,
-        "writeSeqMsEach": 1.9,
-        "readMs": 1641,
-        "listMs": 94,
+        "writeMs": 2567,
+        "writesPerSec": 1169,
+        "writeSeqMsEach": 1.7,
+        "readMs": 1442,
+        "listMs": 78,
         "listed": 3000,
-        "deleteMs": 22
+        "deleteMs": 18
       },
       "large": {
         "mib": 100,
         "bytes": 104857600,
         "blobSize": 104857600,
-        "writeMs": 1548,
-        "readMs": 536,
-        "blobMs": 384,
-        "writeMBps": 68,
-        "readMBps": 196
+        "writeMs": 1397,
+        "readMs": 384,
+        "blobMs": 267,
+        "writeMBps": 75,
+        "readMBps": 273
       }
     },
     "worker": {
@@ -296,24 +331,71 @@
       "small": {
         "n": 3000,
         "size": 1024,
-        "writeMs": 2657,
-        "writesPerSec": 1129,
-        "writeSeqMsEach": 1.8,
-        "readMs": 1082,
-        "listMs": 587,
+        "writeMs": 2453,
+        "writesPerSec": 1223,
+        "writeSeqMsEach": 1.7,
+        "readMs": 1058,
+        "listMs": 70,
         "listed": 3000,
-        "deleteMs": 13
+        "deleteMs": 14
       },
       "large": {
         "mib": 100,
         "bytes": 104857600,
         "blobSize": 104857600,
-        "writeMs": 335,
-        "readMs": 316,
+        "writeMs": 1191,
+        "readMs": 318,
         "blobMs": 3,
-        "writeMBps": 313,
-        "readMBps": 332
+        "writeMBps": 88,
+        "readMBps": 330
       }
+    }
+  },
+  "fanOut": {
+    "1 subscribers": {
+      "apps": 1,
+      "events": 1000,
+      "emitMs": 20,
+      "deliveredMs": 31,
+      "delivered": 1000,
+      "perEventUs": 31
+    },
+    "10 subscribers": {
+      "apps": 10,
+      "events": 1000,
+      "emitMs": 26,
+      "deliveredMs": 94,
+      "delivered": 10000,
+      "perEventUs": 94
+    },
+    "100 subscribers": {
+      "apps": 20,
+      "events": 1000,
+      "emitMs": 37,
+      "deliveredMs": 187,
+      "delivered": 100000,
+      "perEventUs": 187
+    }
+  },
+  "portStreamWindows": {
+    "mib": 1024,
+    "window 1": {
+      "bytes": 1073741824,
+      "ms": 3866,
+      "MBps": 278,
+      "browserPeakDeltaMiB": 715
+    },
+    "window 4": {
+      "bytes": 1073741824,
+      "ms": 3201,
+      "MBps": 335,
+      "browserPeakDeltaMiB": 76.4
+    },
+    "window 16": {
+      "bytes": 1073741824,
+      "ms": 3088,
+      "MBps": 348,
+      "browserPeakDeltaMiB": 786.5
     }
   }
 }

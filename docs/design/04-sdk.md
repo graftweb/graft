@@ -681,7 +681,7 @@ sequenceDiagram
 
 ### SDK.8.7 需要建立的基准（实现阶段）
 
-已实现为 `packages/e2e/bench/`（`npm run bench`），结果见 §SDK.8.8；20 个 App、Worker 路由与“共享站点 vs 每 App 一站点”的对比尚未覆盖。
+已实现为 `packages/e2e/bench/`（`npm run bench`），结果见 §SDK.8.8；Worker 路由尚未覆盖。
 
 
 1. 冷/温启动各阶段耗时（Performance marks：`graft:frame-created`、`init-loaded`、`package-ready`、`sw-active`、`app-connected`、`app-ready`），SDK 内置并通过 `instance.timings` 暴露。
@@ -692,7 +692,7 @@ sequenceDiagram
 
 ### SDK.8.8 实测
 
-环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。
+环境：Playwright 1.49 无头浏览器（Chromium 131、Firefox 132、WebKit 18.2），Linux x86-64；Host 页面 `localhost`，运行域 `<key>.localhost`（每 App 一个站点；内存一项另测 `<key>.run.localhost`，全部 App 同属站点 `run.localhost`），真实 `createHost` + App SDK，最小 App。命令 `npm run bench`（`packages/e2e/bench/`，结果 `bench/results/*.json|md`）。Firefox 与 WebKit 在非跨源隔离页面上把 `performance.now()` 粗化到 1 ms，表中它们的 0 表示 < 1 ms。
 
 启动（毫秒，到 `instance.ready`，3 次的中位数；括号内为 `instance.timings` 的阶段）：
 
@@ -702,19 +702,24 @@ sequenceDiagram
 | 同 App 第二个实例（SW 已激活、包已缓存） | 29 | 43 | 78 |
 | 终止后再打开（温） | 39 | 46 | 69 |
 
-内存（所有浏览器进程的 PSS 之和，MiB；最小 App）：
+内存与进程数：所有浏览器进程的 PSS 之和（MiB，括号内为每 App 增量），分号后为进程数；最小 App。“每 App 一站点”即运行域入 PSL 的情形（01 §3.3 方案 B），“同站”是默认部署（方案 A）：
 
-| App 数 | Chromium | Firefox | WebKit |
-|---|---|---|---|
-| 0（仅 Host 页面） | 166 | 369 | 413 |
-| 1 | 194（+29） | 378（+10） | 491（+78） |
-| 5 | 273（每 App 21） | 408（每 App 8） | 519（每 App 21） |
-| 10 | 374（每 App 21） | 403（每 App 3） | 557（每 App 14） |
+| App 数 | Chromium 每 App 一站点 | Chromium 同站 | Firefox 每 App 一站点 | Firefox 同站 | WebKit 每 App 一站点 | WebKit 同站 |
+|---|---|---|---|---|---|---|
+| 0（仅 Host 页面） | 176; 7 | 203; 7 | 422; 6 | 439; 6 | 671; 6 | 902; 8 |
+| 1 | 206 (30); 9 | 227 (24); 9 | 432 (9); 6 | 437 (—); 6 | 692 (21); 6 | 918 (16); 8 |
+| 5 | 286 (22); 17 | 284 (16); 13 | 460 (8); 6 | 456 (3); 6 | 722 (10); 6 | 937 (7); 8 |
+| 10 | 388 (21); 27 | 359 (16); 18 | 495 (7); 6 | 490 (5); 6 | 759 (9); 6 | 768 (—); 6 |
+| 20 | 575 (20); 47 | 491 (14); 28 | 510 (4); 6 | 506 (3); 6 | 835 (8); 6 | 837 (—); 6 |
+
+（Firefox 与 WebKit 的基线在两次测量之间相差可达 200 MiB，增量在噪声之内时记为“—”。）
 
 结论：
 
 - 最小 App 的冷启动约 0.1–0.15 s，低于 §SDK.8.2 的估计下限（0.2 s）：估计里的 App 自身解析执行（50–500 ms）在最小 App 上几乎为 0；真实 App 的总时延主要取决于它自己的代码。温启动与第二实例 30–80 ms。
-- 测试中每个 `<key>.localhost` 是独立站点，Chromium 为每个 App 起一个渲染进程，约 20 MiB/App（对应 §SDK.8.1 的“每 App 一站点”模式）；Firefox 把它们放在少数进程里，约 3–10 MiB/App；WebKit 首个 App 额外起一个 WebContent 进程（+78 MiB），之后约 7 MiB/App。默认部署（同站子域）下 Chromium 的每 App 成本应接近 Firefox 的量级；`maxLiveInstances = 8` 的默认值在三引擎上都留有余量。
+- 站点粒度只在 Chromium 上有差别。每 App 一站点时约 20 MiB/App、每 App 约 2 个进程（20 个 App：575 MiB、47 个进程）；同站时 App 共用渲染进程，约 14–16 MiB/App、每 App 约 1 个进程（20 个 App：491 MiB、28 个进程），每 App 内存少约 30%，但进程数仍随 App 数增长，不会降到 Firefox 的量级。所以入 PSL（方案 B）在 Chromium 上的代价是 20 个 App 多约 85 MiB、19 个进程，与 §SDK.8.1 的估计方向一致而幅度更小。
+- Playwright 的 Firefox 与 WebKit 构建不随 App 数或站点粒度增加进程（始终 6–8 个），每 App 约 3–10 MiB，站点粒度对它们没有影响。
+- 20 个最小 App 在三引擎上都在 0.5–0.85 GiB 以内；真实 App 每个另加自身的 20–60 MiB（§SDK.8.1），`maxLiveInstances = 8`（桌面）/ `3`（移动）的默认值保留。
 
 ## SDK.9 对其他章节的接口依赖
 
