@@ -213,7 +213,7 @@ Host SDK 创建的 iframe（默认值；Grant 决定增减）：
 - **不要用 credentialless iframe**：它的存储是临时的（随顶层文档销毁），SW 与包缓存无法持久。
 - **弹出窗口里的 App 页面行不通**：新窗口是运行域的顶层上下文，属于另一个存储分区，没有 SW 和包缓存，只会得到加载器的"请从 Host 打开"提示。SDK 提供 host.openWindow(path)，由 Host 在新标签页里另开一个 Host 页面承载（04）。
 - **allow（Permissions Policy）**：只委派 Grant 批准的特性；摄像头、麦克风等强权限浏览器仍会提示用户，提示里显示的是 Host 的源。Host 为 COI 且 requires.crossOriginIsolated 时追加 cross-origin-isolated。
-- **文档 CSP**：由 SW 写入每个 HTML 响应（5.4）。Chromium 上可叠加 iframe 的 csp 属性作为 App 无法篡改的硬约束（6.3）。
+- **文档 CSP**：由 SW 写入每个 HTML 响应（5.4）。Chromium 上 iframe 还带 csp 属性，作为 App 无法篡改的硬约束（6.3，`policy.enforceCsp`，默认开启）。
 - name 只用于调试辨识，身份绑定不依赖 name。
 
 ## 5. 加载流程
@@ -371,7 +371,10 @@ Host 记录"本分区内已送达某运行域源的 contentHash"（存于 Host �
 
 SW 给 App 文档加的 CSP（例如 connect-src 限制外连）能挡住大多数无意或简单的外泄。但 App 与 SW、包缓存同源：恶意 App 可以改写 graft-v1-meta 中的运行索引（放宽下一次加载的 CSP），或注销 SW。这只能伤到它自己的源，却意味着清单里的网络允许名单在通用浏览器里只是 best-effort。因此：
 
-- 对"禁止外连"有硬性要求的部署，在 Chromium 上同时使用 iframe 的 csp 属性（CSP Embedded Enforcement）：嵌入方要求的策略由浏览器强制，运行域响应须带 Allow-CSP-From 或自带等价/更严的策略，否则不加载——App 篡改不了。Firefox / Safari 没有这个机制，只能做到纵深防御，文档中如实说明。
+- Graft 默认禁止外连（基线 connect-src 'self'，只放宽 Grant 批准的源）。在 Chromium 上，Host 同时把 App 的 fetch 类指令（default-src、connect-src、script-src 等，即 Grant 后的文档 CSP 去掉 base-uri、form-action、frame-ancestors）写进 iframe 的 csp 属性（CSP Embedded Enforcement，`policy.enforceCsp`，默认 true）。浏览器只在文档自带的 CSP 至少同样严格（subsume）时才在该 frame 中加载它：SW 写给 App 文档的 CSP 与之相同，加载页的 CSP（default-src 'none'）更严，所以运行域不需要 Allow-CSP-From，也不需要改动；App 改写运行索引放宽了 CSP 的文档会被拒绝加载——App 篡改不了。base-uri 与 form-action 不在 default-src 的回退范围内，加载页的 CSP 没有它们，放进要求里加载页就过不了，因此不要求（它们仍由 SW 写入）。e2e 中有对照用例：关闭时 App 放宽 CSP 后能外连，开启时 Chromium 拒绝加载被放宽的文档。
+- 自建运行域若加载页或其他文档的 CSP 比 Graft 的宽松，在 Chromium 上会被拒绝加载；可让其 CSP 至少同样严格，或设 `enforceCsp: false`。
+- Firefox / Safari 没有这个机制，csp 属性被忽略，只能做到纵深防御。
+- 任何 CSP 都挡不住 frame 自身导航（或获准的弹窗）到携带数据的 URL：导航目标可以自己回 Allow-CSP-From。所以硬约束限的是文档里的请求，不是导航。
 - 外泄的根本控制在数据侧：Host 只把 Grant 允许的数据交给 App。
 
 ### 6.4 风险清单
@@ -569,7 +572,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 2. **站点方案**：默认独立站点 + 每 App 子域、不入 PSL（3.3 方案 A）；入 PSL 是未来可选的加强项（方案 B），同站 Cookie 信道与共享进程作为已知风险保留说明（6.4）。
 3. **App 自带 Service Worker**：v1 不支持；v2 考虑以"SW 扩展脚本"支持（9.2）。
 4. **lazy 资源 / 按需拉取**：v1 全量推送（典型包很小）；v2 加入，用于大媒体与开发挂载（11）。
-5. **CSP 硬约束**：仅当 Host 策略声明"禁止外连"时，在 Chromium 上启用 iframe 的 csp 属性（6.3）。
+5. **CSP 硬约束**：默认在 Chromium 上启用 iframe 的 csp 属性（`policy.enforceCsp`，可关闭），其余浏览器为纵深防御（6.3）。
 6. **权限批准 UI**：SDK 提供无样式默认实现 + 策略回调（04）。
 7. **WebPod**：Graft 不依赖 WebPod；与它的流程只作为应用侧集成示例（10.3）；Host 不要求跨源隔离（9.4）。
 

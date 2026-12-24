@@ -30,6 +30,9 @@ describe("facade adapters", () => {
     const p1 = await rt.plan(app as never, { instanceId: "i1", version: "1.0.0", route: "/x" });
     expect(p1.direct).toBe(false);
     expect(p1.src).toBe(p1.origin + "/__graft/init?to=%2Fx");
+    expect(p1.csp).toBeUndefined();
+    const enforced = graftRuntime({ registry, provider, hints: memoryHints(), hostOrigins: ["https://host.example"], coi: false, enforceCsp: true });
+    expect((await enforced.plan(app as never, { instanceId: "i0", version: "1.0.0", route: "/x" })).csp).toContain("default-src 'self'");
 
     const exposed = new Map<string, (...a: unknown[]) => unknown>();
     const attached: string[] = [];

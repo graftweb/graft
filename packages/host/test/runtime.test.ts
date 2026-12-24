@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { BOOT_METHODS } from "@graftweb/protocol";
 import type { Source } from "@graftweb/protocol";
 import { createRegistry, memoryContentStore, requestedGrant } from "../src/registry/index.js";
-import { RUNTIME_VERSION, buildCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
+import { RUNTIME_VERSION, buildCsp, embeddedCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
 
 const files = { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.app", version: "1.0.0", csp: { "connect-src": ["https://api.acme.com"] }, permissions: { browser: ["camera"], popups: false } }), "index.html": "<p>x</p>" };
 
@@ -39,6 +39,11 @@ describe("runtime provider", () => {
     expect(csp).toContain("object-src https://x");
     expect(csp).toContain("frame-ancestors https://erp.example");
     expect(csp).toContain("base-uri 'self'");
+    // What a frame's csp attribute requires: the fetch directives, which the loader page's default-src 'none' covers.
+    const required = embeddedCsp(g);
+    expect(required).toContain("connect-src 'self' https://api.acme.com");
+    expect(required).not.toMatch(/frame-ancestors|base-uri|form-action/);
+    expect(csp.startsWith(required)).toBe(true);
   });
 });
 

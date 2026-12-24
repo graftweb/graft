@@ -18,6 +18,8 @@ export function browserDom(doc: Document = document): Dom {
   return {
     createFrame(plan: FramePlan, attrs) {
       const frame = doc.createElement("iframe");
+      // Before src: the browser reads the attribute when the frame navigates.
+      if (plan.csp) frame.setAttribute("csp", plan.csp);
       frame.src = plan.src;
       frame.setAttribute("sandbox", plan.sandbox);
       if (plan.allow) frame.setAttribute("allow", plan.allow);

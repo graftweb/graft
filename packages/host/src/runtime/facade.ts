@@ -2,7 +2,7 @@
 import { GraftError } from "@graftweb/protocol";
 import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime } from "../deps.js";
 import type { InstalledApp, Registry } from "../registry/registry.js";
-import { buildCsp } from "./csp.js";
+import { buildCsp, embeddedCsp } from "./csp.js";
 import { createLoaderService, localStorageHints } from "./loader.js";
 import type { DeliveryHints, LoaderService, LoaderTarget } from "./loader.js";
 import type { RuntimeProvider } from "./provider.js";
@@ -52,6 +52,8 @@ export interface GraftRuntimeOptions {
   baselineCsp?: Record<string, string[]>;
   /** How long a prewarm or purge may take, ms. */
   opTimeoutMs?: number;
+  /** Frames carry the app's CSP in their csp attribute too (policy.enforceCsp, docs/design/01 §6.3). */
+  enforceCsp?: boolean;
 }
 
 export interface GraftRuntime extends FacadeRuntime {
@@ -102,7 +104,9 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
       ? undefined
       : { index, blob: (h: string) => registry.blob(h), csp: buildCsp(grant, hostOrigins, opts.baselineCsp), hostOrigins };
     const spec = await provider.frameFor(app.appId, { grant, route: o.route, direct, coi, isolation, instanceKey: o.instanceId, ...(pkg ? { pkg } : {}) });
-    return { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct };
+    const out: FramePlan = { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct };
+    if (opts.enforceCsp) out.csp = embeddedCsp(grant, opts.baselineCsp);
+    return out;
   }
 
   /** Opens the loader in a hidden frame for one operation and waits for it to report. */
@@ -129,7 +133,9 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
       waiting.set(id, { resolve, reject });
       setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? 30_000);
     });
-    const frame = dom.createFrame({ src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct: false }, { title: "" });
+    const framePlan: FramePlan = { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct: false };
+    if (opts.enforceCsp) framePlan.csp = embeddedCsp(grant, opts.baselineCsp);
+    const frame = dom.createFrame(framePlan, { title: "" });
     // An iframe has a contentWindow only once it is in the document.
     dom.place(frame, null);
     router.attach({ instanceId: id, appId, version: v, window: frame.contentWindow, origin: spec.origin });

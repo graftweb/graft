@@ -211,6 +211,8 @@ export interface FramePlan {
   name: string;
   /** Load straight to the app (the host's contentHash hint matched, docs/design/01 §5.5). */
   direct: boolean;
+  /** The frame's csp attribute: the CSP the browser requires of every document in it (docs/design/01 §6.3). */
+  csp?: string;
 }
 
 export interface Runtime {
