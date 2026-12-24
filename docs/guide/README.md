@@ -42,5 +42,8 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | `@graftweb/vite-plugin` | `graft.json`, a simulated host in development, a `.graft` on build |
 | `@graftweb/create` | `npm create @graftweb` |
 | `@graftweb/app-fs` | a `node:fs/promises`-style API over app storage |
+| `@graftweb/sqlite` | SQLite (the official sqlite-wasm build) on app storage |
+| `@graftweb/host-tauri` | hosts in Tauri: apps served by a custom protocol, one origin per app, storage on disk |
+| `@graftweb/devtools` | a debugging panel for host pages: instances, calls, subscriptions, messages, storage, errors |
 
 The design behind all this is in [docs/design](../design/README.md) (in Chinese).
