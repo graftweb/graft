@@ -20,7 +20,8 @@ export type { BroadcastLike, EngineOptions, PortLike, SessionSpec } from "./engi
 export { localEngine } from "./handle.js";
 export type { EngineHandle } from "./handle.js";
 export { MemoryLocks } from "./locks.js";
-export type { LockManagerLike, LockOptions } from "./locks.js";
+export type { HeldLock, LockManagerLike, LockOptions } from "./locks.js";
+export type { ContentRef, DomainRow, JournalRow, MetaDb, MetaTxn, NodeRow, ObjectRow } from "./meta.js";
 export { StorageService, createStorageService, ownsNamespace, parseQuota } from "./service.js";
 export type {
   HostDomain,
@@ -35,4 +36,5 @@ export type {
 } from "./service.js";
 export { serveStorageWorker } from "./serve-worker.js";
 export { workerEngine } from "./worker.js";
+export type { TreeBackendOptions } from "./tree.js";
 export type { WorkerEngineOptions } from "./worker.js";

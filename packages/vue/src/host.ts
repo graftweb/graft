@@ -30,7 +30,7 @@ import {
   type SubscribeOptions,
 } from "@graftweb/host";
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 export const GRAFT_HOST: InjectionKey<GraftHost> = Symbol("graft.host");
 

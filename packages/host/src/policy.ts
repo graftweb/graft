@@ -1,14 +1,7 @@
 import type { AppId, InstanceId, RouterPolicy, Source, Target } from "./deps.js";
+import type { SharedStoragePolicy } from "./storage/service.js";
 
-/** Shared storage authorization (docs/design/03 §3.3.2). */
-export type SharedStoragePolicy =
-  | "declared"
-  | "acl"
-  | ((req: { appId: AppId; name: string; access: "r" | "rw"; declared: boolean; acl: unknown }) =>
-      | boolean
-      | "r"
-      | "rw"
-      | Promise<boolean | "r" | "rw">);
+export type { SharedStoragePolicy } from "./storage/service.js";
 
 export interface HostPolicy {
   defaultMethodAccess?: "host-only" | "open";

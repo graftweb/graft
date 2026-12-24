@@ -48,7 +48,8 @@ export interface WatchdogReport {
   silentMs: number;
 }
 
-interface LocalEvents {
+/** The instance's own events (instance.on), besides app events. */
+export interface LocalEvents {
   state: (state: InstanceState, prev: InstanceState) => void;
   error: (e: AppRuntimeError) => void;
   navigate: (route: string) => void;
@@ -140,6 +141,7 @@ export class AppInstance {
   #generation = 0;
   #unresponsive = false;
 
+  /** @internal host.mount() and host.launch() make instances. */
   constructor(env: InstanceEnv, init: InstanceInit) {
     this.#env = env;
     this.id = init.id;

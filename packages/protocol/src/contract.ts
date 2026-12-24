@@ -23,7 +23,7 @@ export type StandardResult<Output> =
   | { readonly issues: ReadonlyArray<{ readonly message: string; readonly path?: ReadonlyArray<unknown> }> };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyFn = (...args: any[]) => any;
+export type AnyFn = (...args: any[]) => any;
 
 export interface MethodOptions {
   args?: readonly StandardSchemaV1[];
@@ -125,7 +125,7 @@ export function isContract(value: unknown): value is Contract {
   return !!v && typeof v === "object" && typeof v.namespace === "string" && typeof v.methods === "object" && typeof v.events === "object";
 }
 
-type UntransferAll<A extends readonly unknown[]> = { [K in keyof A]: Untransfer<A[K]> };
+export type UntransferAll<A extends readonly unknown[]> = { [K in keyof A]: Untransfer<A[K]> };
 
 /** A remote method: call it with the contract's arguments; .with(opts) adds call options. */
 export type RemoteMethod<F extends AnyFn> = ((...args: Parameters<F>) => Promise<Untransfer<Awaited<ReturnType<F>>>>) & {

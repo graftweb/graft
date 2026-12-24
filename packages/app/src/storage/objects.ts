@@ -96,7 +96,7 @@ abstract class Node {
     return (await this.call("setMeta", body, options)) as NodeInfo;
   }
 
-  equals(other: Node): boolean {
+  equals(other: Directory | File): boolean {
     return other.domain === this.domain && other.path === this.path;
   }
 

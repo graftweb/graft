@@ -169,6 +169,7 @@ export class GraftHost {
   #offs: Unsubscribe[] = [];
   #disposed = false;
 
+  /** @internal createHost() makes it. */
   constructor(options: CreateHostOptions, parts: HostComponents, installed: InstalledApp[]) {
     this.#dom = parts.dom;
     this.#logger = options.logger ?? console;
