@@ -1,3 +1,4 @@
+import { GraftError } from "@graftweb/protocol";
 import type { Dom, FramePlan, Runtime } from "./deps.js";
 import { browserDom } from "./dom.js";
 import { createHostWith, type CreateHostOptions, type GraftHost } from "./host.js";
@@ -19,8 +20,27 @@ export function createHost(options: CreateHostOptions): Promise<GraftHost> {
   return assembleHost(options, { window: window as unknown as WindowLike, dom: browserDom() });
 }
 
-/** createHost with the page's window and DOM given (tests run it with in-process windows). */
+/**
+ * createHost with the page's window and DOM given (tests run it with in-process windows).
+ *
+ * A browser that refuses the host page its own storage (Safari's "Block all cookies") throws SecurityError from the
+ * first storage call: that becomes E_RUNTIME_UNSUPPORTED with reason "storage-blocked" and where "host", since no
+ * app can run then, in a frame or a tab (docs/guide/runtime-unsupported.md).
+ */
 export async function assembleHost(options: CreateHostOptions, env: { window: WindowLike; dom: Dom; heartbeatMs?: number }): Promise<GraftHost> {
+  try {
+    return await assemble(options, env);
+  } catch (e) {
+    if ((e as { name?: unknown } | null)?.name !== "SecurityError") throw e;
+    throw new GraftError("E_RUNTIME_UNSUPPORTED", "the browser refuses this page its storage: " + (e as Error).message, {
+      detail: { reason: "storage-blocked", where: "host" },
+      hint: 'The browser blocks website storage for this site, as Safari does with "Block all cookies" (Settings → Privacy). Ask the user to allow it; opening apps in a tab does not help.',
+      cause: e,
+    });
+  }
+}
+
+async function assemble(options: CreateHostOptions, env: { window: WindowLike; dom: Dom; heartbeatMs?: number }): Promise<GraftHost> {
   const { dom } = env;
   const logger = options.logger ?? console;
   const policy = resolvePolicy(options.policy, dom.deviceMemory());

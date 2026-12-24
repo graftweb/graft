@@ -1,4 +1,4 @@
-<!-- source: ../02-communication.md sha256:93fb5a81e19e -->
+<!-- source: ../02-communication.md sha256:63f7ed04102f -->
 > English translation of [02-communication.md](../02-communication.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 02 · Communication: transport, methods, events and security
@@ -523,7 +523,7 @@ When the host's main thread is busy (long tasks, rendering), latency is amplifie
 
 ### 9.5 Benchmark suite (implementation phase)
 
-Implemented as `packages/e2e/bench/` (`npm run bench`), with results in §9.6; not covered yet: pre-encoding, fan-out to 100 subscribers, PortStream windows 1/16 and peak memory, batching on/off (event messages currently have no batching, see §9.6).
+Implemented as `packages/e2e/bench/` (`npm run bench`), with results in §9.6; not covered yet: pre-encoding, and a comparison of batching on/off (the numbers from before batching are kept in §9.6).
 
 
 - Call round trips: host↔app, app→host→app, p50/p99 idle and with a 50 ms long task on the host's main thread;
@@ -557,13 +557,20 @@ Environment: Playwright 1.49 headless browsers (Chromium 131, Firefox 132, WebKi
 | Awaitable event, 1 / 2 / 5 / 10 segments (p50 ms) | 0.2 / 0.4 / 0.8 / 1.8 | 0 / 1 / 2 / 3 | 0 / 1 / 2 / 4 |
 | 10,000 fire-and-forget events to 10 apps: the host's emit loop / all delivered (ms) | 71 / 159 | 151 / 934 | 154 / 490 |
 | (before batching) | 1323 / 1330 | 1126 / 12596 | 306 / 1147 |
+| Fan-out of 1000 fire-and-forget events: 1 subscriber (1 app) / 10 (10 apps with 1 each) / 100 (20 apps with 5 each), all delivered (ms) | 19 / 23 / 52 | 31 / 94 / 187 | 36 / 63 / 116 |
+
+| PortStream 1 GiB host → app (1 MiB chunks) | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| Window 1 / 4 / 16: throughput (MB/s) | 759 / 1512 / 1778 | 278 / 335 / 348 | 1063 / 1598 / 2265 |
+| Window 1 / 4 / 16: peak PSS of all browser processes above the baseline during the transfer (MiB) | 68 / 65 / 18 | 715 / 76 / 787 | 16 / 22 / 41 |
 
 Conclusions:
 
 - The magnitudes of §9.1 hold: a cross-process empty call round trip takes 0.1–0.3 ms, about double when forwarded through the host, and awaitable events grow linearly by about 0.15–0.3 ms per segment.
 - Long tasks of the host only affect the calls that run into them (each waits for at most one long task, about 50 ms): p50 is unchanged and the mean rises by 0.1–0.6 ms; "moving the Router into a Worker" of §9.3 is worth doing only when the host has frequent long tasks.
 - Transfer is about 3 times faster than cloning on Chromium and about 2 times on Firefox (there is still one copy across processes); in WebKit the iframe shares the host's process, and transfer is independent of size (3 ms for 64 MiB) — consistent with §9.2.
-- PortStream reaches 1.5–1.8 GB/s on Chromium/WebKit, about 0.4 GB/s on Firefox.
+- PortStream reaches 1.5–1.8 GB/s on Chromium/WebKit, about 0.4 GB/s on Firefox. With window 1 every chunk waits for a round trip, and Chromium and WebKit drop to about a half to two thirds of window 4; window 16 gains only 4–40% over 4. Data in flight is by definition at most window × chunk (4 MiB); the PSS peak depends mostly on chunks the producer newly allocates that wait to be reclaimed (Firefox twice came near 0.8 GiB, regardless of the window), so the default window stays 4.
+- Fan-out is paid per subscribing document: the host sends one batch of messages to each document with a matching subscription, and several subscriptions in a document are called locally one after another, so delivering to 100 subscribers (20 documents) takes only about twice as long as to 10 subscribers (10 documents), not 10 times; per event and subscriber that is 0.5–1.9 µs.
 - **Batching of fire-and-forget events**: at first every event was one `ev` message per subscribing instance, and in Firefox 10 apps receiving 10,000 each took 12.6 s. Now the fire-and-forget `ev` the host delivers (without transferred objects) goes through the microtask batching of item 1 of §9.3, so a burst of events takes only a few messages per document (at most 256 per batch); one that cannot be cloned is dropped alone at flush and logged, and the rest are delivered as usual. On the app side, fire-and-forget handlers are called synchronously and share one signal that never aborts, no longer creating an AbortController and a Promise for every event. Result: all delivered in Chromium 1330 → 159 ms, Firefox 12.6 s → 0.93 s, WebKit 1147 → 490 ms. Fire-and-forget `emit` from apps is still sent at once, to keep E_SERIALIZE synchronous.
 
 ## 10. Issues and risks to consider
