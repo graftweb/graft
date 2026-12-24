@@ -3,7 +3,7 @@
 
 # 04 · SDK API and resource/performance analysis
 
-> Back to the [design overview](../README.md) (in Chinese until its translation lands)
+> Back to the [design overview](README.md)
 
 > This chapter covers the full API surface of the Host SDK and the App SDK, TypeScript typed contracts, the npm packages and their size budgets, framework bindings, how friendly Graft is to AI-generated apps, and a resource and performance analysis.
 > The internals of loading and the runtime origin (01), the wire protocol (02) and the storage backends (03) belong to their chapters; this chapter ties them together from the API's point of view, and §SDK.9 sums up what it depends on in each.
