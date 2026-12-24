@@ -72,6 +72,16 @@ describe("build", () => {
   });
 });
 
+// fetch() does not let a request set its Host header.
+const getAs = (base: string, path: string, host: string) =>
+  new Promise<{ status: number; headers: Record<string, unknown>; text: string }>((ok, fail) => {
+    const u = new URL(base);
+    request({ host: u.hostname, port: u.port, path, headers: { host } }, (res) => {
+      let text = "";
+      res.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => ok({ status: res.statusCode!, headers: res.headers, text }));
+    }).on("error", fail).end();
+  });
+
 describe("dev", () => {
   test("serves the simulated host, the SDK and env.json", async () => {
     const root = await project({
@@ -105,18 +115,42 @@ describe("dev", () => {
     expect(sdk.status).toBe(200);
     expect(sdk.text).toContain("export");
   }, 30_000);
+
+  test("the app's own origin, {app}.localhost: the dev host's origin, a host's headers and CSP", async () => {
+    const root = await project({
+      "index.html": html,
+      "main.js": "export const x = 1;",
+      "public/graft.json": JSON.stringify({ ...manifest, permissions: { browser: ["clipboard-write"], forms: true }, csp: { "connect-src": ["https://api.example.com"] } }),
+    });
+    server = await createServer({ root, configFile: false, logLevel: "silent", server: { port: 0, host: "127.0.0.1" }, plugins: [graft()] });
+    await server.listen();
+    const base = server.resolvedUrls!.local[0]!;
+    const port = new URL(base).port;
+    const app = "abc234.localhost:" + port;
+    const devHost = "http://localhost:" + port;
+    expect(JSON.parse((await getAs(base, "/__graft/env.json", app)).text).hostOrigins).toEqual([devHost]);
+    const page = await getAs(base, "/", app);
+    expect(page.text).toContain("<title>t</title>");
+    const csp = String(page.headers["content-security-policy"]);
+    expect(csp).toContain("frame-ancestors " + devHost);
+    expect(csp).toContain("connect-src 'self' https://api.example.com");
+    expect(csp).toContain("default-src 'self'");
+    expect(page.headers).toMatchObject({ "x-content-type-options": "nosniff", "origin-agent-cluster": "?1", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin" });
+    const module = await getAs(base, "/main.js", app);
+    expect([module.status, module.headers["content-security-policy"]]).toEqual([200, "frame-ancestors " + devHost]);
+    expect((await getAs(base, "/__graft/dev", app)).text).not.toContain("/__graft/dev-host.js");
+    // The dev host page itself is not an app document, and learns the frame's attributes.
+    const hostPage = await getAs(base, "/__graft/dev", "localhost:" + port);
+    expect(hostPage.headers["content-security-policy"]).toBeUndefined();
+    const hostModule = await getAs(base, "/__graft/dev-host.js", "localhost:" + port);
+    expect(hostModule.text).toContain('"appOrigin":"subdomain"');
+    expect(hostModule.text).toContain("allow-forms");
+    expect(hostModule.text).toContain("clipboard-write");
+  }, 30_000);
 });
 
 describe("graftRuntime (a host's dev server)", () => {
-  // fetch() does not let a request set its Host header.
-  const get = (base: string, path: string, host: string) =>
-    new Promise<{ status: number; headers: Record<string, unknown>; text: string }>((ok, fail) => {
-      const u = new URL(base);
-      request({ host: u.hostname, port: u.port, path, headers: { host } }, (res) => {
-        let text = "";
-        res.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => ok({ status: res.statusCode!, headers: res.headers, text }));
-      }).on("error", fail).end();
-    });
+  const get = getAs;
 
   test("*.localhost is the runtime origin; other names are the host's, which learns the origin", async () => {
     const root = await project({
