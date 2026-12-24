@@ -108,6 +108,27 @@ describe("assembled host", () => {
   });
 });
 
+describe("a browser that refuses the host page its storage", () => {
+  // Every call on the backend throws, as Safari's storage APIs do under "Block all cookies".
+  const refusing = (error: Error) =>
+    new Proxy({}, { has: () => true, get: (_, k) => (k === "then" ? undefined : () => { throw error; }) });
+
+  test("SecurityError becomes E_RUNTIME_UNSUPPORTED (storage-blocked, where host) with a hint", async () => {
+    const insecure = new DOMException("The operation is insecure.", "SecurityError");
+    const win = new FakeWindow();
+    const made = assembleHost({ storage: refusing(insecure) as never, logger: silent }, { window: win, dom: fakeDom(win), heartbeatMs: 0 });
+    const e = await made.catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: "E_RUNTIME_UNSUPPORTED", detail: { reason: "storage-blocked", where: "host" }, cause: insecure });
+    expect((e as { hint: string }).hint).toMatch(/Block all cookies/);
+  });
+
+  test("other errors pass through", async () => {
+    const other = new TypeError("broken backend");
+    const win = new FakeWindow();
+    await expect(assembleHost({ storage: refusing(other) as never, logger: silent }, { window: win, dom: fakeDom(win), heartbeatMs: 0 })).rejects.toBe(other);
+  });
+});
+
 describe("runtime caps", () => {
   const plan = { src: "s", origin: "o", name: "n", direct: true, sandbox: "allow-scripts allow-same-origin allow-popups", allow: "clipboard-write; fullscreen 'self'" };
   test("sandbox and allow are capped by what the host lists", () => {

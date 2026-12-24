@@ -445,7 +445,7 @@ SW 给 App 文档加的 CSP（例如 connect-src 限制外连）能挡住大多�
 | Firefox 阻止所有第三方 Cookie（cookieBehavior=1） | 第三方上下文的存储与 SW 注册抛 SecurityError | 加载器报 E_RUNTIME_UNSUPPORTED（storage-blocked）；Host 用 host.checkRuntime() 预检，对 policy.tabMode 允许的 App 提供新标签页模式（10.4） |
 | Firefox 私密窗口 | Firefox 132 没有 SW；Firefox 162 有 | 没有 SW 时报 sw-unavailable，新标签页也没有，只能提示用户换普通窗口 |
 | Firefox 严格模式 | 可用 | 无需处理 |
-| Safari"阻止所有 Cookie" | 连 Host 页面自己（首方）的存储也被拒：localStorage 与 navigator.storage 抛 SecurityError，createHost 失败。运行域 iframe 中首次加载（注册 SW、写缓存）仍成功，但 SW 被注销后重新加载时加载器报 storage-blocked | Graft 无法运行，新标签页也无济于事；Host 捕获 createHost 的 SecurityError，提示用户关闭该设置（Safari 设置 → 隐私） |
+| Safari"阻止所有 Cookie" | 连 Host 页面自己（首方）的存储也被拒：localStorage 与 navigator.storage 抛 SecurityError，createHost 失败。运行域 iframe 中首次加载（注册 SW、写缓存）仍成功，但 SW 被注销后重新加载时加载器报 storage-blocked | Graft 无法运行，新标签页也无济于事；createHost 报 E_RUNTIME_UNSUPPORTED（storage-blocked，detail.where 为 "host"），Host 据此提示用户关闭该设置（Safari 设置 → 隐私） |
 | Brave 等 | 第三方存储进一步受限（待实测） | 同 Firefox cookieBehavior=1 |
 
 用户指南：docs/guide/runtime-unsupported.md。
@@ -657,7 +657,7 @@ Playwright 默认给 Chromium 加 --disable-features=ThirdPartyStoragePartitioni
 - 第三方 iframe：Cookie 被拦；localStorage、Cache Storage 与 SW 可用（分区）；host.checkRuntime() 为 { frame: "ok" }；host.openTab 可用，标签页中 Cookie 可用。
 - 加载：冷启动经加载器到深链接 229 ms、直达 23 ms（运行脚本侧测得，含 WebDriver 往返）；缓存与 SW 被清、只注销 SW 两种情形都原地自愈，约 50 ms 回到原路由；版本、源隔离、SPA 回退、404、Range 与其他引擎一致。启动基准见 04 §SDK.8.8，存储与 SQLite 见 03 §3.11、§3.5.3。
 
-"阻止所有 Cookie"（Safari 设置 → 隐私）下，受影响的首先是 Host 页面自己：首方的 localStorage 抛 SecurityError（"The operation is insecure"），navigator.storage.estimate() 抛 TypeError，createHost 以 SecurityError 失败，Host 起不来。运行域本身在 iframe 中仍能工作（用只含加载器与路由的测试 Host 页，不经 createHost）：冷启动（首次注册 SW、写缓存）、直达、路由、版本、源隔离通过，页面受控，只是 iframe 中 estimate() 抛 TypeError；但注销 SW 后重新加载时，加载器失败，报 E_RUNTIME_UNSUPPORTED（storage-blocked，"The operation is insecure"），iframe 停在加载器页。新标签页没能测到（Host 起不来）；该设置对首方同样生效，所以 Host 能做的只是提示用户关闭它（9.1）。
+"阻止所有 Cookie"（Safari 设置 → 隐私）下，受影响的首先是 Host 页面自己：首方的 localStorage 抛 SecurityError（"The operation is insecure"），navigator.storage.estimate() 抛 TypeError，createHost 失败，Host 起不来（测得的是浏览器原样的 SecurityError；现在 createHost 把它报为 E_RUNTIME_UNSUPPORTED，storage-blocked，where 为 "host"）。运行域本身在 iframe 中仍能工作（用只含加载器与路由的测试 Host 页，不经 createHost）：冷启动（首次注册 SW、写缓存）、直达、路由、版本、源隔离通过，页面受控，只是 iframe 中 estimate() 抛 TypeError；但注销 SW 后重新加载时，加载器失败，报 E_RUNTIME_UNSUPPORTED（storage-blocked，"The operation is insecure"），iframe 停在加载器页。新标签页没能测到（Host 起不来）；该设置对首方同样生效，所以 Host 能做的只是提示用户关闭它（9.1）。
 
 **已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败。真实 Safari 27.3 上的 safaridriver 套件（含 App 经 Host 存储读写、SQLite 与崩溃注入）没有出现崩溃，但它不含 examples 场景。
 
