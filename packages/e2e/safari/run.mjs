@@ -257,7 +257,10 @@ const groups = {
         };
       }),
     );
-    await step("website data across WebDriver sessions", async () => sessionProbe);
+    await step("website data across WebDriver sessions", async () => {
+      if (sessionProbe && sessionProbe.error) throw new Error(sessionProbe.error);
+      return sessionProbe;
+    });
     await step("a *.localhost runtime origin resolves", async () => {
       await s.go("http://probe" + run + ".localhost:" + new URL(base).port + "/__graft/env.json");
       const r = await s.sync("return { host: location.hostname, secure: isSecureContext, text: document.body ? document.body.textContent.slice(0, 80) : '' };");
@@ -619,17 +622,24 @@ let sessionProbe = null;
 if (only.includes("env")) {
   // Whether Safari keeps website data from one automation session to the next (it may run them apart from the
   // user's data): a value written in one session, read in the next.
+  // With "Block all cookies", the page itself may not touch storage: then that is the result.
   const probeBase = await server();
-  const a = await Session.create(base);
-  await a.go(probeBase + "/storage.html");
-  await a.ready("storage ready");
-  await a.exec((k) => localStorage.setItem("graft-session-probe", k), run);
-  await a.end();
-  const b = await Session.create(base);
-  await b.go(probeBase + "/storage.html");
-  await b.ready("storage ready");
-  sessionProbe = { keptAcrossSessions: (await b.exec(() => localStorage.getItem("graft-session-probe"))) === run };
-  await b.end();
+  const write = async (k) => {
+    const a = await Session.create(base);
+    try {
+      await a.go(probeBase + "/storage.html");
+      await a.ready("storage ready");
+      return await a.exec((x) => (x === null ? localStorage.getItem("graft-session-probe") : localStorage.setItem("graft-session-probe", x)), k);
+    } finally {
+      await a.end();
+    }
+  };
+  try {
+    await write(run);
+    sessionProbe = { keptAcrossSessions: (await write(null)) === run };
+  } catch (e) {
+    sessionProbe = { error: String((e && e.message) || e) };
+  }
 }
 const s = await Session.create(base);
 log(s.caps.browserName + " " + s.caps.browserVersion + " on " + os.platform() + " " + os.release() + "; run " + run + "; groups: " + only.join(", "));
