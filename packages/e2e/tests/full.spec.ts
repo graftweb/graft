@@ -75,8 +75,10 @@ test("a container moved in the DOM: the iframe reloads, and the instance gets it
     document.body.append(elsewhere);
     elsewhere.append(box);
   }, m.frameId);
-  const after = await page.evaluate((id) => fullTest.call(id, "m.doc"), m.id);
-  expect(after).not.toBe(before);
+  // A call that reaches the old document while it leaves fails (E_DISCONNECTED): ask until the new one answers.
+  await expect(async () => {
+    expect(await page.evaluate((id) => fullTest.call(id, "m.doc"), m.id)).not.toBe(before);
+  }).toPass();
   expect((await page.evaluate(() => fullTest.state())).states).toContain("com.e2e.moved booting→ready");
 });
 
