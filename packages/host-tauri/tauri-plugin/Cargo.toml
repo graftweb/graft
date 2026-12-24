@@ -5,6 +5,12 @@ edition = "2021"
 description = "Graft for Tauri: serves Graft app packages on graft://<key>/ and keeps their file contents on disk"
 license = "Apache-2.0"
 repository = "https://github.com/graftweb/graft"
+homepage = "https://github.com/graftweb/graft/tree/main/packages/host-tauri"
+documentation = "https://docs.rs/tauri-plugin-graft"
+readme = "README.md"
+keywords = ["tauri", "tauri-plugin", "graft", "sandbox", "micro-frontends"]
+categories = ["gui", "web-programming"]
+include = ["src/**/*.rs", "build.rs", "permissions/**", "README.md"]
 links = "tauri-plugin-graft"
 rust-version = "1.77"
 
