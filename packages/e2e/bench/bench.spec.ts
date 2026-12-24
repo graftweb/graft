@@ -14,26 +14,31 @@ function stats(samples: number[]): Stats {
   return { n: s.length, p50: r(q(0.5)), p99: r(q(0.99)), p999: r(q(0.999)), max: r(s[s.length - 1]!), mean: r(s.reduce((a, b) => a + b, 0) / s.length), over10ms: s.filter((x) => x > 10).length };
 }
 
-/** Proportional set size of every process of the browsers under test (Linux /proc), in MiB. */
-async function browserPss(): Promise<number | null> {
+/** The browsers under test (Linux /proc): proportional set size of all their processes in MiB, and how many. */
+async function browserProcs(): Promise<{ pss: number; procs: number } | null> {
   try {
     let kb = 0;
+    let procs = 0;
     for (const pid of await readdir("/proc")) {
       if (!/^\d+$/.test(pid)) continue;
       const cmd = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "");
       if (!/ms-playwright|pw-browsers/.test(cmd)) continue;
       const roll = await readFile(`/proc/${pid}/smaps_rollup`, "utf8").catch(() => "");
       const m = /^Pss:\s+(\d+) kB/m.exec(roll);
-      if (m) kb += Number(m[1]);
+      if (m) {
+        kb += Number(m[1]);
+        procs++;
+      }
     }
-    return kb > 0 ? r1(kb / 1024) : null;
+    return kb > 0 ? { pss: r1(kb / 1024), procs } : null;
   } catch {
     return null;
   }
 }
+const browserPss = async () => (await browserProcs())?.pss ?? null;
 
-async function openHost(page: Page, storage: "page" | "worker" = "page") {
-  await page.goto("/bench.html?storage=" + storage);
+async function openHost(page: Page, storage: "page" | "worker" = "page", site: "app" | "shared" = "app") {
+  await page.goto("/bench.html?storage=" + storage + "&site=" + site);
   await expect(page).toHaveTitle("bench ready", { timeout: 30_000 });
 }
 
@@ -48,24 +53,33 @@ test.beforeEach(async ({ page, browserName: b }) => {
 });
 
 // First, before other tests leave processes behind.
-test("memory: 1, 5 and 10 apps", async ({ page, context }) => {
+test("memory: 1, 5, 10 and 20 apps, each app a site and all apps one site", async ({ browser }) => {
   out.browser = browserName;
-  out.version = context.browser()?.version();
-  await openHost(page);
-  await page.waitForTimeout(2000);
-  const base = await browserPss();
-  const mem: Record<string, unknown> = { baseMiB: base };
-  let mounted = 0;
-  for (const n of [1, 5, 10]) {
-    while (mounted < n) {
-      const appId = "com.bench.m" + mounted;
-      await page.evaluate((x) => bench.install(x), appId);
-      await page.evaluate((x) => bench.mount(x), appId);
-      mounted++;
+  out.version = browser.version();
+  const mem: Record<string, unknown> = {};
+  for (const site of ["app", "shared"] as const) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await openHost(page, "page", site);
+    await page.waitForTimeout(2000);
+    const base = await browserProcs();
+    const m: Record<string, unknown> = { baseMiB: base?.pss ?? null, baseProcs: base?.procs ?? null };
+    let mounted = 0;
+    for (const n of [1, 5, 10, 20]) {
+      while (mounted < n) {
+        const appId = "com.bench.m" + mounted;
+        await page.evaluate((x) => bench.install(x), appId);
+        await page.evaluate((x) => bench.mount(x), appId);
+        mounted++;
+      }
+      await page.waitForTimeout(1500);
+      const p = await browserProcs();
+      m[n + " apps"] = p === null || base === null ? null : { totalMiB: p.pss, perAppMiB: r1((p.pss - base.pss) / n), procs: p.procs };
     }
-    await page.waitForTimeout(1500);
-    const pss = await browserPss();
-    mem[n + " apps"] = pss === null || base === null ? null : { totalMiB: pss, perAppMiB: r1((pss - base) / n) };
+    mem[site === "app" ? "sitePerApp" : "sharedSite"] = m;
+    await context.close();
+    // Let the processes of the closed context exit before the next base line.
+    await new Promise((r) => setTimeout(r, 3000));
   }
   out.memory = mem;
 });
@@ -170,6 +184,54 @@ test("events: awaitable chains and fire-and-forget", async ({ page }) => {
   };
 });
 
+test("events: fire-and-forget fan-out to 1, 10 and 100 subscribers", async ({ page }) => {
+  await openHost(page);
+  const ids: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const appId = "com.bench.f" + i;
+    await page.evaluate((x) => bench.install(x), appId);
+    ids.push((await page.evaluate((x) => bench.mount(x), appId)).instanceId);
+  }
+  const n = 1000;
+  const fan: Record<string, unknown> = {};
+  // Subscribers over apps: 1 in one app, 1 in each of 10 apps, 5 in each of 20 apps.
+  for (const [subs, apps, each] of [[1, 1, 1], [10, 10, 1], [100, 20, 5]] as const) {
+    for (let i = 0; i < ids.length; i++) await page.evaluate(([id, k]) => bench.call(id, "bench.fanSubscribe", k), [ids[i]!, i < apps ? each : 0] as const);
+    await page.evaluate(([k, e]) => bench.fan(k, e), [20, 20 * subs] as const);
+    for (let i = 0; i < apps; i++) await page.evaluate(([id, k]) => bench.call(id, "bench.fanSubscribe", k), [ids[i]!, each] as const);
+    const r = await page.evaluate(([k, e]) => bench.fan(k, e), [n, n * subs] as const);
+    fan[subs + " subscribers"] = { apps, events: n, ...r, perEventUs: Math.round((r.deliveredMs / n) * 1000) };
+  }
+  out.fanOut = fan;
+});
+
+test("streams: PortStream windows 1, 4 and 16, throughput and peak memory", async ({ page }) => {
+  await openHost(page);
+  await page.evaluate(() => bench.install("com.bench.w"));
+  const id = (await page.evaluate(() => bench.mount("com.bench.w"))).instanceId;
+  const mib = 1024;
+  const res: Record<string, unknown> = {};
+  await page.evaluate(([i]) => bench.portStream(i, 64, 4), [id] as const);
+  for (const window of [1, 4, 16]) {
+    await page.waitForTimeout(1000);
+    const base = await browserPss();
+    let peak = base ?? 0;
+    let running = true;
+    const sampler = (async () => {
+      while (running) {
+        const p = await browserPss();
+        if (p !== null && p > peak) peak = p;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    })();
+    const r = await page.evaluate(([i, m, w]) => bench.portStream(i, m, w), [id, mib, window] as const);
+    running = false;
+    await sampler;
+    res["window " + window] = { ...r, MBps: Math.round(((r.bytes / 1e6) / r.ms) * 1000), browserPeakDeltaMiB: base === null ? null : r1(peak - base) };
+  }
+  out.portStreamWindows = { mib, ...res };
+});
+
 test("storage: small files and a large one, IndexedDB on the page and OPFS in the worker", async ({ browser }) => {
   const result: Record<string, unknown> = {};
   const small = browserName === "chromium" ? 10_000 : 3_000;
@@ -244,12 +306,32 @@ function toMarkdown(o: any): string {
     for (const [k, v] of Object.entries<any>(o.storage)) row(k, v.backend, v.small.n + " × 1 KiB", v.small.writesPerSec, v.small.writeSeqMsEach, v.small.readMs, v.small.listMs, v.small.deleteMs, v.large.writeMBps, v.large.readMBps, v.large.blobMs);
     lines.push("");
   }
-  if (o.memory) {
-    lines.push("### Memory (PSS of all browser processes)", "");
-    row("apps", "total MiB", "per app MiB");
+  if (o.fanOut) {
+    lines.push("### Fire-and-forget fan-out (1000 events)", "");
+    row("subscribers", "apps", "host emit loop ms", "all delivered ms", "µs per event");
+    row("---", "---", "---", "---", "---");
+    for (const [k, v] of Object.entries<any>(o.fanOut)) row(k, v.apps, v.emitMs, v.deliveredMs, v.perEventUs);
+    lines.push("");
+  }
+  if (o.portStreamWindows) {
+    lines.push(`### PortStream host → app, ${o.portStreamWindows.mib} MiB in 1 MiB chunks`, "");
+    row("window", "MB/s", "browser PSS peak over base MiB");
     row("---", "---", "---");
-    row(0, o.memory.baseMiB, "");
-    for (const k of ["1 apps", "5 apps", "10 apps"]) row(k, o.memory[k]?.totalMiB, o.memory[k]?.perAppMiB);
+    for (const w of [1, 4, 16]) {
+      const v = o.portStreamWindows["window " + w];
+      if (v) row(w, v.MBps, v.browserPeakDeltaMiB);
+    }
+    lines.push("");
+  }
+  if (o.memory) {
+    lines.push("### Memory (PSS of all browser processes; MiB, per app MiB, processes)", "");
+    row("apps", "each app a site", "all apps one site");
+    row("---", "---", "---");
+    const a = o.memory.sitePerApp ?? {};
+    const b = o.memory.sharedSite ?? {};
+    const c = (x: any) => (x ? `${x.totalMiB}, ${x.perAppMiB}, ${x.procs}` : "—");
+    row(0, a.baseMiB === undefined ? "—" : `${a.baseMiB}, —, ${a.baseProcs}`, b.baseMiB === undefined ? "—" : `${b.baseMiB}, —, ${b.baseProcs}`);
+    for (const k of ["1 apps", "5 apps", "10 apps", "20 apps"]) row(k, c(a[k]), c(b[k]));
     lines.push("");
   }
   return lines.join("\n") + "\n";

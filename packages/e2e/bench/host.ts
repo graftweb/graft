@@ -1,16 +1,20 @@
 // The host page of the benchmarks (bench/bench.spec.ts): a real createHost with apps in iframes.
 import { createHost, type AppInstance } from "@graftweb/host";
-import { transfer } from "@graftweb/protocol";
+import { pumpReadable, transfer } from "@graftweb/protocol";
 
 const q = new URLSearchParams(location.search);
 const storage = q.get("storage") ?? "page";
+// "app": every app a site of its own (<key>.localhost, as if the runtime domain were on the Public Suffix
+// List); "shared": all apps on one site (<key>.run.localhost), the default deployment (docs/design/01 §3.3).
+const site = q.get("site") ?? "app";
 const t0 = performance.now();
 const host = await createHost({
   name: "bench",
-  runtime: { origin: location.protocol + "//{app}." + location.host },
+  runtime: { origin: location.protocol + "//{app}." + (site === "shared" ? "run." : "") + location.host },
   storage: "auto",
   ...(storage === "worker" ? { storageWorker: new Worker("/storage-worker.js", { type: "module" }) } : {}),
-  policy: { maxLiveInstances: 32, callTimeoutMs: 120_000, maxTimeoutMs: 600_000, storageQuota: { app: 2 ** 31 } },
+  // Messages up to 256 MiB: the payload benchmark clones 64 MiB arguments, over the default limit.
+  policy: { maxMessageBytes: 2 ** 28, maxLiveInstances: 32, callTimeoutMs: 120_000, maxTimeoutMs: 600_000, storageQuota: { app: 2 ** 31 } },
 });
 const hostReadyMs = performance.now() - t0;
 
@@ -125,6 +129,34 @@ const api = {
   /** Ticks each app has counted (without resetting them). */
   peekTicks() {
     return Promise.all([...instances.values()].map((i) => i.call("bench.peekTicks") as Promise<{ ticks: number; ms: number }>));
+  },
+  /** n fire-and-forget events to the apps' bench.fan subscriptions: the emit loop, and until all were counted. */
+  async fan(n: number, expected: number) {
+    const t = performance.now();
+    for (let i = 0; i < n; i++) host.emit("bench.fan", { i });
+    const emitMs = performance.now() - t;
+    let got = 0;
+    for (let tries = 0; tries < 2000 && got < expected; tries++) {
+      await new Promise((r) => setTimeout(r, 5));
+      got = (await Promise.all([...instances.values()].map((x) => x.call("bench.fanCount") as Promise<number>))).reduce((a, b) => a + b, 0);
+    }
+    return { emitMs: Math.round(emitMs * 10) / 10, deliveredMs: Math.round(performance.now() - t), delivered: got };
+  },
+  /** mib MiB from the host through a PortStream the app reads with the given window. */
+  async portStream(instanceId: string, mib: number, window: number) {
+    const { port1, port2 } = new MessageChannel();
+    let sent = 0;
+    const rs = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (sent >= mib) return c.close();
+        sent++;
+        c.enqueue(new Uint8Array(1 << 20).fill(sent & 0xff));
+      },
+    });
+    const pumped = pumpReadable(rs, port1);
+    const r = await instances.get(instanceId)!.with({ timeoutMs: 600_000, transfer: [port2] }).call("bench.portRead", port2, window);
+    await pumped;
+    return r;
   },
   memory() {
     const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;

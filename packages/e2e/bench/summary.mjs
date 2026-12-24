@@ -57,6 +57,18 @@ row("10 000 fire-and-forget to 10 apps: emit / all delivered (ms)", ...have.map(
   const v = data[b].fireAndForget10k;
   return v ? v.hostEmitMs + " / " + v.lastDeliveredAfterMs : null;
 }));
+for (const k of ["1 subscribers", "10 subscribers", "100 subscribers"]) {
+  row("1000 fire-and-forget to " + k + ": emit / all delivered (ms)", ...have.map((b) => {
+    const v = get(data[b], "fanOut." + k);
+    return v ? v.emitMs + " / " + v.deliveredMs + " (" + v.apps + " apps)" : null;
+  }));
+}
+for (const w of [1, 4, 16]) {
+  row("PortStream 1 GiB host → app, window " + w + ": MB/s · PSS peak over base MiB", ...have.map((b) => {
+    const v = get(data[b], "portStreamWindows.window " + w);
+    return v ? v.MBps + " · " + v.browserPeakDeltaMiB : null;
+  }));
+}
 lines.push("", "#### Storage (an app in an iframe; engine on the host page or in the storage worker)", "");
 head("measure", ...have);
 const st = (b, m, k) => get(data[b], "storage." + m + "." + k);
@@ -66,13 +78,17 @@ for (const m of ["page", "worker"]) {
   row(m + ": read N small files (ms) · list (ms) · N", ...have.map((b) => (st(b, m, "small") ? st(b, m, "small").readMs + " · " + st(b, m, "small").listMs + " · " + st(b, m, "small").n : null)));
   row(m + ": 100 MiB stream write / read MB/s · blob() ms", ...have.map((b) => (st(b, m, "large") ? st(b, m, "large").writeMBps + " / " + st(b, m, "large").readMBps + " · " + st(b, m, "large").blobMs : null)));
 }
-lines.push("", "#### Memory (PSS of all browser processes, MiB)", "");
-head("apps", ...have);
-row("0 (host page)", ...have.map((b) => get(data[b], "memory.baseMiB")));
-for (const n of ["1 apps", "5 apps", "10 apps"]) row(n, ...have.map((b) => {
-  const v = get(data[b], "memory." + n);
-  return v ? v.totalMiB + " (" + v.perAppMiB + " per app)" : null;
-}));
+lines.push("", "#### Memory (PSS of all browser processes, MiB (per app); processes)", "");
+head("apps", ...have.flatMap((b) => [b + ", each app a site", b + ", one site"]));
+const mem = (b, site, n) => {
+  const v = get(data[b], "memory." + site + "." + n);
+  return v ? v.totalMiB + " (" + v.perAppMiB + "); " + v.procs : null;
+};
+row("0 (host page)", ...have.flatMap((b) => ["sitePerApp", "sharedSite"].map((site) => {
+  const m = get(data[b], "memory." + site);
+  return m ? m.baseMiB + "; " + m.baseProcs : null;
+})));
+for (const n of ["1 apps", "5 apps", "10 apps", "20 apps"]) row(n, ...have.flatMap((b) => [mem(b, "sitePerApp", n), mem(b, "sharedSite", n)]));
 const md = lines.join("\n") + "\n";
 await writeFile(new URL("./results/summary.md", import.meta.url), md);
 process.stdout.write(md);

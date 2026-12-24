@@ -22,7 +22,7 @@ export type OoDb = any;
 export interface OpenOptions {
   /** Most milliseconds between a change and its write to storage (default 50). */
   flushMs?: number;
-  /** Largest database kept in memory, in bytes (default 256 MiB). */
+  /** Largest database kept in memory, in bytes (default 256 MiB; 64 MiB on phones, tablets and small devices, see defaultMaxBytes). */
   maxBytes?: number;
   /** Open a snapshot that cannot be written (no write lock: other tabs may write). */
   readOnly?: boolean;
@@ -43,6 +43,7 @@ export type GraftDatabase = OoDb & {
 };
 
 const DEFAULT_MAX = 256 * 1024 * 1024;
+const CONSTRAINED_MAX = 64 * 1024 * 1024;
 const DEFAULT_SNAPSHOT = 16 * 1024 * 1024;
 const RUN_MAX = 64 * 1024;
 const VFS_NAME = "graft";
@@ -378,6 +379,29 @@ function installVfs(sqlite3: Sqlite3): VfsState {
   return st;
 }
 
+/** The parts of `navigator` that defaultMaxBytes reads. */
+export interface NavigatorLike {
+  userAgent?: string;
+  maxTouchPoints?: number;
+  deviceMemory?: number;
+  userAgentData?: { mobile?: boolean };
+}
+
+/**
+ * The default maxBytes: 64 MiB on a phone or tablet, or with at most 4 GiB of memory (navigator.deviceMemory,
+ * Chromium only), and 256 MiB elsewhere. The database stays in the app's memory, and on mobile browsers the
+ * app's frame often shares a process with the host and the other apps, which the system kills when memory
+ * runs short (docs/design/03 §3.5.3).
+ */
+export function defaultMaxBytes(nav: NavigatorLike | undefined = globalThis.navigator as NavigatorLike | undefined): number {
+  if (!nav) return DEFAULT_MAX;
+  if (typeof nav.deviceMemory === "number") return nav.deviceMemory <= 4 ? CONSTRAINED_MAX : DEFAULT_MAX;
+  const ua = nav.userAgent ?? "";
+  // iPadOS reports a Mac; a touch screen tells them apart.
+  const mobile = nav.userAgentData?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints ?? 0) > 1);
+  return mobile ? CONSTRAINED_MAX : DEFAULT_MAX;
+}
+
 /**
  * Opens (creating it if needed) a SQLite database on a storage file. The whole file is
  * loaded into memory; writes go back behind, in order (see the module's comment).
@@ -385,7 +409,7 @@ function installVfs(sqlite3: Sqlite3): VfsState {
  */
 export async function openDatabase(sqlite3: Sqlite3, file: File, options: OpenOptions = {}): Promise<GraftDatabase> {
   const st = installVfs(sqlite3);
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX;
+  const maxBytes = options.maxBytes ?? defaultMaxBytes();
   const journalFile = file.parent()!.file(file.name + "-journal");
   const info = await file.stat().catch((e: { code?: string }) => {
     if (e.code === "E_STORAGE_NOT_FOUND") return null;
