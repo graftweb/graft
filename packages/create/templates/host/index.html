@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{title}}</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 1rem; }
+    #slot { height: 16rem; border: 1px solid #ccc; }
+    #log { font: 12px ui-monospace, monospace; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>{{title}}</h1>
+  <p>Status: <span id="status">starting</span> <button id="ping" disabled>Ping the app</button></p>
+  <div id="slot"></div>
+  <pre id="log"></pre>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

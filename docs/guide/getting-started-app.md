@@ -33,7 +33,7 @@ Pack it with `npx -p @graftweb/pack graft pack . -o todo.graft`, check it with `
 ## With Vite
 
 ```sh
-npm create @graftweb my-app        # Vite + TypeScript + @graftweb/vite-plugin
+npm create @graftweb my-app        # Vite + TypeScript + @graftweb/vite-plugin; --template react, vue or svelte with the bindings
 cd my-app && npm install
 npm run dev                         # the app in a simulated host at /__graft/dev
 npm run build                       # dist/ and <id>-<version>.graft

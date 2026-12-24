@@ -24,7 +24,13 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
     const r = await scaffold({ dir, ...(template ? { template: template as Template } : {}), ...(id ? { id } : {}), ...(name ? { name } : {}) });
     const rel = relative(process.cwd(), r.dir) || ".";
     out(`Created ${r.id} in ${rel} (template ${r.template}).\n`);
-    out(r.template === "vanilla" ? `  cd ${rel}\n  npm install\n  npm run pack      # writes the .graft` : `  cd ${rel}\n  npm install\n  npm run dev       # the app in a simulated host: /__graft/dev\n  npm run build     # writes the .graft`);
+    const next =
+      r.template === "vanilla"
+        ? "npm run pack      # writes the .graft"
+        : r.template === "host"
+          ? "npm run dev       # the host, and the runtime origin its apps run on"
+          : "npm run dev       # the app in a simulated host: /__graft/dev\n  npm run build     # writes the .graft";
+    out(`  cd ${rel}\n  npm install\n  ${next}`);
     return 0;
   } catch (e) {
     out(String((e as Error).message));

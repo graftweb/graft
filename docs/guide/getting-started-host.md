@@ -10,6 +10,8 @@ npm install @graftweb/host
 
 You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graftweb/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, `npx graft-runtime serve` (from `@graftweb/runtime`) serves one on `http://{app}.localhost:4400`, and `graftRuntime()` of `@graftweb/vite-plugin` makes a Vite dev server one; see [local development](runtime-origin.md#local-development).
 
+`npm create @graftweb my-host -- --template host` starts a Vite host with all of this: `graftRuntime()` as its runtime origin in development, and an app it installs and mounts.
+
 ## 2. Create the host
 
 ```ts
