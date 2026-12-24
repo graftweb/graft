@@ -39,7 +39,7 @@ export class StreamSet {
 export const DEFAULT_CHUNK_SIZE = 1 << 20;
 export const DEFAULT_WINDOW = 4;
 
-interface StreamPort {
+export interface StreamPort {
   postMessage(message: unknown, transfer?: Transferable[]): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
   removeEventListener(type: "message", listener: (event: { data: unknown }) => void): void;

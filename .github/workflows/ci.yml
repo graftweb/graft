@@ -24,6 +24,7 @@ jobs:
       - run: npm test
       - run: npm run size -- --check
       - run: npm run docs -- --check
+      - run: npm run docs:api -- --treatWarningsAsErrors
 
   e2e:
     runs-on: ubuntu-24.04

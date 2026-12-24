@@ -23,7 +23,7 @@ import {
   type SubscribeOptions,
 } from "@graftweb/host";
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 const HostContext = createContext<GraftHost | null>(null);
 

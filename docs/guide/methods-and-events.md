@@ -60,7 +60,7 @@ await erp.getOrder.with({ timeoutMs: 5_000 })("42");
 app.on(Erp.events.orderChanged.name, (p) => refresh(p.id), { from: "host" });
 ```
 
-Method names are `<namespace>.<key>`; names are letters, digits and `-` in dot-separated parts, ≤ 128 characters, and `graft.*` is reserved. `method({ args: [schema], returns: schema })` takes [Standard Schema](https://standardschema.dev) validators (zod, valibot, arktype) to check values at run time. `host.contracts.publish(Erp, { source })` puts a contract and its TypeScript source into the host's capability description.
+Method names are `<namespace>.<key>`; names are letters, digits and `-` in dot-separated parts, ≤ 128 characters, and `graft.*` is reserved. `method({ args: [schema], returns: schema })` takes [Standard Schema](https://standardschema.dev) validators (zod, valibot, arktype) to check values at run time: the side that exposes the contract checks the arguments, and its implementation gets the schemas' outputs; the side that calls through `remote(target, Contract)` checks the result. A failure is `E_SERIALIZE` with `detail.issues` (`[{ at: "args[0]" | "result", message, path? }]`). In an app the checks are a chunk of the SDK that only apps with schemas load. `host.contracts.publish(Erp, { source })` puts a contract and its TypeScript source into the host's capability description.
 
 ## Events
 
@@ -110,7 +110,7 @@ Options: `subscriberTimeoutMs` (3 s per subscriber), `onError` (`"continue"` —
 | `E_TIMEOUT`, `E_ABORTED` | the deadline passed; the signal aborted |
 | `E_DISCONNECTED` | the other document went away (navigation, crash) |
 | `E_TARGET_UNAVAILABLE`, `E_HIBERNATED`, `E_NOT_FOUND_APP` | the target app is not running and may not be started, is asleep, is not installed |
-| `E_SERIALIZE` | a value cannot be cloned, or failed its schema |
+| `E_SERIALIZE` | a value cannot be cloned, or failed its schema (`detail.issues`) |
 | `E_REMOTE` | the other side threw |
 | `E_INVALID_NAME`, `E_RESERVED`, `E_EXISTS`, `E_BACKPRESSURE` | bad name, `graft.*`, registered twice, too much in flight |
 | `E_MESSAGE_TOO_LARGE` | a message over the host's size limit (64 MiB by default; `transfer()` buffers do not count) |

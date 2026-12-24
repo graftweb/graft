@@ -3,7 +3,7 @@
  * through a real router; stub host methods, a message log, and forms to call the
  * app's methods and emit host events. Runs in the browser.
  */
-import { VERSION } from "@graftweb/host";
+import { VERSION, originKey } from "@graftweb/host";
 import { createRouter, createStorageService, type ChannelEvent } from "@graftweb/host/internal";
 
 export interface DevStubs {
@@ -47,14 +47,32 @@ function summary(data: unknown): string {
   return parts.join(" ");
 }
 
-export async function startDevHost(options: { manifest: Record<string, unknown>; stubs: DevStubs }): Promise<void> {
+export interface DevHostOptions {
+  manifest: Record<string, unknown>;
+  stubs: DevStubs;
+  /** Where the app runs: its own origin {app}.localhost, or this page's. */
+  appOrigin?: "subdomain" | "same";
+  /** The frame's attributes as a host gives them for the app's grant (absent when the manifest is not valid). */
+  frame?: { sandbox: string; allow: string; csp: string };
+}
+
+export async function startDevHost(options: DevHostOptions): Promise<void> {
   const { manifest, stubs } = options;
   const appId = String(manifest.id);
   const version = String(manifest.version ?? "0.0.0");
   const entry = typeof manifest.entry === "string" ? manifest.entry : "/";
+  // {app}.localhost resolves to this machine in browsers; other names (a LAN address) have no such subdomains.
+  const own = options.appOrigin !== "same" && location.hostname === "localhost" && !!options.frame;
+  const origin = own ? `${location.protocol}//${await originKey(appId)}.localhost${location.port ? ":" + location.port : ""}` : location.origin;
 
   document.head.append(el("style", {}, css));
   const frame = el("iframe", { title: appId, allow: "clipboard-write; fullscreen" });
+  if (own && options.frame) {
+    frame.setAttribute("sandbox", options.frame.sandbox);
+    frame.setAttribute("allow", options.frame.allow);
+    frame.setAttribute("csp", options.frame.csp);
+    frame.referrerPolicy = "no-referrer";
+  }
   const log = el("pre", { id: "log" });
   const state = el("span", { id: "state" }, "loading");
   const write = (cls: string, text: string) => {
@@ -102,6 +120,8 @@ export async function startDevHost(options: { manifest: Record<string, unknown>;
   } catch (e) {
     write("err", "storage unavailable: " + String(e));
   }
+  if (own) write("note", "the app runs on its own origin, " + origin);
+  else if (options.appOrigin !== "same") write("note", "the app runs on this page's origin: open the dev host on localhost to run it on its own");
 
   router.onChannel(INSTANCE, (e: ChannelEvent) => {
     if (e.type === "connected") state.textContent = `connected (${e.role}, document ${e.docSeq})`;
@@ -165,7 +185,7 @@ export async function startDevHost(options: { manifest: Record<string, unknown>;
       el(
         "section",
         {},
-        button("Reload app", () => frame.contentWindow?.location.reload()),
+        button("Reload app", () => (own ? (frame.src = frame.src) : frame.contentWindow?.location.reload())),
         button("Suspend", () => void run("suspend", () => router.emit("graft.lifecycle.suspend", {}, { await: true, to: INSTANCE }))),
         button("Resume", () => void run("resume", () => router.emit("graft.lifecycle.resume", {}, { to: INSTANCE }))),
         button("Clear log", () => log.replaceChildren()),
@@ -174,6 +194,6 @@ export async function startDevHost(options: { manifest: Record<string, unknown>;
     ),
   );
 
-  router.attach({ instanceId: INSTANCE, appId, version, window: frame.contentWindow, origin: location.origin, context, frame });
-  frame.src = entry;
+  router.attach({ instanceId: INSTANCE, appId, version, window: frame.contentWindow, origin, context, frame });
+  frame.src = own ? origin + entry : entry;
 }

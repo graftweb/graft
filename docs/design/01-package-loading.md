@@ -435,15 +435,19 @@ SW 给 App 文档加的 CSP（例如 connect-src 限制外连）能挡住大多�
 
 ### 9.1 存储分区与第三方上下文
 
-运行域在 Host 页面里是第三方上下文。三引擎都按顶层站点对其 SW、Cache Storage、IndexedDB 分区（Chromium 115+ 存储分区、Firefox dFPI、Safari 长期分区），这正是"公共运行域可被任意 Host 使用"的安全基础（WebPod 的公共预览域依赖同一机制）。各引擎第三方 iframe 中 SW 的具体支持版本需实测。
+运行域在 Host 页面里是第三方上下文。三引擎都按顶层站点对其 SW、Cache Storage、IndexedDB 分区（Chromium 115+ 存储分区、Firefox dFPI、Safari 长期分区），这正是"公共运行域可被任意 Host 使用"的安全基础（WebPod 的公共预览域依赖同一机制）。实测见 13.1。
 
 | 情况 | 影响 | 对策 |
 |---|---|---|
 | Safari ITP：无用户交互一段时间后清除脚本可写存储 | 包缓存丢失 | 无需处理：catch-all 自愈，下次加载走冷启动 |
 | Safari 第三方上下文配额较首方更小（比例需实测） | 大包写入可能 E_STORAGE_QUOTA | 及时 GC 旧版本；大媒体走 v2 lazy；报错提示 |
-| Chromium "阻止第三方 Cookie"或无痕模式 | 第三方上下文的 SW/存储可能被拒（与存储分区的交互需实测） | 检测后报 E_RUNTIME_UNSUPPORTED；Host 可选方案 C（需满足其前提）或新标签页模式 |
-| Firefox 私密窗口 | 历史上禁用 SW（按目标版本实测） | 同上 |
-| Firefox 严格模式、Brave 等 | 第三方存储进一步受限 | 同上 |
+| Chromium "阻止第三方 Cookie"或无痕模式 | 只拦 Cookie，分区存储与 SW 照常可用 | 无需处理 |
+| Firefox 阻止所有第三方 Cookie（cookieBehavior=1） | 第三方上下文的存储与 SW 注册抛 SecurityError | 加载器报 E_RUNTIME_UNSUPPORTED（storage-blocked）；Host 用 host.checkRuntime() 预检，对 policy.tabMode 允许的 App 提供新标签页模式（10.4） |
+| Firefox 私密窗口 | Firefox 132 没有 SW；Firefox 162 有 | 没有 SW 时报 sw-unavailable，新标签页也没有，只能提示用户换普通窗口 |
+| Firefox 严格模式 | 可用 | 无需处理 |
+| Safari"阻止所有 Cookie"、Brave 等 | 第三方存储进一步受限（待真机实测） | 同 Firefox cookieBehavior=1 |
+
+用户指南：docs/guide/runtime-unsupported.md。
 
 ### 9.2 Service Worker 细节
 
@@ -530,7 +534,15 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 ### 10.4 新标签页模式（降级，可选）
 
-第三方上下文不能用 SW 时，Host 可在新标签页以顶层方式打开运行域（首方上下文，SW 与存储可用），通过 window.opener 完成同样的握手（02 Channel 不变）。限制：Host 若是 COOP: same-origin（如跨源隔离的 Host）则 opener 被切断，不可用；用户能看到并收藏运行域 URL，直接打开时加载器显示"请从 Host 打开"。
+第三方上下文的存储被拒时（9.1），Host 可在新标签页以顶层方式打开运行域（首方上下文，SW 与存储可用），通过 window.opener 完成同样的握手（02 Channel 不变；加载器、early.js、App SDK 在没有 parent 时使用 opener）。
+
+- 预检：`host.checkRuntime()` 创建隐藏 iframe 加载 /__graft/init?op=probe（运行域上一个不属于任何 App 的源），加载器注册 SW、打开 Cache 后报告 ready { probe: true } 或 error，不推包、不跳转；probe 的 Channel 不能调用 graft.boot.begin/blobs。结果按 Host 页面缓存：`{ frame: "ok" }` 或 `{ frame: reason, code, message }`。新标签页无法预检（需要用户手势）。
+- 打开：`host.openTab(appId, opts)` 返回 AppInstance（mode "tab"，没有 frame）。必须在用户手势中同步调用：先 window.open("about:blank") 占住标签页（否则被弹窗拦截，报 E_RUNTIME_UNSUPPORTED/popup-blocked），拿到计划后 location.replace 到运行域；WindowProxy 跨导航不变，router.attach 直接用它，不监听 load，靠 hello/bye 判断文档更替。
+- 生命周期：每秒检查 w.closed，用户关闭标签页时实例 terminated（reason "closed"）；terminate() 关闭标签页；inst.focus() 切到标签页；hibernate/moveTo 抛 E_UNSUPPORTED_OPERATION；不计入 maxLiveInstances。单实例 App 再次打开时聚焦已有标签页。
+- 准入：`policy.tabMode: "off" | appId[] | "all"`，默认 "off"，只由 Host 决定（清单自称可信等于没有约束）。标签页里的 App 没有 iframe sandbox：可以 opener.location = … 把 Host 页导航走（反向 tabnabbing），也不受授权的 sandbox 令牌与 allow 列表约束（CSP 仍由 SW 下发）。`openTab(appId, { guard: true })` 在标签页打开期间给 Host 页注册 beforeunload，异常导航至少弹出"离开此页？"。根本解法是握手后置空 opener、后续文档经运行域 SW 中继取端口，需要改协议，留待以后。
+- 存储不按 Host 分区：顶层的运行域处于首方分区，同一浏览器里使用同一运行域的所有 Host 共享其 SW 与缓存；App 自己在运行域存的数据也会被其他 Host 的同一 App 看到。tab 模式建议配合自己的 originSalt 或自托管运行域。
+- COOP：Host 若是 COOP: same-origin（如跨源隔离的 Host），opener 被切断。openTab 先检查（crossOriginIsolated，或 HEAD 本页读 Cross-Origin-Opener-Policy），是则关闭标签页并报 E_RUNTIME_UNSUPPORTED/opener-blocked；same-origin-allow-popups 可用。
+- 用户能看到并收藏运行域 URL，直接打开时加载器显示"请从 Host 打开"。
 
 ## 11. 可优化点汇总
 
@@ -579,7 +591,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 待技术验证：
 
 1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
-2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用，Firefox 的两种受限情形已验证，见 13.1；Chromium"阻止第三方 Cookie"与 Safari ITP 尚未验证。
+2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用；Chromium"阻止第三方 Cookie"与 Firefox 的受限情形已验证，见 13.1；Safari"阻止所有 Cookie"与 ITP 尚未验证（需真机）。
 3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
 4. **Tauri 每 App 独立源**：Linux 已验证（10.2.1）；macOS/iOS、Windows/Android 的验证计划见 10.2.1。
 
@@ -591,16 +603,18 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 **resultingClientId**：三引擎都在 iframe 导航的 FetchEvent 上给出 resultingClientId，且与随后该文档发出的子资源请求的 clientId 一致，8.2 的按 client 绑定版本在三引擎上精确成立，无需退化方案。实现中发现：导航刚绑定的 client 在文档运行前不在 clients.matchAll 结果里，回收必须给新绑定留宽限（5.2）。
 
-**第三方 iframe 中的 SW**：
+**第三方 iframe 中的 SW**（Chromium"阻止第三方 Cookie"、Firefox cookieBehavior=1 与私密浏览由 third-party.spec.ts 在 Playwright 1.66 上覆盖：Chromium 161、Firefox 162；其余是同一组探测在 Playwright 1.49 上的结果，运行域取 *.localhost 与 *.graftrun.top 时一致）：
 
-| 情形 | 结果 |
-|---|---|
-| Chromium 默认、--test-third-party-cookie-phaseout | 可用 |
-| Firefox 默认（cookieBehavior=5，dFPI） | 可用 |
-| Firefox 阻止所有第三方 Cookie（cookieBehavior=1） | 不可用：Cache Storage 抛 SecurityError，Host 收到 E_RUNTIME_UNSUPPORTED（storage-blocked） |
-| Firefox 私密浏览（browser.privatebrowsing.autostart） | 不可用：没有 navigator.serviceWorker，E_RUNTIME_UNSUPPORTED（sw-unavailable） |
-| WebKit 默认 | 可用 |
-| Chromium 设置"阻止第三方 Cookie" | 未验证：用配置文件偏好与启动参数都没能在 *.localhost 之间真正阻止第三方 Cookie，需在真实域名上重测 |
+| 情形 | 第三方 Cookie | 存储 / SW | 新标签页 |
+|---|---|---|---|
+| Chromium 默认（开启存储分区） | 可用 | 可用（分区） | 可用 |
+| Chromium"阻止第三方 Cookie"（配置文件偏好 block_third_party_cookies，完整 Chromium） | 被拦 | 可用（分区） | 可用 |
+| Firefox 默认、严格模式（cookieBehavior=5） | 默认可用 / 严格被拦 | 可用 | 可用 |
+| Firefox 阻止所有第三方 Cookie（cookieBehavior=1） | 被拦 | 不可用：SecurityError，E_RUNTIME_UNSUPPORTED（storage-blocked） | 可用 |
+| Firefox 私密浏览（browser.privatebrowsing.autostart） | 可用 | Firefox 162 可用；Firefox 132 与关闭 dom.serviceWorkers.privateBrowsing.enabled 时没有 navigator.serviceWorker（sw-unavailable） | 同左 |
+| WebKit 默认 | 被拦 | 可用 | 可用 |
+
+Playwright 默认给 Chromium 加 --disable-features=ThirdPartyStoragePartitioning，同一运行域源在不同顶层站点下会读到对方的存储，与真实 Chrome 不符。e2e 的 chromium 项目改用不含它的 --disable-features 列表（Chromium 取最后一个该参数），让分区生效；全部用例在分区下照常通过。无头壳（chromium-headless-shell）不读配置文件的 Cookie 偏好，阻止第三方 Cookie 的用例用完整 Chromium（channel "chromium"）。
 
 **时延与缓存成本**（measure.spec.ts，单位 ms）：
 

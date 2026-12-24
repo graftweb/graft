@@ -12,6 +12,8 @@ export * from "./storage/index.js";
 export * from "./link.js";
 export * from "./manifest/index.js";
 export { ERROR_INFO } from "./error-info.js";
+export { checkSchemas } from "./standard-schema.js";
+export type { SchemaIssue } from "./standard-schema.js";
 export type { ErrorInfo } from "./error-info.js";
 export * from "./stream.js";
 export * from "./describe.js";

@@ -33,7 +33,7 @@ Pack it with `npx -p @graftweb/pack graft pack . -o todo.graft`, check it with `
 ## With Vite
 
 ```sh
-npm create @graftweb my-app        # Vite + TypeScript + @graftweb/vite-plugin
+npm create @graftweb my-app        # Vite + TypeScript + @graftweb/vite-plugin; --template react, vue or svelte with the bindings
 cd my-app && npm install
 npm run dev                         # the app in a simulated host at /__graft/dev
 npm run build                       # dist/ and <id>-<version>.graft
@@ -55,6 +55,8 @@ const app = await connect({ fallback: "standalone" });
 ```
 
 In development the plugin's simulated host offers the methods of `graft.dev.ts` and lets you call the app's methods and emit events. Serve the app at the root of its origin (`base: "/"`).
+
+Opened on `http://localhost:<port>/__graft/dev`, the simulated host runs the app on an origin of its own, `http://{app}.localhost:<port>` (the same dev server), with what a host gives it: the CSP of its `graft.json` (`connect-src` and the rest), the iframe's `sandbox` and `allow` for its permissions, and Graft's headers. A request the app's CSP does not allow, or an API the sandbox withholds, fails in development as it will under a host, and the app's `localStorage` and IndexedDB are its own, not the dev host page's. Not simulated: the service worker that serves the package in production, `Cross-Origin-Embedder-Policy`, and the manifest's `headers` rules. Opened by another name (a LAN address such as `http://192.168.1.5:5173`, which has no subdomains), the app runs on the dev host's origin; so does `graft({ dev: { appOrigin: "same" } })`.
 
 ## What an app has
 

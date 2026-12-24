@@ -10,6 +10,8 @@ npm install @graftweb/host
 
 You also need a **runtime origin**: where apps run. Use the public one, `https://{app}.graftrun.top`, or serve `@graftweb/runtime`'s static site yourself — see [The runtime origin](runtime-origin.md). For local development, `npx graft-runtime serve` (from `@graftweb/runtime`) serves one on `http://{app}.localhost:4400`, and `graftRuntime()` of `@graftweb/vite-plugin` makes a Vite dev server one; see [local development](runtime-origin.md#local-development).
 
+`npm create @graftweb my-host -- --template host` starts a Vite host with all of this: `graftRuntime()` as its runtime origin in development, and an app it installs and mounts.
+
 ## 2. Create the host
 
 ```ts
@@ -70,6 +72,8 @@ console.log(await inst.call("hello.ping"));            // calls wait until the a
 ```
 
 `mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
+
+Some browser settings block the runtime origin in frames (Firefox blocking all third-party cookies): the instance then fails with `E_RUNTIME_UNSUPPORTED`. `host.checkRuntime()` finds out before the user opens an app, and `host.openTab(appId)`, from a click, runs an app the host trusts in a tab of its own; see [When the browser blocks the runtime origin](runtime-unsupported.md).
 
 An app whose page stops answering for `policy.watchdog.timeoutMs` (default 10 s) is reported: `inst.on("unresponsive")`, `host.onLifecycle("unresponsive")`, and `inst.on("responsive")` when it answers again. By default the host decides what to do, for example by offering to wait or reload, since a busy app may still finish; `policy: { watchdog: { action: "terminate" } }` terminates it at once. Where an app runs in the host page's process (Safari, Firefox without Fission), an endless loop freezes the host page too, and no watchdog can act: see docs/design/04 §SDK.8.4.
 

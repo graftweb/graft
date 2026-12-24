@@ -66,6 +66,7 @@ const host = await createHost({
     callTimeoutMs: 30_000,
     readyTimeoutMs: 15_000,
     watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
+    tabMode: "off",                   // host.openTab 允许哪些 App："off"（默认）| appId[] | "all"；标签页里的 App 没有 sandbox（01 §10.4）
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
   },
@@ -74,7 +75,7 @@ const host = await createHost({
 });
 ```
 
-`createHost` 返回 `Promise<GraftHost>`：它要打开注册表、探测存储后端、检查运行域可达（可选 `preflight: true`：探测运行域可用性，如 SW 是否可注册，不可用时报 `E_RUNTIME_UNSUPPORTED`）。
+`createHost` 返回 `Promise<GraftHost>`：它要打开注册表、探测存储后端。运行域在本浏览器能否运行 App 由独立的 `host.checkRuntime()` 预检（§SDK.3.2）。
 
 ### SDK.3.2 GraftHost 接口
 
@@ -88,6 +89,10 @@ interface GraftHost extends Endpoint<"host"> {
   mount(appId: AppId, container: HTMLElement, opts?: MountOptions): AppInstance;
   /** 启动但不挂载（后台 App，如定时任务、服务型 App）；iframe 放在 Host 管理的隐藏容器中 */
   launch(appId: AppId, opts?: LaunchOptions): AppInstance;
+  /** 新标签页模式（01 §10.4）：在用户点击中同步调用；只对 policy.tabMode 允许的 App。实例 mode 为 "tab"，没有 frame */
+  openTab(appId: AppId, opts?: LaunchOptions & { guard?: boolean }): AppInstance;
+  /** 预检：隐藏的 probe iframe 注册 SW、打开 Cache 后报告；每个 Host 页面只探测一次。{ frame: "ok" } 或 { frame: reason, code, message } */
+  checkRuntime(): Promise<RuntimeCheck>;
   /** 按 App 预热：为指定 App 推包并激活其运行域 SW（每 App 一源，无法做通用空闲池；01 §11）。省略参数 = 最近使用的若干 App */
   prewarm(appIds?: AppId[]): Promise<void>;
 
@@ -172,7 +177,8 @@ type InstanceState =
 interface AppInstance {
   readonly id: InstanceId; readonly appId: AppId; readonly version: string;
   readonly state: InstanceState;
-  readonly frame: HTMLIFrameElement | null;  // hibernated/terminated 时为 null
+  readonly frame: HTMLIFrameElement | null;  // hibernated/terminated 时为 null；tab 模式始终为 null
+  readonly mode: "frame" | "tab";            // "tab"：host.openTab 打开的标签页，不能 hibernate/moveTo（E_UNSUPPORTED_OPERATION）
   readonly ready: Promise<void>;             // 进入 ready 即 resolve；crashed/terminated 则 reject（GraftError）
 
   /** 以实例为目标的远程代理（调用 App 暴露的方法），类型来自契约 */
@@ -195,7 +201,8 @@ interface AppInstance {
   /** 移到另一个容器。注意：移动 iframe DOM 会导致 iframe 重新加载（浏览器行为），SDK 会在需要时做"休眠-恢复"，
    *  或在支持 moveBefore()（Chrome 133+ 的状态保持移动）时原地移动 */
   moveTo(container: HTMLElement): Promise<void>;
-  terminate(reason?: string): Promise<void>;
+  terminate(reason?: string): Promise<void>;  // tab 模式同时关闭标签页；用户关闭标签页时实例 terminated（reason "closed"）
+  focus(): void;                               // 聚焦标签页（tab 模式）或 iframe
 }
 ```
 
@@ -261,8 +268,9 @@ type GraftErrorCode =
   | "E_INVALID_NAME" | "E_BACKPRESSURE" | "E_MESSAGE_TOO_LARGE" | "E_PROTOCOL" | "E_PROTOCOL_VERSION"
   // 注册表/加载/实例（Host 本地）
   | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
-  | "E_RUNTIME_UNSUPPORTED"   // 运行域不可用：detail.reason = "sw-unavailable" | "storage-blocked" | …（01 §9）
+  | "E_RUNTIME_UNSUPPORTED"   // 运行域不可用：detail.reason = "storage-blocked" | "sw-unavailable" | "opener-blocked" | "popup-blocked" | …（01 §9.1、§10.4）
   | "E_SINGLE_INSTANCE"       // 清单 instances.multiple: false 且 Host 策略选择拒绝第二个实例
+  | "E_UNSUPPORTED_OPERATION" // 实例当前模式不支持该操作：tab 模式的 hibernate/moveTo
   // 存储（03，detail.errno 给 POSIX 名）
   | "E_STORAGE_NOT_FOUND" | "E_STORAGE_EXISTS" | "E_STORAGE_NOT_DIR" | "E_STORAGE_IS_DIR" | "E_STORAGE_NOT_EMPTY"
   | "E_STORAGE_INVALID" | "E_STORAGE_DENIED" | "E_STORAGE_BUSY" | "E_STORAGE_CONFLICT" | "E_STORAGE_QUOTA"
@@ -440,7 +448,8 @@ export const Erp = defineContract("erp", {
 ```
 
 - 采用 **Standard Schema** 接口（zod 3.24+、valibot 1.0、arktype 已实现），Graft 不依赖任何 schema 库。
-- 校验位置：**被调用方**校验入参（防御不可信 App）、调用方可选校验返回值（`validateReturns: true`，开发期开启）。Host 暴露给不可信 App 的方法强烈建议带 schema。
+- 校验位置：**被调用方**以契约 expose 时校验入参（防御不可信 App），实现拿到的是 schema 的输出（可做转换）；**调用方**经契约 `remote(target, Contract)` 调用时校验返回值（契约声明了 `returns` 才校验；不经契约的 `call` 不校验）。失败为 `E_SERIALIZE`，`detail.issues` 为 `[{ at: "args[i]" | "result", message, path? }]`；异步 validate 同样支持。两侧各自防御对方，Host 暴露给不可信 App 的方法强烈建议带 schema。
+- 体积：App SDK 的校验代码是按需加载的独立 chunk（`@graftweb/protocol/standard-schema`），契约没有 schema 的 App 不会加载它。
 - schema 还可导出为 JSON Schema（库支持时），用于生成给 AI 的 API 描述（§SDK.7.2）。
 
 ### SDK.5.4 跨 App 的类型共享
@@ -575,6 +584,8 @@ sequenceDiagram
 ### SDK.7.4 开发与预览
 
 `@graftweb/vite-plugin` dev 模式：在 App 的 dev server 上叠加一个"模拟 Host"页（`/__graft/dev`），用 iframe 加载 App 本身，提供 Host 方法桩（从契约生成，返回 schema 示例数据或由 `graft.dev.ts` 实现）、内存存储、事件面板。WebPod 中跑 `vite dev` 后通过 `pod.net.expose` 预览即可看到该页。
+
+以 `localhost` 打开时，模拟 Host 把 App 放在它自己的源 `http://{app}.localhost:<port>`（同一 dev server，`{app}` 为 01 §3.2 的源键）：iframe 的 `sandbox`/`allow` 与 CSP（含 `frame-ancestors`）按清单所请求的授权生成，并带 01 §5.4 的安全响应头，使跨源、CSP、存储分区与生产一致；SW、COEP 与清单 `headers` 规则不模拟。以其他名字打开（局域网地址、`pod.net.expose` 的域名）时没有可用子域，App 与模拟 Host 同源；`graft({ dev: { appOrigin: "same" } })` 也如此。
 
 ### SDK.7.5 运行时诊断回传
 

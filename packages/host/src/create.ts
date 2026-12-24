@@ -96,6 +96,8 @@ export function capRuntime(runtime: Runtime, caps: { sandbox?: string; allow?: s
   return {
     prewarm: (app) => runtime.prewarm(app),
     plan: async (app, o) => capPlan(await runtime.plan(app, o), caps),
+    ...(runtime.check ? { check: () => runtime.check!() } : {}),
+    ...(runtime.onLoadError ? { onLoadError: (fn: Parameters<NonNullable<Runtime["onLoadError"]>>[0]) => runtime.onLoadError!(fn) } : {}),
   };
 }
 

@@ -15,8 +15,9 @@ import { GraftError } from "@graftweb/protocol";
 /* The parts of sqlite-wasm used here (typed loosely: it is a peer dependency). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sqlite3 = any;
+/** The database object of sqlite-wasm's oo1 API. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type OoDb = any;
+export type OoDb = any;
 
 export interface OpenOptions {
   /** Most milliseconds between a change and its write to storage (default 50). */

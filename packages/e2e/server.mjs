@@ -15,7 +15,7 @@ const hostOrigin = "http://localhost:" + port;
 async function hostBundle(entry) {
   const r = await build({
     entryPoints: [here(entry)], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline",
-    alias: { "@graftweb/protocol": here("../protocol/src/index.ts") },
+    alias: { "@graftweb/protocol/standard-schema": here("../protocol/src/standard-schema.ts"), "@graftweb/protocol": here("../protocol/src/index.ts") },
   });
   return r.outputFiles[0].contents;
 }
@@ -24,6 +24,7 @@ const pages = { "/": hostBundle("./src/host-page.ts"), "/full": hostBundle("./sr
 
 // The storage test page and its worker (tests/storage.spec.ts).
 const storageAlias = {
+  "@graftweb/protocol/standard-schema": here("../protocol/src/standard-schema.ts"),
   "@graftweb/protocol": here("../protocol/src/index.ts"),
   "@graftweb/app/storage": here("../app/src/storage/index.ts"),
 };

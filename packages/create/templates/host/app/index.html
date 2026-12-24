@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hello</title>
+<p id="greeting">Connecting…</p>
+<script type="module">
+  // An app of its own origin, in an iframe of the host: the SDK comes from the runtime origin.
+  import { connect } from "/__graft/sdk/app.js";
+
+  const app = await connect();
+  document.getElementById("greeting").textContent = await app.call("host", "demo.greet", app.context.params.name);
+  app.expose("app.ping", () => "pong");
+  app.ready();
+</script>

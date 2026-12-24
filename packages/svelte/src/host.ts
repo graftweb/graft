@@ -7,7 +7,7 @@ import { readable, type Readable } from "svelte/store";
 import type { AppInstance, EventContext, ExposeOptions, GraftHost, InstanceState, MountOptions, SubscribeOptions } from "@graftweb/host";
 import { untilDestroyed } from "./lifetime.js";
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 export const GRAFT_HOST = Symbol("graft.host");
 

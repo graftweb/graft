@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const VERSION = "0.0.0";
-export const TEMPLATES = ["vite-ts", "vanilla"] as const;
+export const TEMPLATES = ["vite-ts", "react", "vue", "svelte", "vanilla", "host"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 export interface ScaffoldOptions {

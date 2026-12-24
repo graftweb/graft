@@ -18,7 +18,7 @@ Calls, events and streams between the host and apps.
 | [`E_TARGET_UNAVAILABLE`](#e_target_unavailable) | The target is not running and is not started for the call (`policy.onDemand`, the manifest's `activation`), the instance was terminated, or the host was disposed. |
 | [`E_HIBERNATED`](#e_hibernated) | The target is hibernated and may not be woken for this call. |
 | [`E_NOT_FOUND_APP`](#e_not_found_app) | No app with that id is installed, it has no such version, or an id given as a draft is not one. |
-| [`E_SERIALIZE`](#e_serialize) | A value cannot be sent: structured clone refused it (functions, DOM nodes, class instances with behavior). |
+| [`E_SERIALIZE`](#e_serialize) | A value cannot be sent, or does not match its contract: structured clone refused it (functions, DOM nodes, class instances with behavior), a value failed the contract's Standard Schema (`method({ args, returns })`), or a built-in Graft method got arguments of the wrong form. |
 | [`E_REMOTE`](#e_remote) | The handler on the other side threw an error that is not a `GraftError`. |
 | [`E_RESERVED`](#e_reserved) | A method, event or contract namespace is in `graft.*`, which Graft keeps for itself. |
 | [`E_EXISTS`](#e_exists) | The same instance (or the host) exposes a method it already exposes, or an instance id is already in use. |
@@ -86,10 +86,11 @@ No app with that id is installed, it has no such version, or an id given as a dr
 
 ### E_SERIALIZE
 
-A value cannot be sent: structured clone refused it (functions, DOM nodes, class instances with behavior). Also arguments of the wrong form for some of Graft's own methods.
+A value cannot be sent, or does not match its contract: structured clone refused it (functions, DOM nodes, class instances with behavior), a value failed the contract's Standard Schema (`method({ args, returns })`), or a built-in Graft method got arguments of the wrong form.
 
-- **Raised by:** The sending side, when it posts the message.
-- **What to do:** Send plain data: objects, arrays, strings, numbers, dates, maps, sets, Blobs and ArrayBuffers.
+- **Raised by:** The sending side, when it posts the message; for schemas, the side that exposes the contract (arguments) and the side that calls through `remote(target, Contract)` (the result).
+- **What to do:** Send plain data: objects, arrays, strings, numbers, dates, maps, sets, Blobs and ArrayBuffers. For a schema failure, `detail.issues` says which value failed and why; fix the caller (arguments) or the implementation (result).
+- **`detail`:** `issues`, for a schema failure: `[{ at: "args[0]" | "result", message, path? }]`.
 
 ### E_REMOTE
 
@@ -157,9 +158,10 @@ The host's registry, the runtime origin and running instances.
 | [`E_MANIFEST_INVALID`](#e_manifest_invalid) | The package's `graft.json` is missing or not valid. |
 | [`E_PACKAGE_INVALID`](#e_package_invalid) | The package is not valid beyond its manifest (a file the manifest names is missing, a path is not allowed, the archive is malformed), or a stored package lost a file. |
 | [`E_RUNTIME_UNREACHABLE`](#e_runtime_unreachable) | The runtime origin could not load the app: its loader page did not load or failed, so the instance never booted. |
-| [`E_RUNTIME_UNSUPPORTED`](#e_runtime_unsupported) | This browser cannot run apps here: no service worker in the runtime origin's frame, or third-party storage blocked (Firefox with third-party cookies blocked, private windows). |
+| [`E_RUNTIME_UNSUPPORTED`](#e_runtime_unsupported) | This browser cannot run apps here: third-party storage blocked in the runtime origin's frame (Firefox blocking all third-party cookies, Safari blocking all cookies), no service worker (Firefox private windows), or, for `host.openTab`, no way to reach the tab. |
 | [`E_CRASHED`](#e_crashed) | The instance did not become ready in time (`policy.readyTimeoutMs`, 15 s by default: the app never called `app.ready()`), or it crashed. |
 | [`E_SINGLE_INSTANCE`](#e_single_instance) | The manifest says `instances.multiple: false`, an instance runs, and `policy.singleInstance` is `"reject"` (by default the host returns the running instance instead). |
+| [`E_UNSUPPORTED_OPERATION`](#e_unsupported_operation) | The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move. |
 
 ### E_MANIFEST_INVALID
 
@@ -187,11 +189,11 @@ The runtime origin could not load the app: its loader page did not load or faile
 
 ### E_RUNTIME_UNSUPPORTED
 
-This browser cannot run apps here: no service worker in the runtime origin's frame, or third-party storage blocked (Firefox with third-party cookies blocked, private windows). With Tauri: a runtime provider this platform does not support.
+This browser cannot run apps here: third-party storage blocked in the runtime origin's frame (Firefox blocking all third-party cookies, Safari blocking all cookies), no service worker (Firefox private windows), or, for `host.openTab`, no way to reach the tab. With Tauri: a runtime provider this platform does not support.
 
-- **Raised by:** The runtime origin's loader, which reports to the host; `@graftweb/host-tauri`.
-- **What to do:** Tell the user; `detail.reason` says why. Opening the host in a normal window, or the app in a tab of its own, usually works.
-- **`detail`:** `reason`: `"sw-unavailable"`, `"storage-blocked"` or `"sw-not-controlling"`.
+- **Raised by:** The runtime origin's loader, which reports to the host; `host.openTab`; `@graftweb/host-tauri`.
+- **What to do:** `host.checkRuntime()` tells before the user opens an app. Tell the user what `detail.reason` means: with `"storage-blocked"` offer to open the app in a tab of its own (`host.openTab`, from a click); with `"sw-unavailable"` ask for a normal window. See docs/guide/runtime-unsupported.md.
+- **`detail`:** `reason`: `"storage-blocked"`, `"sw-unavailable"`, `"sw-not-controlling"`, `"cache-unreadable"`, `"opener-blocked"` (the host page's Cross-Origin-Opener-Policy cuts a tab off) or `"popup-blocked"` (`host.openTab` outside a click).
 
 ### E_CRASHED
 
@@ -206,6 +208,13 @@ The manifest says `instances.multiple: false`, an instance runs, and `policy.sin
 
 - **Raised by:** `host.mount` and `host.launch`.
 - **What to do:** Use the running instance (`host.instances`), or terminate it first.
+
+### E_UNSUPPORTED_OPERATION
+
+The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move.
+
+- **Raised by:** The host's instance: `hibernate()` and `moveTo()` of a tab instance.
+- **What to do:** Check `instance.mode` first. To end a tab instance, call `terminate()`, which closes its tab.
 
 ## Storage
 

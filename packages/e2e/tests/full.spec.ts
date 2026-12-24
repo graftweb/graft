@@ -93,6 +93,25 @@ test("hibernate and resume reopen the app directly", async ({ page }) => {
   expect(await page.evaluate((id) => fullTest.call(id, "s.ping"), m.id)).toBe("pong");
 });
 
+test("an app checks the arguments of its contract methods, with a chunk only such apps load", async ({ page }) => {
+  const sdk = new Set<string>();
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/__graft/sdk/")) sdk.add(u.pathname); });
+  await open(page);
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.schema", "1.0.0", [
+    "import { defineContract, method } from '/__graft/sdk/app.js';",
+    "const int = { '~standard': { version: 1, vendor: 'e2e', validate: (v) => Number.isInteger(v) ? { value: v } : { issues: [{ message: 'not an integer' }] } } };",
+    "const M = defineContract('m', { methods: { half: method({ args: [int] }) } });",
+    "const app = await connect();",
+    "app.expose(M, { half: (n) => n / 2 });",
+    "app.ready();",
+  ].join("\n")));
+  const m = await page.evaluate(() => fullTest.mount("com.e2e.schema"));
+  expect(await page.evaluate((id) => fullTest.call(id, "m.half", 4), m.id)).toBe(2);
+  const bad = await page.evaluate((id) => fullTest.call(id, "m.half", 1.5).then(() => "ok", (e) => e.code + " " + e.detail?.issues?.[0]?.message), m.id);
+  expect(bad).toBe("E_SERIALIZE not an integer");
+  expect([...sdk].some((p) => p.startsWith("/__graft/sdk/chunks/schemas-"))).toBe(true);
+});
+
 test("the SDK's storage chunk loads only for apps that use storage", async ({ page }) => {
   const sdkFiles = new Map<string, Set<string>>();
   page.on("request", (r) => {
@@ -122,6 +141,7 @@ test("the SDK's storage chunk loads only for apps that use storage", async ({ pa
   const without = withStorage === a ? b! : a!;
   expect(withStorage.some((n) => n.startsWith("chunks/storage-"))).toBe(true);
   expect(without.some((n) => n.startsWith("chunks/storage-"))).toBe(false);
+  expect([...a!, ...b!].some((n) => n.startsWith("chunks/schemas-"))).toBe(false);
   expect(without).toContain("app.js");
   const headers = await page.frameLocator("#" + plain.frameId).locator("body").evaluate(async () => {
     const r = await fetch("/__graft/sdk/app.js");
