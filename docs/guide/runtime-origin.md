@@ -78,4 +78,4 @@ The runtime origin is a third-party frame. Chromium, Firefox and Safari give it 
 
 ## Tauri
 
-In a Tauri app the runtime origin can be a custom protocol instead of a web site (`runtime.provider`); the design describes it in [01 §10.2](../design/01-package-loading.md).
+In a Tauri app the runtime origin can be a custom protocol instead of a web site (`runtime.provider`); the design describes it in [01 §10.2](../design/en/01-package-loading.md).

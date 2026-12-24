@@ -48,4 +48,4 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | `@graftweb/host-tauri` | hosts in Tauri: apps served by a custom protocol, one origin per app, storage on disk |
 | `@graftweb/devtools` | a debugging panel for host pages: instances, calls, subscriptions, messages, storage, errors |
 
-The design behind all this is in [docs/design](../design/README.md) (in Chinese).
+The design behind all this is in [docs/design](../design/en/README.md) (translated from the [Chinese original](../design/README.md)).
