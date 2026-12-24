@@ -713,6 +713,8 @@ sequenceDiagram
 | 同 App 第二个实例（SW 已激活、包已缓存） | 29 | 43 | 78 |
 | 终止后再打开（温） | 39 | 46 | 69 |
 
+真实 Safari 27.3（macOS，Apple Silicon，经 safaridriver，01 §13.1；存储引擎在页面 / Worker 各测一次）：冷 38 / 39（loaderConnected 12 / 14），第二个实例 10 / 8，温 8 / 8。
+
 内存与进程数：所有浏览器进程的 PSS 之和（MiB，括号内为每 App 增量），分号后为进程数；最小 App。“每 App 一站点”即运行域入 PSL 的情形（01 §3.3 方案 B），“同站”是默认部署（方案 A）：
 
 | App 数 | Chromium 每 App 一站点 | Chromium 同站 | Firefox 每 App 一站点 | Firefox 同站 | WebKit 每 App 一站点 | WebKit 同站 |
