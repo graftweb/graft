@@ -13,7 +13,7 @@
 | [03-storage.md](03-storage.md) | 存储后端抽象、应用私有域与命名共享域、面向对象文件 API、大文件与零拷贝、并发与锁、多标签页、配额、变更通知 |
 | [04-sdk.md](04-sdk.md) | Host SDK / App SDK 完整 API、类型化契约、npm 包划分、框架绑定、AI 生成 App 的友好性、资源与性能分析 |
 | [appendix-api-alignment.md](appendix-api-alignment.md) | API 命名、错误码与跨章约定的权威对照表（各章冲突时以此为准） |
-| [en/](en/glossary.md) | 英文译本（逐章进行中，以中文版为准；术语见 en/glossary.md） |
+| [en/](en/README.md) | 英文译本（以中文版为准；术语见 [en/glossary.md](en/glossary.md)） |
 
 ## 1. 背景与目标
 

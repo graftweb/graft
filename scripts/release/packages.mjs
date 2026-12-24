@@ -29,3 +29,7 @@ export const VERSION_CONSTANTS = [
   ["runtime/src/version.ts", "export const VERSION"],
   ["create/src/index.ts", "export const VERSION"],
 ];
+
+// Rust crates released with the npm packages, at the same version (packages/<file>): published to crates.io by
+// .github/workflows/crate.yml.
+export const CRATES = ["host-tauri/tauri-plugin/Cargo.toml"];
