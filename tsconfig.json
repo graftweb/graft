@@ -34,6 +34,9 @@
       "@graftweb/pack/*": [
         "packages/pack/src/*"
       ],
+      "@graftweb/runtime/node": [
+        "packages/runtime/src/node.ts"
+      ],
       "@graftweb/react/*": [
         "packages/react/src/*"
       ]

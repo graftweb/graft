@@ -34,12 +34,12 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | `@graftweb/host` | `createHost`, the registry, instances, the router, the storage service; `@graftweb/host/element` for `<graft-app>` |
 | `@graftweb/app` | `connect` and everything an app does; `@graftweb/app/storage` is loaded on first use |
 | `@graftweb/protocol` | errors, contracts (`defineContract`), the manifest's types and JSON Schema |
-| `@graftweb/runtime` | the runtime origin's static site |
+| `@graftweb/runtime` | the runtime origin's static site; `graft-runtime serve`, one for local development |
 | `@graftweb/react` | React bindings (`/host`, `/app`) |
 | `@graftweb/vue` | Vue bindings (`/host`, `/app`) |
 | `@graftweb/svelte` | Svelte bindings: an action and stores (`/host`, `/app`) |
 | `@graftweb/pack` | build and check packages, in the browser or with the `graft` command |
-| `@graftweb/vite-plugin` | `graft.json`, a simulated host in development, a `.graft` on build |
+| `@graftweb/vite-plugin` | `graft.json`, a simulated host in development, a `.graft` on build; `graftRuntime()`, a local runtime origin for hosts |
 | `@graftweb/create` | `npm create @graftweb` |
 | `@graftweb/app-fs` | a `node:fs/promises`-style API over app storage |
 | `@graftweb/sqlite` | SQLite (the official sqlite-wasm build) on app storage |

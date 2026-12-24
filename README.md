@@ -13,12 +13,12 @@ Status: in development. Guide: [docs/guide](docs/guide/README.md). Design: [docs
 | [`@graftweb/host`](packages/host) | Host SDK, and `<graft-app>` (`@graftweb/host/element`) |
 | [`@graftweb/app`](packages/app) | App SDK |
 | [`@graftweb/protocol`](packages/protocol) | Shared protocol, contracts, manifest and error types |
-| [`@graftweb/runtime`](packages/runtime) | Runtime origin: loader and service worker |
+| [`@graftweb/runtime`](packages/runtime) | Runtime origin: loader and service worker; `graft-runtime serve` for local development |
 | [`@graftweb/react`](packages/react) | React bindings |
 | [`@graftweb/vue`](packages/vue) | Vue bindings |
 | [`@graftweb/svelte`](packages/svelte) | Svelte bindings |
 | [`@graftweb/pack`](packages/pack) | Build and check packages; the `graft` command |
-| [`@graftweb/vite-plugin`](packages/vite-plugin) | Vite plugin: manifest, simulated host, `.graft` on build |
+| [`@graftweb/vite-plugin`](packages/vite-plugin) | Vite plugin: manifest, simulated host, `.graft` on build; a local runtime origin for hosts |
 | [`@graftweb/create`](packages/create) | `npm create @graftweb` |
 | [`@graftweb/app-fs`](packages/app-fs) | `node:fs/promises`-style API over app storage |
 | [`@graftweb/sqlite`](packages/sqlite) | SQLite (the official sqlite-wasm build) on app storage |

@@ -11,6 +11,7 @@ export default defineConfig({
       { find: /^@graftweb\/host\/internal$/, replacement: path("host/src/internal.ts") },
       { find: /^@graftweb\/host\/element$/, replacement: path("host/src/element.ts") },
       { find: /^@graftweb\/pack\/node$/, replacement: path("pack/src/node.ts") },
+      { find: /^@graftweb\/runtime\/node$/, replacement: path("runtime/src/node.ts") },
       { find: /^@graftweb\/app\/storage$/, replacement: path("app/src/storage/index.ts") },
       { find: /^@graftweb\/protocol$/, replacement: src("protocol") },
       { find: /^@graftweb\/app$/, replacement: src("app") },
