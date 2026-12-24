@@ -148,10 +148,10 @@ export const ERROR_INFO: Record<GraftErrorCode, ErrorInfo> = {
   },
   E_RUNTIME_UNSUPPORTED: {
     area: "apps",
-    meaning: "This browser cannot run apps here: third-party storage blocked in the runtime origin's frame (Firefox blocking all third-party cookies, Safari blocking all cookies), no service worker (Firefox private windows), or, for `host.openTab`, no way to reach the tab. With Tauri: a runtime provider this platform does not support.",
-    thrownBy: "The runtime origin's loader, which reports to the host; `host.openTab`; `@graftweb/host-tauri`.",
-    handle: "`host.checkRuntime()` tells before the user opens an app. Tell the user what `detail.reason` means: with `\"storage-blocked\"` offer to open the app in a tab of its own (`host.openTab`, from a click); with `\"sw-unavailable\"` ask for a normal window. See docs/guide/runtime-unsupported.md.",
-    detail: "`reason`: `\"storage-blocked\"`, `\"sw-unavailable\"`, `\"sw-not-controlling\"`, `\"cache-unreadable\"`, `\"opener-blocked\"` (the host page's Cross-Origin-Opener-Policy cuts a tab off) or `\"popup-blocked\"` (`host.openTab` outside a click).",
+    meaning: "This browser cannot run apps here: third-party storage blocked in the runtime origin's frame (Firefox blocking all third-party cookies), storage blocked for the host page itself (Safari blocking all cookies: `createHost` fails), no service worker (Firefox private windows), or, for `host.openTab`, no way to reach the tab. With Tauri: a runtime provider this platform does not support.",
+    thrownBy: "The runtime origin's loader, which reports to the host; `createHost`; `host.openTab`; `@graftweb/host-tauri`.",
+    handle: "`host.checkRuntime()` tells before the user opens an app. Tell the user what `detail.reason` means: with `\"storage-blocked\"` offer to open the app in a tab of its own (`host.openTab`, from a click), except from `createHost` (`where: \"host\"`), where nothing runs and the user has to allow the site storage; with `\"sw-unavailable\"` ask for a normal window. See docs/guide/runtime-unsupported.md.",
+    detail: "`reason`: `\"storage-blocked\"`, `\"sw-unavailable\"`, `\"sw-not-controlling\"`, `\"cache-unreadable\"`, `\"opener-blocked\"` (the host page's Cross-Origin-Opener-Policy cuts a tab off) or `\"popup-blocked\"` (`host.openTab` outside a click); from `createHost`, `where: \"host\"` as well.",
   },
   E_CRASHED: {
     area: "apps",
