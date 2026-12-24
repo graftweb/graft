@@ -57,7 +57,8 @@ export type ChannelEvent =
   | { type: "connected"; instanceId: InstanceId; role: "loader" | "app"; docSeq: number; contentHash?: string }
   | { type: "ready"; instanceId: InstanceId; docSeq: number }
   | { type: "disconnected"; instanceId: InstanceId; reason?: string }
-  | { type: "unresponsive"; instanceId: InstanceId }
+  | { type: "unresponsive"; instanceId: InstanceId; silentMs?: number }
+  | { type: "responsive"; instanceId: InstanceId; silentMs?: number }
   | { type: "diag"; instanceId: InstanceId; items: DiagEntry[] };
 
 export interface DiagEntry {
@@ -114,6 +115,8 @@ export interface RouterOptions {
   onDemand(appId: AppId, instanceId?: InstanceId): Promise<boolean>;
   /** The host window the router listens on for hello messages. */
   window?: unknown;
+  /** How long an app document may leave a ping unanswered before it is unresponsive; 0: never. */
+  watchdogMs?: number;
 }
 
 /** What the router holds, for tools (docs/design/04 §SDK.3.6). */

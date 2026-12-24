@@ -40,9 +40,18 @@ export interface HostPolicy {
    * pages carry a CSP of their own that is not as strict.
    */
   enforceCsp?: boolean;
+  /**
+   * The watchdog (docs/design/04 §SDK.8.4): an app document that leaves a ping unanswered for timeoutMs (default
+   * 10 000; 0 turns the watchdog off) is unresponsive: its main thread is stuck or busy. The instance reports it
+   * (on("unresponsive"), onLifecycle("unresponsive")) and, when it answers again, on("responsive"). action
+   * "terminate" also terminates it; the default "report" leaves the decision to the host, because a busy app may
+   * still finish and terminating loses what it has not saved.
+   */
+  watchdog?: { timeoutMs?: number; action?: "report" | "terminate" };
 }
 
-export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand">> {
+export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "watchdog">> {
+  watchdog: { timeoutMs: number; action: "report" | "terminate" };
   canCall?: HostPolicy["canCall"];
   canSubscribe?: HostPolicy["canSubscribe"];
   onDemand?: HostPolicy["onDemand"];
@@ -69,12 +78,15 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
     storageQuota: { app: policy.storageQuota?.app ?? 100 * MiB, shared: policy.storageQuota?.shared ?? 500 * MiB },
     maxMessageBytes: policy.maxMessageBytes ?? 64 * MiB,
     enforceCsp: policy.enforceCsp ?? true,
+    watchdog: { timeoutMs: policy.watchdog?.timeoutMs ?? 10_000, action: policy.watchdog?.action ?? "report" },
   };
   if (policy.canCall) resolved.canCall = policy.canCall;
   if (policy.canSubscribe) resolved.canSubscribe = policy.canSubscribe;
   if (policy.onDemand) resolved.onDemand = policy.onDemand;
   if (resolved.maxLiveInstances < 1) throw new RangeError("maxLiveInstances must be at least 1");
   if (!(resolved.maxMessageBytes > 0)) throw new RangeError("maxMessageBytes must be positive");
+  if (!(resolved.watchdog.timeoutMs >= 0)) throw new RangeError("watchdog.timeoutMs must be 0 or more");
+  if (resolved.watchdog.action !== "report" && resolved.watchdog.action !== "terminate") throw new RangeError('watchdog.action must be "report" or "terminate"');
   if (resolved.callTimeoutMs > resolved.maxTimeoutMs) resolved.callTimeoutMs = resolved.maxTimeoutMs;
   return resolved;
 }
