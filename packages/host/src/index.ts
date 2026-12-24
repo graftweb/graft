@@ -9,11 +9,12 @@ export type {
   HostLifecycleEvents,
   InstanceDiagnostics,
   InstanceLifecycleEvent,
+  InstanceWatchdogEvent,
   LaunchOptions,
   MountOptions,
 } from "./host.js";
 export { AppInstance } from "./instance.js";
-export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings } from "./instance.js";
+export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings, WatchdogReport } from "./instance.js";
 export type { HostPolicy, SharedStoragePolicy } from "./policy.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";

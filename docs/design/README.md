@@ -128,7 +128,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 | 每个 App 实例内存 | 典型 SPA 20–60 MB；同站子域的 App 通常共享渲染进程（未来若入 PSL 则每 App 另加 15–80 MB）；每活跃 App 源一个 SW 5–15 MB | 默认同时存活 ≤ 8（桌面）/ ≤ 3（移动），LRU 休眠；懒加载 | 04 §SDK.8.1、§SDK.8.4 |
 | SDK 体积 | @graftweb/app ≤ 8 KB、@graftweb/host ≤ 20 KB（min+gzip） | 无依赖、可摇树；安装/解包按需加载 | 04 §SDK.2 |
 
-**主要资源风险**：App 总内存（及未来入 PSL 后的进程数）是主导项，由 `maxLiveInstances`、LRU 休眠、按需激活控制；Safari 没有完整站点隔离，App 死循环会卡住 Host，需要心跳看门狗与 terminate。
+**主要资源风险**：App 总内存（及未来入 PSL 后的进程数）是主导项，由 `maxLiveInstances`、LRU 休眠、按需激活控制；Safari 没有完整站点隔离，App 死循环会连 Host 一起卡住，这时看门狗也无法运行（04 §SDK.8.4），只能靠限制 App 来源和把重计算放进 Worker；有进程隔离的浏览器中，看门狗报告卡死的 App，可按策略 terminate。
 
 ## 6. 已确认的决策
 

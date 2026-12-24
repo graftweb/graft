@@ -14,6 +14,7 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | [React and `<graft-app>`](react.md) | use the React bindings or the custom element |
 | [Vue and Svelte](vue-svelte.md) | use the Vue or Svelte bindings |
 | [Apps written by AI](ai-apps.md) | let an assistant generate, check, preview and publish apps |
+| [Error codes](errors.md) | look up an error code: what raises it, what to do |
 
 ## The pieces
 

@@ -69,7 +69,9 @@ inst.on("state", (state) => console.log(state));      // loading → booting →
 console.log(await inst.call("hello.ping"));            // calls wait until the app is ready
 ```
 
-`mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
+`mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
+
+An app whose page stops answering for `policy.watchdog.timeoutMs` (default 10 s) is reported: `inst.on("unresponsive")`, `host.onLifecycle("unresponsive")`, and `inst.on("responsive")` when it answers again. By default the host decides what to do, for example by offering to wait or reload, since a busy app may still finish; `policy: { watchdog: { action: "terminate" } }` terminates it at once. Where an app runs in the host page's process (Safari, Firefox without Fission), an endless loop freezes the host page too, and no watchdog can act: see docs/design/04 §SDK.8.4.
 
 ## 5. Events
 

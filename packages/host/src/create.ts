@@ -27,6 +27,7 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
   const router = createRouter({
     window: env.window,
     ...(env.heartbeatMs !== undefined ? { heartbeatMs: env.heartbeatMs } : {}),
+    watchdogMs: policy.watchdog.timeoutMs,
     policy: routerPolicy(policy),
     limits: { messageBytes: policy.maxMessageBytes },
     debug: options.debug ?? false,

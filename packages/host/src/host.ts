@@ -96,11 +96,21 @@ export interface InstanceLifecycleEvent {
   state: InstanceState;
   prev: InstanceState;
 }
+/** The watchdog (policy.watchdog): an instance's document stopped answering, or answers again. */
+export interface InstanceWatchdogEvent {
+  instance: AppInstance;
+  /** How long its document had sent nothing. */
+  silentMs: number;
+  /** unresponsive only: policy.watchdog.action "terminate" terminates it now. */
+  terminated?: boolean;
+}
 export interface HostLifecycleEvents {
   installed: { app: InstalledApp };
   updated: { app: InstalledApp; previousVersion: string };
   uninstalled: { appId: AppId };
   instance: InstanceLifecycleEvent;
+  unresponsive: InstanceWatchdogEvent;
+  responsive: InstanceWatchdogEvent;
 }
 
 export interface InstanceDiagnostics {
@@ -108,6 +118,8 @@ export interface InstanceDiagnostics {
   appId: AppId;
   version: string;
   state: InstanceState;
+  /** The watchdog found its document stuck (policy.watchdog). */
+  unresponsive: boolean;
   keepAlive: boolean;
   lastActive: number;
   timings: AppInstance["timings"];
@@ -167,6 +179,7 @@ export class GraftHost {
     this.storage = parts.storage;
     this.#router = parts.router({
       policy: routerPolicy(this.policy),
+      watchdogMs: this.policy.watchdog.timeoutMs,
       debug: options.debug ?? false,
       logger: this.#logger,
       onDemand: (appId, instanceId) => this.#onDemand(appId, instanceId),
@@ -224,6 +237,8 @@ export class GraftHost {
         getApp: (id) => this.#getApp(id),
         context: (i) => this.#instanceContext(i),
         stateChanged: (i, s, p) => this.#stateChanged(i, s, p),
+        responsiveChanged: (i, unresponsive, r, terminated) =>
+          unresponsive ? this.#emitLifecycle("unresponsive", { instance: i, ...r, terminated }) : this.#emitLifecycle("responsive", { instance: i, ...r }),
       },
       {
         id: opts.instanceId ?? newInstanceId(),
@@ -475,6 +490,7 @@ export class GraftHost {
           appId: i.appId,
           version: i.version,
           state: i.state,
+          unresponsive: i.unresponsive,
           keepAlive: i.keepAlive,
           lastActive: i.lastActive,
           timings: i.timings,

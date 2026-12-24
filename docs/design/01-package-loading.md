@@ -179,7 +179,7 @@ interface FileEntry {
 | /__graft/env.json | 虚拟资源：hostOrigins、appId、version、contentHash、runtimeVersion | SW 生成（App SDK 校验 welcome 用，02） |
 | 其他任意路径 | App 的文件 | SW（来自包缓存）；SW 不在时服务器 catch-all 返回加载器页 |
 
-**catch-all 返回加载器页是自愈和"直达"的基础**：Host 永远可以直接让 iframe 指向 https://<key>.run/<route>。SW 与缓存就绪时直接出页面；SW 或缓存被清（ITP、用户清除数据、App 自己注销 SW、Shift+刷新绕过 SW）时，请求落到服务器得到加载器页，加载器向 Host 握手、补齐缓存、注册 SW 后 location.reload()——原 URL（pathname+search+hash）不变，深链接不丢。
+**catch-all 返回加载器页是自愈和"直达"的基础**：Host 永远可以直接让 iframe 指向 https://<key>.run/<route>。SW 与缓存就绪时直接出页面；SW 或缓存被清（ITP、用户清除数据、App 自己注销 SW、Shift+刷新绕过 SW）时，请求落到服务器得到加载器页，加载器向 Host 握手、补齐缓存、注册 SW 后 location.reload()——原 URL（pathname+search+hash）不变，深链接不丢。重载前加载器先问 SW 能否读到刚写好的索引（SW 对 current 消息的回答）；读不到时删掉两个缓存、重新写一遍再问一次，仍读不到则报 E_RUNTIME_UNSUPPORTED（cache-unreadable），而不是反复重载。这是为 WebKit：SW 注册被注销且其最后一个客户端离开后，此前已存在的缓存（graft-v1-meta / graft-v1-blobs）在该浏览器配置里再也到不了新注册的 SW——无论写什么，SW 都读不到，Host 刷新、新开标签页也一样；删除后新建的缓存则正常。实测于 Playwright WebKit（Linux），Safari 真机待验证。
 
 ### 3.5 运行域服务器配置
 
@@ -348,7 +348,7 @@ Host 记录"本分区内已送达某运行域源的 contentHash"（存于 Host �
 
 | code（detail.reason） | 原因 | 处理 |
 |---|---|---|
-| E_RUNTIME_UNSUPPORTED（sw-unavailable / storage-blocked / private-mode） | 浏览器不支持、第三方存储被阻止、私密模式（9.1） | Host 显示提示；可选新标签页模式（10.4）；不做 HTML 重写降级 |
+| E_RUNTIME_UNSUPPORTED（sw-unavailable / storage-blocked / private-mode / cache-unreadable） | 浏览器不支持、第三方存储被阻止、私密模式（9.1）；重建缓存后 SW 仍读不到包（3.4） | Host 显示提示；可选新标签页模式（10.4）；不做 HTML 重写降级 |
 | E_STORAGE_QUOTA（runtime-cache） | 运行域分区配额不足 | 先 GC 无 client 的旧版本重试一次；仍失败则报告 |
 | E_RUNTIME_UNREACHABLE（host-rejected） | Host 源不在 runtime.json | 报告，提示运行域部署配置 |
 | E_PROTOCOL_VERSION（runtime-incompatible） | requires.graft 与运行域运行时版本不符 | Host 改用另一运行时版本目录（运行域可按主版本分目录托管） |
@@ -587,7 +587,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 环境：Playwright 1.49 自带的 Chromium 131、Firefox 132、WebKit 18.2（Linux，无头），Host 在 http://localhost，运行域在 http://<key>.localhost（每个 key 是独立站点，第三方上下文，安全上下文）。用例在 packages/e2e/tests：loading.spec.ts 为功能，measure.spec.ts 为测量（GRAFT_MEASURE=1 时运行）。本机回环，没有网络往返，时延只反映浏览器内的开销。
 
-**功能**（loading.spec.ts，三引擎全部通过）：冷启动经加载器到深链接；直达；SPA 回退、cleanUrls、目录重定向、404 页；Range（206/416）；缓存与 SW 被清后原地自愈；旧实例在新版本成为 current 后仍取到旧版本文件；两个 App 不同源、互相不可访问；prefetch。
+**功能**（loading.spec.ts，三引擎全部通过）：冷启动经加载器到深链接；直达；SPA 回退、cleanUrls、目录重定向、404 页；Range（206/416）；缓存与 SW 被清后原地自愈；只有 SW 被注销、缓存还在时同样自愈（WebKit 上要重建缓存，见 3.4）；旧实例在新版本成为 current 后仍取到旧版本文件；两个 App 不同源、互相不可访问；prefetch。
 
 **resultingClientId**：三引擎都在 iframe 导航的 FetchEvent 上给出 resultingClientId，且与随后该文档发出的子资源请求的 clientId 一致，8.2 的按 client 绑定版本在三引擎上精确成立，无需退化方案。实现中发现：导航刚绑定的 client 在文档运行前不在 clients.matchAll 结果里，回收必须给新绑定留宽限（5.2）。
 
@@ -671,4 +671,4 @@ interface RuntimeProvider {
 // 内置：swRuntime({ origin, originSalt })、tauriProtocolRuntime({ scheme })、devRuntime({ port })
 ~~~
 
-本章使用的新增错误码：E_RUNTIME_UNSUPPORTED（detail.reason："sw-unavailable" | "storage-blocked" | "private-mode"）、E_SINGLE_INSTANCE（均已列入附录码表）。
+本章使用的新增错误码：E_RUNTIME_UNSUPPORTED（detail.reason："sw-unavailable" | "storage-blocked" | "private-mode" | "cache-unreadable"）、E_SINGLE_INSTANCE（均已列入附录码表）。

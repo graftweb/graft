@@ -71,7 +71,9 @@ describe("storage export and import", () => {
 
     const dst = await storage.domain("app:c.app").root();
     await dst.file("f.txt").writeText("before");
-    const at = new TextDecoder().decode(bytes).indexOf("original text");
+    // A byte offset: decoding the archive as text would shift it after any byte that is not UTF-8 (CRCs, DOS dates).
+    const needle = new TextEncoder().encode("original text");
+    const at = bytes.findIndex((_, i) => needle.every((b, j) => bytes[i + j] === b));
     const damaged = bytes.slice();
     damaged[at] = "X".charCodeAt(0);
     expect(await code(storage.import("app:c.app", new Blob([damaged])))).toBe("E_STORAGE_INVALID");

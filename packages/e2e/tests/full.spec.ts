@@ -177,15 +177,16 @@ const widening = (hostOrigin: string) => [
 ].join("\n");
 
 test("without enforceCsp, an app can widen the CSP of its next load", async ({ page, baseURL, browserName }) => {
-  // In Playwright's WebKit the reopened document's module scripts never run after this; the attack is shown elsewhere.
-  test.skip(browserName === "webkit", "WebKit does not run the reopened app after it dropped its service worker");
   await open(page, "enforceCsp=0");
   await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.widen", "1.0.0", widening(new URL(baseURL!).origin)));
   const m = await page.evaluate(() => fullTest.mount("com.e2e.widen"));
   expect(await page.locator("#" + m.frameId).getAttribute("csp")).toBeNull();
   await page.evaluate((id) => fullTest.hibernate(id), m.id);
   await page.evaluate((id) => fullTest.resume(id), m.id);
-  expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen", "greet leaked from com.e2e.widen"]);
+  // WebKit: the caches from before the registration went away do not reach the new worker, so the loader writes the
+  // package again into new ones, and the widened index goes with the old caches.
+  const second = browserName === "webkit" ? "blocked" : "leaked";
+  expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen", "greet " + second + " from com.e2e.widen"]);
 });
 
 test("with enforceCsp, Chromium refuses a document whose CSP the app widened", async ({ page, baseURL, browserName }) => {
