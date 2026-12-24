@@ -12,7 +12,7 @@
 |---|---|
 | [README.md](README.md) (this one) | background and goals, overall architecture, key decisions, security model, resources and performance summary, decisions to confirm, implementation roadmap, terms |
 | [01-package-loading.md](01-package-loading.md) | app packages and the `graft.json` manifest, runtime origin isolation, iframe configuration, the loader and service worker, versions and caching, browser differences, Tauri |
-| [02-communication.md](../02-communication.md) | channels and the handshake, the wire protocol, method RPC, events (awaited/cancelable/forwarded on demand), identity and allow lists, streams and backpressure |
+| [02-communication.md](02-communication.md) | channels and the handshake, the wire protocol, method RPC, events (awaited/cancelable/forwarded on demand), identity and allow lists, streams and backpressure |
 | [03-storage.md](../03-storage.md) | the storage backend abstraction, private and named shared domains, the object file API, large files and zero copy, concurrency and locks, multiple tabs, quotas, change notifications |
 | [04-sdk.md](04-sdk.md) | the complete Host SDK / App SDK API, typed contracts, npm packages, framework bindings, friendliness to AI-generated apps, resource and performance analysis |
 | [appendix-api-alignment.md](../appendix-api-alignment.md) | the authoritative table of API names, error codes and conventions across chapters (it wins when chapters disagree) |
