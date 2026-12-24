@@ -57,7 +57,7 @@ Package it: `npx graft pack <dir>` (@graftweb/pack), or `vite build` with @graft
 
 ## Errors
 
-Every failure is a GraftError with a stable `code` and often a `hint`: E_NOT_FOUND_METHOD (missing, or not allowed), E_ACCESS_DENIED, E_TIMEOUT, E_ABORTED, E_DISCONNECTED, E_TARGET_UNAVAILABLE, E_HIBERNATED, E_SERIALIZE (not cloneable), E_REMOTE (the other side threw), E_INVALID_NAME, E_RESERVED, E_STORAGE_* (detail.errno).
+Every failure is a GraftError with a stable `code` and often a `hint`: E_NOT_FOUND_METHOD (missing, or not allowed), E_ACCESS_DENIED, E_TIMEOUT, E_ABORTED, E_DISCONNECTED, E_TARGET_UNAVAILABLE, E_HIBERNATED, E_SERIALIZE (not cloneable), E_REMOTE (the other side threw), E_INVALID_NAME, E_RESERVED, E_STORAGE_* (detail.errno). Every code, with what to do: https://github.com/graftweb/graft/blob/main/docs/guide/errors.md
 
 ## Rules
 

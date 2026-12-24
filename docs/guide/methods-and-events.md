@@ -115,4 +115,4 @@ Options: `subscriberTimeoutMs` (3 s per subscriber), `onError` (`"continue"` —
 | `E_INVALID_NAME`, `E_RESERVED`, `E_EXISTS`, `E_BACKPRESSURE` | bad name, `graft.*`, registered twice, too much in flight |
 | `E_MESSAGE_TOO_LARGE` | a message over the host's size limit (64 MiB by default; `transfer()` buffers do not count) |
 
-The full table is in the [design appendix](../design/appendix-api-alignment.md).
+Every code, what raises it and what to do about it: [Error codes](errors.md).

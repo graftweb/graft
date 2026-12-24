@@ -26,7 +26,8 @@
     "test:watch": "vitest",
     "test:e2e": "npm test -w @graftweb/e2e",
     "bench": "npm run bench -w @graftweb/e2e",
-    "size": "node scripts/size.mjs"
+    "size": "node scripts/size.mjs",
+    "docs": "node scripts/docs.mjs"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

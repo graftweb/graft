@@ -25,7 +25,10 @@ npm install
 npm run build       # every package, protocol first
 npm run typecheck   # the whole repository, sources and tests
 npm test            # unit tests (vitest)
+npm run docs        # docs/guide/errors.md from packages/protocol/src/error-info.ts (CI checks it: npm run docs -- --check)
 ```
+
+A new error code needs its entry in `packages/protocol/src/error-info.ts` (the build fails without one), then `npm run build && npm run docs`.
 
 ## Conventions
 
