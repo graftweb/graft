@@ -1,4 +1,4 @@
-// The public runtime origin: https://<key>.graftrun.top/ (docs/design/01 §3.3). Build the runtime first
+// The public runtime origin, https://<key>.graftrun.top/ (docs/design/01 §3.3); graftweb/graftrun deploys it from npm. Build the runtime first
 // (npm run build at the repository root), then: npx wrangler deploy --config packages/runtime/deploy/cloudflare/wrangler.jsonc
 // DNS: a proxied wildcard record for *.graftrun.top (the route below needs it); Universal SSL covers *.graftrun.top.
 {

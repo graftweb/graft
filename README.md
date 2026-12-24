@@ -6,7 +6,7 @@ A framework for self-improving web applications: a host web application loads co
 - Apps talk to the host and to each other through methods and events; the host guarantees who the caller is and enforces each method's and event's allow list.
 - Apps keep their files on the host side, in a private storage domain or in named shared ones, through an object-oriented API.
 
-Status: in development. Guide: [docs/guide](docs/guide/README.md). Design: [docs/design](docs/design/README.md) (Chinese). Examples: [examples](examples/README.md).
+Status: in development. Guide: [docs/guide](docs/guide/README.md). Design: [docs/design](docs/design/README.md) (Chinese). Examples: [graft-examples](https://github.com/graftweb/graft-examples). The public runtime origin: [graftrun](https://github.com/graftweb/graftrun).
 
 | Package | |
 |---|---|

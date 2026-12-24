@@ -34,7 +34,7 @@ for (const name of new Set([version, version.replace(/-.*$/, "")])) {
   } catch {
     continue;
   }
-  const base = "https://github.com/webpodjs/graft/blob/" + (exists(tag + "^{commit}") ? tag : "main") + "/" + path;
+  const base = "https://github.com/graftweb/graft/blob/" + (exists(tag + "^{commit}") ? tag : "main") + "/" + path;
   notes = text
     .split("\n")
     .filter((l, i) => !(i === 0 && l.startsWith("# ")))

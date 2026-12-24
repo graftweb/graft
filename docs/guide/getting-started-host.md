@@ -100,10 +100,7 @@ mountDevtools(host); // Ctrl+Shift+G
 ## Try it locally
 
 ```sh
-git clone https://github.com/webpodjs/graft && cd graft
-npm install && npm run build
-(cd examples/apps/vite-orders && npm install && npm run build)
-PORT=8788 node packages/e2e/server.mjs
+git clone https://github.com/graftweb/graft-examples && cd graft-examples
 ```
 
-Open http://localhost:8788/examples/host/ (the demo host of [examples/](../../examples/README.md)) or http://localhost:8788/examples/erp/. Browsers treat `*.localhost` as secure and as separate sites, so each app gets its own origin.
+and follow its README: it runs the demo host and the ERP example on `http://localhost:<port>` with a runtime origin on `http://{app}.localhost:<port>`. Browsers treat `*.localhost` as secure and as separate sites, so each app gets its own origin.

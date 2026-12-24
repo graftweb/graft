@@ -86,17 +86,6 @@ async function runtime(_req, res, url) {
   return file("__graft/init.html", loaderHeaders);
 }
 
-const repo = here("../../");
-async function repoFile(res, p) {
-  const rel = decodeURIComponent(p).replace(/\/$/, "/index.html").slice(1);
-  if (rel.split("/").includes("..")) { res.writeHead(400).end(); return; }
-  let body;
-  try { body = await readFile(join(repo, rel)); } catch { res.writeHead(404).end(); return; }
-  if (rel === "examples/host/main.js") body = Buffer.from(body.toString("utf8").replace("localhost:8788", "localhost:" + port));
-  res.writeHead(200, { "content-type": types[extname(rel)] ?? (extname(rel) === ".css" ? "text/css" : "application/octet-stream"), "cache-control": "no-store" });
-  res.end(body);
-}
-
 async function host(_req, res, url) {
   const html = (title, src) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -118,9 +107,6 @@ async function host(_req, res, url) {
     res.end(await readFile(here("../../node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm")));
     return;
   }
-  // The repository's examples and built packages, as examples/README.md serves them; the demo host's runtime
-  // origin (http://{app}.localhost:8788) is pointed at this server.
-  if (p.startsWith("/examples/") || /^\/packages\/[a-z]+\/dist\//.test(p)) return repoFile(res, p);
   if (p in storageBundles) return js(storageBundles[p]);
   res.writeHead(404).end();
 }

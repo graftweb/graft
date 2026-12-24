@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 description = "Graft for Tauri: serves Graft app packages on graft://<key>/ and keeps their file contents on disk"
 license = "Apache-2.0"
-repository = "https://github.com/webpodjs/graft"
+repository = "https://github.com/graftweb/graft"
 links = "tauri-plugin-graft"
 rust-version = "1.77"
 

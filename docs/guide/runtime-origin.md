@@ -10,7 +10,7 @@ createHost({ runtime: { origin: "https://{app}.graftrun.example", originSalt: "<
 
 ## The public runtime origin
 
-The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge (it is being activated), and the default of `createHost` (`DEFAULT_RUNTIME_ORIGIN`): a host that sets no `runtime.origin` uses it. It runs the latest runtime; hosts and the runtime agree through the handshake's protocol version range, and a host too old or too new for it gets `E_PROTOCOL_VERSION`. To pin a runtime version, self-host.
+The public runtime origin is **`https://{app}.graftrun.top`**, on Cloudflare's edge ([graftweb/graftrun](https://github.com/graftweb/graftrun) deploys it), and the default of `createHost` (`DEFAULT_RUNTIME_ORIGIN`): a host that sets no `runtime.origin` uses it. It runs the latest runtime; hosts and the runtime agree through the handshake's protocol version range, and a host too old or too new for it gets `E_PROTOCOL_VERSION`. To pin a runtime version, self-host.
 
 Browsers partition the storage and service workers of embedded frames by the embedding site, so hosts sharing it do not see each other's apps; set an `originSalt` of your own so your apps' host names differ from other deployments'. Self-host when you need your own domain, a fixed list of host origins in `frame-ancestors`, or a runtime version of your choosing.
 
@@ -32,11 +32,9 @@ It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at th
 
 ### On Cloudflare Workers
 
-For a repository of its own (Workers Builds, a "Deploy to Cloudflare" button), copy `templates/runtime-cloudflare/`: it depends on `@graftweb/runtime` for the site and the Worker, so upgrading is a version bump; its README lists the zone settings (wildcard DNS record, ECH off, no HTML rewriting).
+For a repository of its own (Workers Builds, a "Deploy to Cloudflare" button), start from [graftweb/graftrun](https://github.com/graftweb/graftrun), the repository of the public runtime origin: it depends on `@graftweb/runtime` for the site and the Worker, so upgrading is a version bump; its README lists the zone settings (wildcard DNS record, ECH off, no HTML rewriting).
 
-In this repository:
-
-The public runtime origin runs this way: `packages/runtime/deploy/cloudflare/` is a Worker with static assets. The Worker maps every path outside `/__graft/` to the loader page and sets the headers itself; the assets are `dist/site`.
+From this repository, the same Worker runs on the site you built: `packages/runtime/deploy/cloudflare/` is a Worker with static assets. The Worker maps every path outside `/__graft/` to the loader page and sets the headers itself; the assets are `dist/site`.
 
 1. In the Cloudflare dashboard: the zone of your domain, and a **proxied wildcard DNS record** `*` (any target, for example `AAAA 100::`), which the Worker route needs. Universal SSL covers `*.<domain>`.
 2. In `wrangler.jsonc`: the route `*.<domain>/*` with its `zone_name`, and `vars.FRAME_ANCESTORS` (`*` for a public runtime origin, else your host origins; keep `__graft/runtime.json` in step).
@@ -49,7 +47,7 @@ node packages/runtime/deploy/cloudflare/smoke.mjs <domain>                 # a r
 (cd packages/e2e && GRAFT_E2E_RUNTIME='https://{app}.<domain>' npx playwright test loading)   # the loading suite against it
 ```
 
-`npx wrangler@4 dev --config …` runs the same Worker locally (then `smoke.mjs http://127.0.0.1:8787` and `GRAFT_E2E_RUNTIME='http://{app}.localhost:8787'`). The workflow `.github/workflows/deploy-runtime.yml` deploys on changes of the runtime on main, or by hand, with the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them it only checks the configuration (`wrangler deploy --dry-run`).
+`npx wrangler@4 dev --config …` runs the same Worker locally (then `smoke.mjs http://127.0.0.1:8787` and `GRAFT_E2E_RUNTIME='http://{app}.localhost:8787'`).
 
 ## Local development
 

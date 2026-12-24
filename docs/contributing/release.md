@@ -27,7 +27,7 @@ npm trusted publishing needs packages that exist, so the first version is publis
    node scripts/release/trust.mjs                        # or: --npm "npx -y npm@latest" if this npm has no "npm trust"
    ```
 
-   It runs `npm trust github <package> --file publish.yml --repository webpodjs/graft --allow-publish` for each package (asking for one-time passwords the same way) and skips packages that trust the workflow already. Without `npm trust` it prints each package's settings page and the values: Trusted Publisher → GitHub Actions, `webpodjs` / `graft`, workflow `publish.yml`, no environment.
+   It runs `npm trust github <package> --file publish.yml --repository graftweb/graft --allow-publish` for each package (asking for one-time passwords the same way) and skips packages that trust the workflow already. Without `npm trust` it prints each package's settings page and the values: Trusted Publisher → GitHub Actions, `graftweb` / `graft`, workflow `publish.yml`, no environment.
 3. **Tag** the published commit `v0.1.0` and push the tag: `release.yml` makes the GitHub release with the same assets (rebuilt from the tag). Do not run `publish.yml` for this version: it is on npm already.
 
 ## Every later release
@@ -37,8 +37,8 @@ After the first release (0.1.0, published from a maintainer's machine), every ve
 1. **Release notes.** `docs/release-notes/X.Y.Z.md`: highlights, what users of the previous release must change, known issues. Without it the GitHub release lists the `feat`, `fix` and `perf` commit subjects since the previous tag.
 2. **Tag.** `git tag -a vX.Y.Z -m vX.Y.Z <commit on main> && git push origin vX.Y.Z`.
 3. **Release.** `.github/workflows/release.yml` runs on the tag: `scripts/release/build-assets.sh` (versions, build, typecheck, unit tests, the app SDK's size budget, `npm pack` of every package, the runtime origin's site as `graft-runtime-site-X.Y.Z.tgz`, `release.json`, `SHA256SUMS`), the end-to-end tests in Chromium, Firefox and WebKit, `npm publish --dry-run`, and the GitHub release with the assets and the notes (`scripts/release/changelog.mjs`).
-4. **Runtime origin.** Deploy the release's runtime to the public runtime origin (`graftrun.top`) with the "Deploy runtime" workflow, before npm. The public runtime origin runs the latest runtime; older hosts keep working as long as the handshake's protocol range overlaps, so a release that drops a protocol version says so in its notes.
-5. **npm.** Run `.github/workflows/publish.yml` by hand (version; publish), which publishes the release's tarballs after checking them against `SHA256SUMS`. It uses npm trusted publishing (OIDC, npm 11.5.1 or later, with provenance) and no token: each package trusts GitHub Actions of `webpodjs/graft`, workflow `publish.yml` (set up once by `trust.mjs`, above). A package's `repository.url` must stay `github.com/webpodjs/graft`.
+4. **npm.** Run `.github/workflows/publish.yml` by hand (version; publish), which publishes the release's tarballs after checking them against `SHA256SUMS`. It uses npm trusted publishing (OIDC, npm 11.5.1 or later, with provenance) and no token: each package trusts GitHub Actions of `graftweb/graft`, workflow `publish.yml` (set up once by `trust.mjs`, above). A package's `repository.url` must stay `github.com/graftweb/graft`.
+5. **Runtime origin.** After npm, raise `@graftweb/runtime` in [graftweb/graftrun](https://github.com/graftweb/graftrun), the repository of the public runtime origin (`graftrun.top`), which deploys it. The public runtime origin runs the latest runtime; older hosts keep working as long as the handshake's protocol range overlaps, so a release that drops a protocol version says so in its notes.
 
 ## Without a tag, and locally
 

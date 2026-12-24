@@ -32,7 +32,8 @@ jobs:
         working-directory: packages/e2e
       - run: npm run test:e2e
 
-  # Graft in Tauri (packages/host-tauri, examples/tauri): when they change, or on demand.
+  # The Tauri plugin of packages/host-tauri: when it changes, or on demand. The Tauri example application, which runs
+  # Graft apps in a real webview, is in https://github.com/graftweb/graft-examples.
   tauri:
     runs-on: ubuntu-24.04
     steps:
@@ -45,19 +46,7 @@ jobs:
               - 'packages/host-tauri/**'
               - 'packages/host/src/runtime/**'
               - 'packages/protocol/src/manifest/**'
-              - 'examples/tauri/**'
       - if: steps.changes.outputs.tauri == 'true' || github.event_name == 'workflow_dispatch'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev xvfb
-      - if: steps.changes.outputs.tauri == 'true' || github.event_name == 'workflow_dispatch'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - if: steps.changes.outputs.tauri == 'true' || github.event_name == 'workflow_dispatch'
-        run: npm install && npm run build && node examples/tauri/build.mjs
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
       - if: steps.changes.outputs.tauri == 'true' || github.event_name == 'workflow_dispatch'
         run: cargo test --manifest-path packages/host-tauri/tauri-plugin/Cargo.toml
-      - if: steps.changes.outputs.tauri == 'true' || github.event_name == 'workflow_dispatch'
-        run: |
-          cargo build --manifest-path examples/tauri/src-tauri/Cargo.toml
-          xvfb-run -a examples/tauri/src-tauri/target/debug/graft-tauri-runtime-example | tee report.txt
-          grep -q '"ok":true' report.txt

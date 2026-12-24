@@ -27,4 +27,5 @@ it to every app at /__graft/sdk/app.js.
 
 Platforms: macOS and Linux keep a custom scheme's authority, so every app has its own origin. Windows and Android map
 custom schemes onto one localhost origin; tauriRuntime refuses them (E_RUNTIME_UNSUPPORTED) until the plan of
-docs/design/01 §10.2.1 is done. Verified on Linux (Tauri 2.13, WebKitGTK 2.52): examples/tauri.
+docs/design/01 §10.2.1 is done. Verified on Linux (Tauri 2.13, WebKitGTK 2.52): the tauri example of
+https://github.com/graftweb/graft-examples.

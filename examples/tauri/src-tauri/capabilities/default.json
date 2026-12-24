@@ -1,9 +1,0 @@
-{
-  "identifier": "default",
-  "windows": [
-    "main"
-  ],
-  "permissions": [
-    "graft:default"
-  ]
-}

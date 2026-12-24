@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Makes every published package trust .github/workflows/publish.yml of webpodjs/graft (npm trusted publishing), so
+// Makes every published package trust .github/workflows/publish.yml of graftweb/graft (npm trusted publishing), so
 // that releases after the first are published by the workflow, without a token. Needs an npm with "npm trust"
 // (a recent npm; --npm "npx -y npm@latest" works too) and a maintainer logged in; asks for one-time passwords as npm
 // wants them. Packages that trust the workflow already are skipped. Without "npm trust" it prints what to set on
@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { PACKAGES } from "./packages.mjs";
 
-const REPOSITORY = "webpodjs/graft";
+const REPOSITORY = "graftweb/graft";
 const WORKFLOW = "publish.yml";
 
 const args = process.argv.slice(2);
@@ -29,7 +29,7 @@ const exec = (argv) => {
 
 if (!exec(["trust", "--help"]).ok) {
   console.log("This npm has no 'npm trust' command (" + exec(["--version"]).out.trim() + "). Run with --npm \"npx -y npm@latest\", or set it up by hand:");
-  console.log("on each page below: Trusted Publisher → GitHub Actions; organization or user webpodjs, repository graft, workflow " + WORKFLOW + ", no environment.\n");
+  console.log("on each page below: Trusted Publisher → GitHub Actions; organization or user graftweb, repository graft, workflow " + WORKFLOW + ", no environment.\n");
   for (const { name } of PACKAGES) console.log("  https://www.npmjs.com/package/" + name + "/access");
   process.exit(0);
 }
