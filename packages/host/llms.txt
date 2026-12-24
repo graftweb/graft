@@ -1,0 +1,83 @@
+# @graftweb/host
+
+> The SDK of a Graft host: a web application that installs app packages (complete static web apps with a graft.json), runs each one sandboxed in an iframe on a runtime origin of its own, and talks to them through methods and events. Apps' data lives in the host's storage. Guide: https://github.com/graftweb/graft/tree/main/docs/guide
+
+## Setup
+
+    import { createHost } from "@graftweb/host";
+    const host = await createHost({
+      name: "Acme ERP",                                            // apps see app.context.host.name
+      runtime: { origin: "https://{app}.graftrun.top", originSalt: "<fixed random string>" },   // the default origin is the public one
+      // storage: "auto" | "web-object" | "idb" | "memory"; storageWorker: new Worker(...) running "@graftweb/host/storage-worker" for OPFS random access
+      // policy: { ... } (below); locale, theme; debug: true in development
+    });
+
+- The runtime origin is where apps run: a site separate from the host's, one subdomain per app ({app} becomes a key derived from the app id and originSalt). Locally: `npx graft-runtime serve` (@graftweb/runtime) gives http://{app}.localhost:4400; in a Vite host, `graftRuntime()` of @graftweb/vite-plugin serves one on the dev server and `import { runtimeOrigin } from "virtual:graft/runtime"` gives its origin.
+- `host.setContext({ locale, theme })` updates what apps see; `await host.dispose()` ends everything.
+
+## Install apps
+
+- `await host.apps.install(source, { activate?, keepVersions?, draft?, grant?, provenance? })`; source: a .graft as Blob/ArrayBuffer/Uint8Array, `{ files: { "graft.json": ..., "index.html": ... } }`, `{ url }` or `{ directory: FileSystemDirectoryHandle }`. Returns `{ appId, activeVersion, contentHash, manifest, ... }`.
+- `await host.apps.validate(source)`: `{ ok, issues: [{ severity, path, code, message, hint? }] }`, the same checks install runs.
+- `host.apps.list()`, `get(appId)`, `versions(appId)`, `setActiveVersion(appId, version)` (roll back), `uninstall(appId, { deleteStorage?, purgeRuntime? })`, `export(appId, version?)` (a .graft Blob).
+- Drafts: `install(src, { draft: true })` gives "<appId>--draft-<n>": its own origin, grant and empty storage; `publish(draftId)` makes it the next version of the app.
+
+## Run apps
+
+- `const inst = host.mount(appId, container, { params?, route?, version?, keepAlive?, instanceId?, frame? })`: returns at once, loads in the background. `host.launch(appId, opts)`: without a container (a background app). `host.instances`: the running ones.
+- An instance: `await inst.ready`, `inst.state` (loading, booting, ready, hibernated, crashed, terminated), `inst.on("state" | "error" | "navigate" | "title" | <app event>, fn)`, `call`, `remote`, `emit`, `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)`, `terminate()`.
+- `policy.maxLiveInstances` (8; 3 on small devices): above it the least recently used background instances hibernate (the app saves a snapshot in onSuspend); the next call or resume() brings them back. keepAlive instances are spared. `host.prewarm(appIds)` loads ahead of time.
+
+## Methods
+
+- `host.expose(name, (...args, ctx) => result, { allow?, description?, schema? })` returns an unexpose function. ctx: `{ caller, signal, deadline }`; `caller` is `{ kind: "app", appId, instanceId }`, written by the host's router (cannot be forged).
+- Every installed app may call a host method unless you pass `allow` (an app id list; "com.acme.*" is a prefix that never matches drafts).
+- `await host.call(target, name, ...args)` or `inst.call(name, ...args)`; target: an appId or `{ app, instance }`. `host.with({ timeoutMs, signal, transfer, retry }).call(...)`. Default timeout 30 s.
+- Typed: `const Erp = defineContract("erp", { methods: { getOrder: method<(id: string) => Order>() }, events: { changed: event<{ id: string }>() } })`; `host.expose(Erp, { getOrder(id, ctx) { ... } })`; `host.remote(appId, Contract).method(...)`.
+
+## Events
+
+- `host.emit(name, payload, { to? })`: only sent to apps that subscribed; `to` limits it to an instance, an app or a list.
+- `const r = await host.emit(name, payload, { await: true, cancelable: true, timeoutMs })`: subscribers in priority order may change the payload or veto; r: `{ cancelled, payload, by?, reason?, errors }`.
+- `host.on(name | "prefix.*", (payload, ev) => ..., { from: appId | "*" | [...] })` returns a Subscription; ev.source says who emitted.
+- `host.declareEvent(name, { allow, await, cancelable, description })`. `host.onLifecycle("installed" | "updated" | "uninstalled" | "instance", fn)`.
+
+## Security and policy
+
+- Apps are untrusted. Each runs on its own origin in a sandboxed iframe (scripts and same-origin, plus what the manifest asked and the host granted; never top navigation), with Graft's CSP. The host's grant and the data it hands over are the boundary.
+- Default access without `allow`: host methods: every app; app methods: the host only; plain app events: every app; awaited/cancelable events: the host only; shared storage: refused unless declared in the manifest and allowed by the policy.
+- A call that is not allowed fails like a missing method (E_NOT_FOUND_METHOD); with `debug: true` it is E_ACCESS_DENIED with a hint.
+- `policy`: `defaultMethodAccess` ("host-only" | "open"), `defaultEventAccess`, `defaultWaitableEventAccess`, `canCall(caller, target, method)`, `canSubscribe(subscriber, source, event)`, `onDemand(appId)` (start an app because it was called?), `callTimeoutMs` (30 s), `maxTimeoutMs` (120 s), `readyTimeoutMs` (15 s), `maxLiveInstances`, `singleInstance` ("reuse" | "reject"), `sharedStorage` ("declared" | "acl" | (request) => boolean | "r" | "rw"), `storageQuota` ({ app: 100 MiB, shared: 500 MiB }), `maxMessageBytes` (64 MiB: the largest message an app may send; E_MESSAGE_TOO_LARGE), `enforceCsp` (true: on Chromium the iframe's csp attribute enforces the app's CSP, so an app cannot widen it).
+- `runtime.sandbox` and `runtime.allow` are upper bounds of what frames get.
+
+## Storage (the host's view)
+
+- Apps use app.storage; the data lives here, in IndexedDB/OPFS of the host's origin, one domain per app ("app:<appId>") plus shared domains ("shared:<ns>/<name>").
+- `host.storage.domain(id).root()`, `domains()` (with ACLs and quotas), `usage()`, `estimate()`, `info()`, `watch(id, path, cb)`, `domain(id).getAcl()`.
+- `await host.storage.requestPersistence()` in a user gesture (Firefox, Safari), so that the browser keeps the data; `host.storage.on("lost", fn)` when it cleared it anyway.
+- Backups: `host.storage.export(domainId)` streams a ZIP; `await host.storage.import(domainId, blob, { replace? })` writes one back.
+
+## Apps written by AI
+
+- Give the assistant @graftweb/app's llms.txt and `host.describeForAI({ forApp })`: Markdown of what that app could call and subscribe to, with schemas and published contracts (`host.contracts.publish(contract, { source })`). `host.describe()` is the same as data.
+- Then: `validate` → `install(files, { draft: true })` → `mount` the draft, feed `inst.on("error")` and issues back → `publish(draftId)`.
+
+## UI
+
+- `<graft-app app-id="..." route="..." params='{"k":1}' keep-alive>`: `defineGraftElement(host)` from "@graftweb/host/element"; events graft-state, graft-navigate, graft-error; `element.instance`.
+- React, Vue, Svelte: @graftweb/react, @graftweb/vue, @graftweb/svelte (`/host` entry points).
+- Debugging: `const { mountDevtools } = await import("@graftweb/devtools"); mountDevtools(host)` (Ctrl+Shift+G); `host.diagnostics()`.
+
+## Errors
+
+Every failure is a GraftError with a stable `code`, often a `hint` and sometimes a `detail`: E_NOT_FOUND_APP, E_MANIFEST_INVALID / E_PACKAGE_INVALID (detail.issues), E_RUNTIME_UNREACHABLE, E_RUNTIME_UNSUPPORTED (detail.reason), E_CRASHED (the app did not call app.ready() in time), E_TIMEOUT, E_DISCONNECTED, E_REMOTE (the app threw), E_MESSAGE_TOO_LARGE, E_STORAGE_* (detail.errno). `ERROR_INFO` of @graftweb/protocol, and https://github.com/graftweb/graft/blob/main/docs/guide/errors.md, say for each code what raises it and what to do.
+
+## Rules
+
+1. Treat every argument from an app as untrusted input: validate it in each exposed method; trust only ctx.caller.
+2. Give each method the narrowest `allow`; do not open the default policy to "open" to make something work.
+3. Set a fixed `originSalt` of your own; self-host the runtime origin when you need your own domain, a fixed list of host origins or a pinned version.
+4. Install and run what the user agreed to: validate, preview as a draft, then publish.
+5. Expect instances to hibernate, crash and be reloaded: keep state in storage, not in the iframe; retry only idempotent calls.
+6. Ask for persistent storage in a user gesture, and offer users a way to keep their data (export) where it matters.
+7. Use createHost({ debug: true }) in development only: it reveals which methods exist and keeps the host in globalThis.__GRAFT__.

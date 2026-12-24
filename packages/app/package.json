@@ -30,7 +30,8 @@
     "./storage": {
       "types": "./dist/storage/index.d.ts",
       "default": "./dist/storage/index.js"
-    }
+    },
+    "./llms.txt": "./llms.txt"
   },
   "files": [
     "dist",
