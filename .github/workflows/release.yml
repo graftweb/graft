@@ -11,17 +11,24 @@ on:
         description: "Version to build (X.Y.Z or X.Y.Z-rc.N); the assets are kept as a workflow artifact"
         required: true
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
+  # Builds and checks everything with read access only; the release job, which may write, only uploads the result.
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: v
         name: Version
         run: |
@@ -31,7 +38,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Build the assets
@@ -48,16 +55,29 @@ jobs:
           for f in $(node -e 'import("./scripts/release/packages.mjs").then(m => console.log(m.PACKAGES.map(p => (p.name.startsWith("@") ? p.name.slice(1).replace("/", "-") : p.name) + "-${{ steps.v.outputs.version }}.tgz").join(" ")))'); do
             npm publish "./dist/release/$f" --access public --dry-run
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: graft-release-${{ steps.v.outputs.version }}
           path: dist/release/
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # gh release create
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: graft-release-${{ needs.build.outputs.version }}
+          path: dist/release/
       - name: GitHub release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
           pre=""
-          [ "${{ steps.v.outputs.prerelease }}" = true ] && pre=--prerelease
-          gh release create "${{ steps.v.outputs.tag }}" dist/release/*.tgz dist/release/release.json dist/release/SHA256SUMS \
-            --title "Graft ${{ steps.v.outputs.tag }}" --notes-file dist/release/NOTES.md ${pre:+"$pre"}
+          [ "$PRERELEASE" = true ] && pre=--prerelease
+          gh release create "$TAG" dist/release/*.tgz dist/release/release.json dist/release/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Graft $TAG" --notes-file dist/release/NOTES.md ${pre:+"$pre"}

@@ -10,7 +10,7 @@
     "bench": "playwright test -c bench/playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.49.1",
+    "@playwright/test": "1.66.1",
     "esbuild": "^0.24.0"
   }
 }
