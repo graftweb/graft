@@ -64,6 +64,7 @@ export type {
   ShareRequest,
   SharedStorageRequest,
   StorageBackend,
+  StorageImportResult,
   StoragePolicy,
   StorageQuotaPolicy,
   Upload,

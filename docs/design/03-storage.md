@@ -107,8 +107,8 @@
     estimate(): Promise<{ usage: number; quota: number; persisted: boolean }>;
     requestPersistence(): Promise<boolean>;      // 需在用户手势中调用
     info(): BackendInfo;                          // 实际后端、caps、是否降级
-    export(id: DomainId): ReadableStream<Uint8Array>;   // zip
-    import(id: DomainId, zip: Blob | ReadableStream<Uint8Array>, o?: { replace?: boolean }): Promise<void>;
+    export(id: DomainId): ReadableStream<Uint8Array>;   // zip，见下
+    import(id: DomainId, zip: Blob, o?: { replace?: boolean }): Promise<{ files: number; directories: number; removed: number }>;
     watch(id: DomainId, path: string, cb: (c: ChangeRecord[]) => void, o?: { recursive?: boolean }): Subscription;
     on(type: "lost" | "degraded" | "quota", fn: (e: unknown) => void): Subscription;   // Subscription 见附录 §2
   }
@@ -120,6 +120,7 @@
     delete(): Promise<void>;
   }
   ```
+- **导出/备份**：`export` 边读边写一个标准 ZIP（条目不压缩，不在内存里攒整个域）：域的树在 `files/` 下（目录为 `files/a/`），各节点的 type 与 meta 在 `graft-storage.json`；任何 ZIP 工具都能打开。每个文件按读取时的状态完整导出，整个归档不是跨文件的快照。`import` 只收 Blob（随机读取中央目录与条目，不整体读入内存），接受不压缩与 deflate 条目，逐条核对 CRC 与大小；每个文件要么整个写入要么不写（流式写入中止即不变），整次导入不是原子的；条目名经同一套路径规范化，不能越出域根；`replace` 在全部写完后才删除归档里没有的节点，中途失败只会留下旧数据，而不会少数据。单个归档最多 65 535 个节点、4 GiB（不写 ZIP64），超过报 E_STORAGE_UNSUPPORTED。归档代码按需加载。
 
 ### 3.3.4 系统域 `sys:<name>`（Host 内部用）
 

@@ -68,4 +68,16 @@ await host.storage.domains();                            // every domain, with i
 const acl = await host.storage.domain("shared:acme.crm/contacts").getAcl();
 ```
 
+## Backups
+
+`host.storage.export(domain)` streams a domain as a ZIP archive; `host.storage.import(domain, blob)` writes one back. The browser may clear the host's storage (Safari does after seven days without a visit, unless the host is a home-screen web app), so a host whose data matters offers both, or syncs with a backend of its own.
+
+```ts
+const zip = await new Response(host.storage.export("app:com.acme.notes")).blob();   // or pipe it to a file
+await host.storage.import("app:com.acme.notes", zip);                    // over what is there
+await host.storage.import("app:com.acme.notes", zip, { replace: true }); // and remove what the archive does not have
+```
+
+The archive holds the domain's tree under `files/` and each node's type and metadata in `graft-storage.json`; any ZIP tool opens it. Each file is exported as it is at that moment; the archive is not a snapshot across files, so export while the domain's apps are not writing when that matters. Import writes each file whole or not at all and checks its CRC; it is not atomic as a whole, and `replace` removes nodes only after everything was written. Entries are stored uncompressed on export; import also reads deflated entries. An archive holds at most 65 535 nodes and 4 GiB.
+
 Errors are `E_STORAGE_*` with the POSIX name in `detail.errno` (`E_STORAGE_NOT_FOUND` / `ENOENT`, …). Code written against `node:fs/promises` can use `@graftweb/app-fs`.

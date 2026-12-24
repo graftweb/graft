@@ -11,6 +11,7 @@ export type {
   Upload,
 } from "./backend.js";
 export { detectBackend, idbBackend, idbTreeBackend, memoryBackend, webObjectBackend } from "./backends.js";
+export type { ImportResult as StorageImportResult } from "./archive.js";
 export type { BackendSpec, IdbBackendOptions, IdbTreeBackendOptions, MemoryBackendOptions } from "./backends.js";
 export { casOnDirectory, casOnStore, contentStore } from "./cas.js";
 export type { CasDomain, ContentStore } from "./cas.js";
