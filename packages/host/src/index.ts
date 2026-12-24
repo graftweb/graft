@@ -9,11 +9,12 @@ export type {
   HostLifecycleEvents,
   InstanceDiagnostics,
   InstanceLifecycleEvent,
+  InstanceWatchdogEvent,
   LaunchOptions,
   MountOptions,
 } from "./host.js";
 export { AppInstance } from "./instance.js";
-export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings } from "./instance.js";
+export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings, WatchdogReport } from "./instance.js";
 export type { HostPolicy, SharedStoragePolicy } from "./policy.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";
@@ -40,8 +41,8 @@ export type {
   Target,
   ValidationResult,
 } from "./deps.js";
-// Storage: the backends, what implementing one takes, and the host's view (docs/design/03 §3.3–§3.4).
-export { TreeBackend, detectBackend, idbBackend, idbTreeBackend, memoryBackend, webObjectBackend } from "./storage/index.js";
+// Storage: what implementing a backend takes, and the host's view (docs/design/03 §3.3–§3.4). The backends
+// themselves are in @graftweb/host/storage.
 export type {
   BackendFile,
   BackendInfo,

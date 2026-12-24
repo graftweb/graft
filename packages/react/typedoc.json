@@ -1,0 +1,7 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": [
+    "src/host.tsx",
+    "src/app.tsx"
+  ]
+}

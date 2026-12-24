@@ -43,15 +43,23 @@ export interface AppRuntimeError extends DiagEntry {
   instanceId: InstanceId;
 }
 
+/** The watchdog's report (policy.watchdog): how long the app's document had sent nothing. */
+export interface WatchdogReport {
+  silentMs: number;
+}
+
 interface LocalEvents {
   state: (state: InstanceState, prev: InstanceState) => void;
   error: (e: AppRuntimeError) => void;
   navigate: (route: string) => void;
   title: (title: string) => void;
-  unresponsive: () => void;
+  /** The app's document left a ping unanswered for policy.watchdog.timeoutMs. */
+  unresponsive: (e: WatchdogReport) => void;
+  /** An unresponsive document answers again. */
+  responsive: (e: WatchdogReport) => void;
 }
 type LocalName = keyof LocalEvents;
-const LOCAL = new Set<string>(["state", "error", "navigate", "title", "unresponsive"]);
+const LOCAL = new Set<string>(["state", "error", "navigate", "title", "unresponsive", "responsive"]);
 
 /** What an instance needs from its host. */
 export interface InstanceEnv {
@@ -64,6 +72,8 @@ export interface InstanceEnv {
   /** What the app sees as app.context, read at each welcome. */
   context(inst: AppInstance): Record<string, unknown>;
   stateChanged(inst: AppInstance, state: InstanceState, prev: InstanceState): void;
+  /** The watchdog's verdict changed; terminated: the policy terminates it now. */
+  responsiveChanged(inst: AppInstance, unresponsive: boolean, report: WatchdogReport, terminated: boolean): void;
 }
 
 export interface InstanceInit {
@@ -128,6 +138,7 @@ export class AppInstance {
   #timings: InstanceTimings = {};
   #listeners = new Map<LocalName, Set<(...args: any[]) => void>>();
   #generation = 0;
+  #unresponsive = false;
 
   constructor(env: InstanceEnv, init: InstanceInit) {
     this.#env = env;
@@ -160,6 +171,10 @@ export class AppInstance {
   }
   get timings(): InstanceTimings {
     return { ...this.#timings };
+  }
+  /** The watchdog found the app's document stuck, and it has not answered since (policy.watchdog). */
+  get unresponsive(): boolean {
+    return this.#unresponsive;
   }
   get live(): boolean {
     return this.#state === "loading" || this.#state === "booting" || this.#state === "ready";
@@ -302,7 +317,10 @@ export class AppInstance {
         }
         break;
       case "unresponsive":
-        this.#fire("unresponsive");
+        this.#watchdog(true, ev.silentMs ?? 0);
+        break;
+      case "responsive":
+        this.#watchdog(false, ev.silentMs ?? 0);
         break;
       case "ready":
         this.markReady();
@@ -472,7 +490,21 @@ export class AppInstance {
     });
   }
 
+  #watchdog(unresponsive: boolean, silentMs: number): void {
+    if (unresponsive === this.#unresponsive || (unresponsive && !this.live)) return;
+    this.#unresponsive = unresponsive;
+    const terminate = unresponsive && this.#env.policy.watchdog.action === "terminate";
+    const report = { silentMs };
+    this.#env.responsiveChanged(this, unresponsive, report, terminate);
+    this.#fire(unresponsive ? "unresponsive" : "responsive", report);
+    if (terminate) {
+      this.#env.logger.warn("graft: instance " + this.id + " did not answer for " + silentMs + " ms; terminating it (policy.watchdog)");
+      void this.terminate("unresponsive");
+    }
+  }
+
   #teardown(reason: string): void {
+    this.#unresponsive = false;
     clearTimeout(this.#readyTimer);
     this.#offChannel?.();
     this.#offChannel = undefined;

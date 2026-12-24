@@ -28,6 +28,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./storage": {
+      "types": "./dist/storage/public.d.ts",
+      "default": "./dist/storage/public.js"
+    },
     "./storage-worker": {
       "types": "./dist/storage/worker-entry.d.ts",
       "default": "./dist/storage/worker-entry.js"
@@ -39,10 +43,12 @@
     "./internal": {
       "types": "./dist/internal.d.ts",
       "default": "./dist/internal.js"
-    }
+    },
+    "./llms.txt": "./llms.txt"
   },
   "files": [
-    "dist"
+    "dist",
+    "llms.txt"
   ],
   "sideEffects": false,
   "scripts": {

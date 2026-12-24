@@ -21,11 +21,11 @@ import {
 } from "@graftweb/protocol";
 import type { ImportResult } from "./archive.js";
 import type { BackendInfo, DomainAcl, DomainInfo, StorageBackend } from "./backend.js";
-import { detectBackend, type BackendSpec } from "./backends.js";
+import type { BackendSpec } from "./backends.js";
 import { casOnDirectory, contentStore, type ContentStore } from "./cas.js";
-import { FsEngine, type BroadcastLike } from "./engine.js";
-import { localEngine, type EngineHandle } from "./handle.js";
-import { defaultLocks, type LockManagerLike } from "./locks.js";
+import type { BroadcastLike } from "./engine.js";
+import type { EngineHandle } from "./handle.js";
+import type { LockManagerLike } from "./locks.js";
 import { workerEngine } from "./worker.js";
 
 const MiB = 1024 * 1024;
@@ -281,23 +281,8 @@ export class StorageService {
       await service.#checkLost();
       return service;
     }
-    let backend: StorageBackend;
-    let info: BackendInfo;
-    if (o.backend && typeof o.backend === "object") {
-      backend = o.backend;
-      info = { kind: backend.kind, caps: backend.caps };
-    } else {
-      const detected = await detectBackend(o.backend ?? "auto", o.locks ? { locks: o.locks } : {});
-      backend = detected.backend;
-      info = detected.info;
-    }
-    let broadcast = o.broadcast;
-    if (broadcast === undefined) {
-      broadcast = backend.caps.crossContext && typeof BroadcastChannel !== "undefined" ? (new BroadcastChannel("graft:fs") as unknown as BroadcastLike) : null;
-    }
-    const engineOpts: ConstructorParameters<typeof FsEngine>[0] = { backend, locks: o.locks ?? defaultLocks(), broadcast };
-    if (o.coalesceMs !== undefined) engineOpts.coalesceMs = o.coalesceMs;
-    const handle = localEngine(new FsEngine(engineOpts), info);
+    // The engine and the backends load here, not with the host: with a storage worker the page never needs them.
+    const handle = await (await import("./local.js")).openLocalEngine(o);
     void handle.sweep().catch(() => undefined);
     const service = new StorageService(handle, o);
     await service.#checkLost();

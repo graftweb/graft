@@ -445,6 +445,30 @@ describe("documents and ports", () => {
     expect(closed).toHaveBeenCalledWith("bye");
   });
 
+  test("an iframe removed and inserted again: its new window's documents are the instance's", async () => {
+    h = harness();
+    const inst = h.instance("com.acme.crm", "b1");
+    const doc = await inst.open();
+    doc.expose("crm.where", () => "first");
+    await sleep(5);
+    await expect(h.router.call("com.acme.crm", "crm.where")).resolves.toBe("first");
+    doc.close();
+    inst.reinsert();
+    const again = await inst.open();
+    again.expose("crm.where", () => "again");
+    await sleep(5);
+    await expect(h.router.call("com.acme.crm", "crm.where")).resolves.toBe("again");
+    expect(h.router.stats().instances).toBe(1);
+  });
+
+  test("a window that is no instance's iframe's is still ignored", async () => {
+    h = harness();
+    const inst = h.instance("com.acme.crm", "b1");
+    inst.reinsert();
+    inst.frame.contentWindow = {}; // the new window is not the iframe's
+    await expect(inst.open({ timeoutMs: 50 })).rejects.toMatchObject({ code: "E_TARGET_UNAVAILABLE" });
+  });
+
   test("detach rejects pending calls and frees the instance", async () => {
     h = harness();
     const doc = await h.instance("com.acme.crm", "b1").open();

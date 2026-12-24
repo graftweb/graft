@@ -491,7 +491,64 @@ describe("host", () => {
   });
 });
 
+describe("watchdog", () => {
+  test("reports an unresponsive instance and leaves it running by default", async () => {
+    const { host, router } = await setup([app("a")]);
+    expect(router.opts.watchdogMs).toBe(10_000);
+    const inst = host.mount("a", "box");
+    await settle();
+    router.boot(inst.id);
+    const seen: string[] = [];
+    inst.on("unresponsive", (e) => seen.push("unresponsive " + e.silentMs));
+    inst.on("responsive", (e) => seen.push("responsive " + e.silentMs));
+    host.onLifecycle("unresponsive", (e) => seen.push("host unresponsive " + e.instance.id + " " + e.terminated));
+    host.onLifecycle("responsive", (e) => seen.push("host responsive " + e.silentMs));
+    router.channel(inst.id, { type: "unresponsive", instanceId: inst.id, silentMs: 12_000 });
+    router.channel(inst.id, { type: "unresponsive", instanceId: inst.id, silentMs: 13_000 });
+    expect(inst.unresponsive).toBe(true);
+    expect(inst.state).toBe("ready");
+    expect(host.diagnostics().instances[0]).toMatchObject({ id: inst.id, unresponsive: true });
+    router.channel(inst.id, { type: "responsive", instanceId: inst.id, silentMs: 20_000 });
+    expect(inst.unresponsive).toBe(false);
+    expect(seen).toEqual(["host unresponsive " + inst.id + " false", "unresponsive 12000", "host responsive 20000", "responsive 20000"]);
+  });
+
+  test('action "terminate" terminates it', async () => {
+    const { host, router, dom } = await setup([app("a")], { watchdog: { timeoutMs: 5_000, action: "terminate" } });
+    expect(router.opts.watchdogMs).toBe(5_000);
+    const inst = host.mount("a", "box");
+    await settle();
+    router.boot(inst.id);
+    const seen: unknown[] = [];
+    host.onLifecycle("unresponsive", (e) => seen.push(e.terminated));
+    router.channel(inst.id, { type: "unresponsive", instanceId: inst.id, silentMs: 6_000 });
+    await settle();
+    expect(seen).toEqual([true]);
+    expect(inst.state).toBe("terminated");
+    expect(dom.frames).toHaveLength(0);
+    expect(host.instances.has(inst.id)).toBe(false);
+  });
+
+  test("a new document starts out responsive", async () => {
+    const { host, router } = await setup([app("a")]);
+    const inst = host.mount("a", "box");
+    await settle();
+    router.boot(inst.id);
+    router.channel(inst.id, { type: "unresponsive", instanceId: inst.id, silentMs: 12_000 });
+    await inst.reload();
+    expect(inst.unresponsive).toBe(false);
+  });
+});
+
 describe("policy", () => {
+  test("watchdog defaults and checks", async () => {
+    const { resolvePolicy } = await import("../src/policy.js");
+    expect(resolvePolicy({}).watchdog).toEqual({ timeoutMs: 10_000, action: "report" });
+    expect(resolvePolicy({ watchdog: { timeoutMs: 0 } }).watchdog).toEqual({ timeoutMs: 0, action: "report" });
+    expect(() => resolvePolicy({ watchdog: { timeoutMs: -1 } })).toThrow(RangeError);
+    expect(() => resolvePolicy({ watchdog: { action: "kill" as "terminate" } })).toThrow(RangeError);
+  });
+
   test("defaults and small devices", async () => {
     const { resolvePolicy } = await import("../src/policy.js");
     expect(resolvePolicy({})).toMatchObject({ defaultMethodAccess: "host-only", maxLiveInstances: 8, sharedStorage: "acl", callTimeoutMs: 30_000 });

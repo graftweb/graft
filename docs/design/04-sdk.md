@@ -21,8 +21,8 @@
 | `@graftweb/protocol` | 线协议消息类型与编解码、错误码、契约工具类型（`defineContract`、`Transfer<T>`）、清单类型与 JSON Schema | 两侧共享 | ≤ 3 KB（类型为主；JSON Schema 单独入口 `@graftweb/protocol/manifest.schema.json`） |
 | `@graftweb/app` | App SDK 核心：`connect`、端点（方法/事件）、生命周期钩子；存储 API 在子入口 `@graftweb/app/storage`（03 章的 Directory/File/FileHandle/流/batch/lock/watch），首次访问 `app.storage.*` 时动态加载；standalone 回退同样按需加载 | App iframe | 核心 ≤ 10 KB；`/storage` ≤ 6 KB |
 | `@graftweb/app-fs`（可选） | `fs.promises` 子集适配、SQLite-wasm VFS（03 §3.5.3） | App iframe | ≤ 4 KB |
-| `@graftweb/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端 | Host 页面 | ≤ 20 KB（不含存储后端） |
-| `@graftweb/host/storage` | 存储服务（Storage Worker、FsEngine）与内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `memoryBackend()`（03 §3.4） | Host（Worker） | ≤ 15 KB（Worker 内，不占 Host 主包） |
+| `@graftweb/host` | Host SDK：`createHost`、注册表、实例管理、路由/转发、ACL、存储服务端；存储引擎与包解析/ZIP 首次使用时按需加载 | Host 页面 | 核心 ≤ 48 KB；存储引擎 chunk ≤ 20 KB；安装/ZIP chunk ≤ 6 KB |
+| `@graftweb/host/storage` | 内置后端 `webObjectBackend()`（IDB 元数据 + OPFS 内容，默认）/ `idbBackend()` / `idbTreeBackend()` / `memoryBackend()`、`detectBackend()`，自定义后端的基类 `TreeBackend`（03 §3.4）；只传后端名（`"auto"` 等）时无需导入。`@graftweb/host/storage-worker` 是 Storage Worker 入口（引擎在 Worker 内） | Host（页面或 Worker） | 计入存储引擎 chunk |
 | `@graftweb/host-tauri` | `tauriBackend({ root })` 与 `ProtocolRuntimeProvider`（01 §10.2） | Host（Tauri） | — |
 | `@graftweb/runtime` | 运行域静态文件：`/__graft/init` 加载器页（固定路径）+ 版本化脚本 `/__graft/init-<ver>.js`、`/__graft/sw.js`、`/__graft/sdk/app.js`（App SDK 的 ESM 构建，供无构建 App 用）（01 §3.4） | 运行域 | init 脚本 ≤ 10 KB；sw ≤ 12 KB |
 | `@graftweb/react` | Host 侧 `<GraftHost> <GraftApp>` 与 App 侧 `useGraft` 等 hooks（两个入口 `@graftweb/react/host`、`@graftweb/react/app`） | 两侧 | 各 ≤ 2 KB |
@@ -33,8 +33,11 @@
 
 依据与说明：
 - App SDK 进入**每个** App 的包，并在每个实例中解析执行，所以预算最严。Comlink（约 1.1 KB）、Penpal（约 3–5 KB）这类只做请求/应答的库是下限；Graft 的端点还有可等待事件链、Subscription 与按需转发、流与端口收集、导航重连，核心预算定为 ≤ 10 KB（流、standalone 回退、诊断与路由监听均为按需 chunk）；03 章的存储 API（句柄、流、batch、lock、watch）放入子入口按需加载（≤ 6 KB），不用存储的 App 不付这部分成本。
-- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，入口 `export { connect, defineContract, transfer } from "@graftweb/app"`，gzip -9；"核心"为入口 chunk 加它静态导入的 chunk，storage 与 standalone 为首次使用时加载的 chunk。`--check` 超预算即失败，CI 中运行。
-- Host SDK 每个 Host 只加载一次，20 KB 宽裕；包解析与校验放在按需入口 `@graftweb/host/install`，仅在安装时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate。
+- App 核心目前约 9.7 KB，余量约 300 B：端点（`rpc/endpoint`，约 11 KB min）已把流、可等待事件链、standalone 按需加载，剩下的是每个 App 都要的调用/暴露/订阅与错误序列化，没有可再拆的大块。新增进核心的功能应按需加载（例如契约 Standard Schema 校验只在方法带 `~standard` 时加载）；确实放不下时再评估预算，而不是挤占现有功能。
+- 测量口径：`npm run size`（`scripts/size.mjs`）——esbuild 打包、压缩、代码分割，gzip -9。App 入口 `export { connect, defineContract, transfer } from "@graftweb/app"`，Host 入口 `export { createHost } from "@graftweb/host"`；"核心"为入口 chunk 加它静态导入的 chunk，其余各行为首次使用时加载的 chunk（App：storage、standalone；Host：存储引擎、安装/ZIP）。`--check` 超预算即失败，CI 中运行。
+- Host SDK 每个 Host 只加载一次，预算比 App 宽，但最初的 20 KB 没有算进路由器与 Host 侧存储服务。0.2 实测核心约 44 KB，构成（min）：路由器约 31 KB（方法/事件路由、ACL、转发、可等待事件链、流）、Host 门面与实例约 17 KB、协议约 16 KB、Host 侧存储服务与 Directory/File 视图约 27 KB、清单校验约 9 KB、运行时提供方约 8 KB、注册表约 6 KB。预算定为 48 KB。按需部分：存储引擎与后端（FsEngine、TreeBackend、IDB/OPFS，约 17 KB）在首次存储访问时加载，用 Storage Worker 时只在 Worker 内；包解析与 ZIP（`@graftweb/pack`，约 4.5 KB）在安装包、存储导出/导入时加载；zip 解压用原生 `DecompressionStream("deflate-raw")`（Chrome 103+/Firefox 113+/Safari 16.4+，01 §2.1），不打包 JS inflate；`@graftweb/devtools`（约 4 KB）是独立包，Host 不引用。
+- 打包器注意：esbuild 代码分割按静态可达分配文件，核心用到的 index 再导出的模块即使未被使用也会进入核心 chunk（Rollup/Vite 先摇树再分块，不受影响）。所以后端只从 `@graftweb/host/storage` 导出，Host 内部也不经存储 index 引用服务；`@graftweb/protocol` 入口再导出的清单校验（`validateManifest`，供安装时用）在 esbuild 下仍落在核心（约 3 KB gzip）。
+- 后续拆分（降低 Host 核心）：(1) Host 侧存储视图（Directory/File，约 15 KB min）与域管理/共享/配额在首次存储使用时加载；(2) 路由器的可等待事件链与流转发按需加载（与 App 侧 `awaited`/`streams` chunk 同法）；(3) 清单校验移到 `@graftweb/protocol/manifest` 子入口，核心不再经协议入口触及它（破坏性，随下一个允许破坏的版本）。
 - `/__graft/init` 页必须是固定路径（catch-all 与 `init?to=` 都指向它），版本化的是它引用的脚本 `/__graft/init-<ver>.js`，可长缓存（`Cache-Control: immutable`）；`sw.js` 路径固定（SW 的身份与更新检查按脚本 URL；作用域靠 `Service-Worker-Allowed`），用 `importScripts` 拉版本化实现（01 §3.4）。
 - **App SDK 的提供方式有两种**：(a) App 构建时 bundle 进去（版本由 App 锁定）；(b) 运行域提供 `/__graft/sdk/app.js`，App 用 `<script type="module">import { connect } from "/__graft/sdk/app.js"`（无构建场景、AI 生成小程序首选）。线协议带版本区间并做能力协商（02 §3.1 的 hello `v:[min,max]` + `caps`），两者可共存。
 
@@ -62,6 +65,7 @@ const host = await createHost({
     maxLiveInstances: 8,              // 超出时按 LRU 休眠（§SDK.8.4）
     callTimeoutMs: 30_000,
     readyTimeoutMs: 15_000,
+    watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
   },
@@ -87,7 +91,7 @@ interface GraftHost extends Endpoint<"host"> {
   /** 按 App 预热：为指定 App 推包并激活其运行域 SW（每 App 一源，无法做通用空闲池；01 §11）。省略参数 = 最近使用的若干 App */
   prewarm(appIds?: AppId[]): Promise<void>;
 
-  /** 全局事件：installed / uninstalled / updated / instance(created|ready|crashed|exited|hibernated) */
+  /** 全局事件：installed / uninstalled / updated / instance(created|ready|crashed|exited|hibernated) / unresponsive / responsive（看门狗，§SDK.8.4） */
   onLifecycle<K extends keyof HostLifecycleEvents>(type: K, fn: (e: HostLifecycleEvents[K]) => void): Unsubscribe;
   diagnostics(): HostDiagnostics;      // 实例、通道、订阅表、未完成调用、存储使用量快照
   dispose(): Promise<void>;
@@ -181,6 +185,8 @@ interface AppInstance {
   on(type: "error", fn: (e: AppRuntimeError) => void): Unsubscribe;   // App 未捕获异常、console.error（可选转发，§SDK.7.5）
   on(type: "navigate", fn: (route: string) => void): Unsubscribe;     // App 路由变化（SPA，可用于 Host 地址栏同步）
   on(type: "title", fn: (title: string) => void): Unsubscribe;
+  on(type: "unresponsive" | "responsive", fn: (e: { silentMs: number }) => void): Unsubscribe; // 看门狗（§SDK.8.4）
+  readonly unresponsive: boolean;              // 看门狗判定卡死且尚未恢复
 
   navigate(route: string): Promise<void>;      // 请 App 切换路由（App 未处理时，按清单 SPA 规则整页导航）
   reload(opts?: { version?: string }): Promise<void>;  // 同实例 id 重载，可切换版本
@@ -206,7 +212,7 @@ ready ──hibernate()/LRU──▶ hibernated ──resume()/被调用(按需�
 关键行为：
 - **调用在 ready 前排队**：对 loading/booting 实例的 `call` 不报错，排队到 ready（受 `callTimeoutMs` 约束），这样 `host.mount(...).remote().foo()` 可以直接写。
 - **按需唤醒**：对 hibernated 实例的调用/事件触发 `resume`（若 App 清单声明 `wakeOn` 或 Host 策略允许；否则 `GraftError("E_HIBERNATED")`）。
-- **崩溃检测**：通道心跳（空闲时 15 s 一次 ping，02 提供）+ iframe `load` 事件异常 + `ready` 超时。崩溃后不自动重启（避免循环），由 `on("state")` 决定；React 绑定提供 `autoRestart={n}`。
+- **崩溃检测**：iframe `load` 事件异常 + `ready` 超时；卡死由看门狗报告（§SDK.8.4，02 §3.3 的心跳），它不改变状态。崩溃后不自动重启（避免循环），由 `on("state")` 决定；React 绑定提供 `autoRestart={n}`。
 - **退出**：App 可调 `app.exit()` 请求结束；Host 收到 `exited` 生命周期事件后默认 terminate。
 
 ### SDK.3.5 Host 作为端点：注册方法、事件、存储
@@ -585,7 +591,7 @@ sequenceDiagram
 | Chrome/Edge 桌面 | 站点隔离（Site Isolation）：按**站点**（scheme + eTLD+1）分进程；跨站 iframe 为 OOPIF，单独渲染进程。同一站点的多个 iframe（即便子域不同）通常共享一个进程（受进程上限与内存压力调整） | 运行域与 Host 不同站点 ⇒ App 不在 Host 进程中（崩溃/卡顿隔离好）。默认部署（独立站点 + 每 App 子域，`*.run.example.com`，不入 PSL）下各 App 同属一个站点，一般**共享一个**渲染进程；若将来把运行域列入 Public Suffix List，每个子域成为独立站点 ⇒ **每个 App 一个进程** |
 | Chrome Android | 仅对部分站点（登录过、声明 COOP 的站点）做隔离，内存低时退化为共享 | 移动端多数情况下 App iframe 与 Host 可能同进程；不能依赖进程隔离做安全（安全靠同源策略本身，进程隔离是纵深防御） |
 | Firefox（Fission） | 按站点分进程，类似 Chrome | 同上 |
-| Safari | iframe 通常与顶层页同一 WebContent 进程（无完整站点隔离） | 无进程成本，但一个 App 的死循环会卡住 Host；必须依赖休眠和看门狗 |
+| Safari | iframe 通常与顶层页同一 WebContent 进程（无完整站点隔离） | 无进程成本，但一个 App 的死循环会连 Host 一起卡住，此时看门狗也不运行（§SDK.8.4） |
 
 内存量级（桌面 Chrome，估）：
 
@@ -658,7 +664,10 @@ sequenceDiagram
 - **LRU 休眠**：超出 `maxLiveInstances` 时休眠"最久不可见且未 keepAlive"的实例。
 - **内存压力信号**：`performance.measureUserAgentSpecificMemory()` 要求 Host cross-origin isolated（Chromium），而默认部署推荐 Host 不做 COI（README D17），所以通常**不可用**；主要依靠实例数上限与 `deviceMemory`，COI 部署下再用它按内存回收。`document.visibilitychange` 为 hidden 持续 N 分钟（默认 10）时休眠所有非 keepAlive 后台实例。
 - **休眠期间的订阅**：Host 保留已休眠实例的事件订阅声明；默认**丢弃**发往休眠实例的普通事件（不唤醒），清单 `wakeOn: ["erp.orderChanged"]` 的事件会唤醒并在 ready 后投递。方法调用按 §SDK.3.4 唤醒规则。
-- **看门狗**（Safari 与同进程场景尤其重要）：心跳超时（App 主线程卡死 > 10 s）报告 `unresponsive` 状态事件，Host 可选择 terminate（移除 iframe 在同进程时也能终止其脚本）。
+- **看门狗**：App 的主文档在 `policy.watchdog.timeoutMs`（默认 10 s，0 关闭）内没有回应 ping，即判定卡死：实例 `unresponsive` 为 true，发出 `inst.on("unresponsive", { silentMs })` 与 `host.onLifecycle("unresponsive", { instance, silentMs, terminated })`；它再发出任何消息时发出 `responsive`。实例状态不变（仍为 ready 等）：卡死是一个标记，不是生命周期状态。
+  - `policy.watchdog.action`：`"report"`（默认）只报告，由 Host 决定（例如像浏览器那样提示"等待 / 重新载入"）；`"terminate"` 同时 `terminate("unresponsive")`，移除 iframe，等待中的调用以 E_TARGET_UNAVAILABLE 失败。默认只报告，因为忙碌不等于死循环（解析大文件、低端设备上的长任务、开发时停在断点上），终止会丢掉 App 尚未保存的状态且无法恢复；而且同一进程中的其他 App 也会一起不回应，自动终止会误伤它们。
+  - Host 自己的定时器明显迟到时（标签页被冻结或节流、电脑休眠）只重新 ping，不作判定，避免把 Host 自己的停顿算到 App 头上。
+  - **限制：App 与 Host 在同一进程时看门狗无能为力。** Safari（没有完整的站点隔离）、未开启 Fission 的 Firefox，以及内存紧张时的 Chromium Android，跨站 iframe 可能与 Host 页面共用一个进程和主线程：App 的死循环会把 Host 页面一起冻住，Host 的定时器不运行，看门狗无从判定，terminate 也执行不了。App 的忙循环结束后，Host 只能看到自己的定时器迟到，不会报告 unresponsive。e2e（packages/e2e/tests/watchdog.spec.ts）在 Playwright 的 WebKit 与 Firefox 中观察到的正是这种情况；Chromium 中 App 在另一个进程，死循环的 App 被终止后 Host 与其他 App 照常工作。对这类浏览器，能做的是限制 App 的来源（只运行可信 App）和让 App 把重计算放进 Worker。
 
 ### SDK.8.5 跨 App 调用的直连优化（可选）
 

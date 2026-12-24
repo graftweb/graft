@@ -41,7 +41,7 @@ server {
   location / {
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors *" always;
     add_header Cross-Origin-Embedder-Policy require-corp always;
-    add_header Cache-Control no-cache always;
+    add_header Cache-Control "no-cache, no-transform" always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
     try_files /__graft/init.html =404;
   }

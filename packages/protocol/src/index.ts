@@ -11,5 +11,7 @@ export * from "./contract.js";
 export * from "./storage/index.js";
 export * from "./link.js";
 export * from "./manifest/index.js";
+export { ERROR_INFO } from "./error-info.js";
+export type { ErrorInfo } from "./error-info.js";
 export * from "./stream.js";
 export * from "./describe.js";

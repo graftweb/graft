@@ -179,7 +179,7 @@ interface FileEntry {
 | /__graft/env.json | 虚拟资源：hostOrigins、appId、version、contentHash、runtimeVersion | SW 生成（App SDK 校验 welcome 用，02） |
 | 其他任意路径 | App 的文件 | SW（来自包缓存）；SW 不在时服务器 catch-all 返回加载器页 |
 
-**catch-all 返回加载器页是自愈和"直达"的基础**：Host 永远可以直接让 iframe 指向 https://<key>.run/<route>。SW 与缓存就绪时直接出页面；SW 或缓存被清（ITP、用户清除数据、App 自己注销 SW、Shift+刷新绕过 SW）时，请求落到服务器得到加载器页，加载器向 Host 握手、补齐缓存、注册 SW 后 location.reload()——原 URL（pathname+search+hash）不变，深链接不丢。
+**catch-all 返回加载器页是自愈和"直达"的基础**：Host 永远可以直接让 iframe 指向 https://<key>.run/<route>。SW 与缓存就绪时直接出页面；SW 或缓存被清（ITP、用户清除数据、App 自己注销 SW、Shift+刷新绕过 SW）时，请求落到服务器得到加载器页，加载器向 Host 握手、补齐缓存、注册 SW 后 location.reload()——原 URL（pathname+search+hash）不变，深链接不丢。重载前加载器先问 SW 能否读到刚写好的索引（SW 对 current 消息的回答）；读不到时删掉两个缓存、重新写一遍再问一次，仍读不到则报 E_RUNTIME_UNSUPPORTED（cache-unreadable），而不是反复重载。这是为 WebKit：SW 注册被注销且其最后一个客户端离开后，此前已存在的缓存（graft-v1-meta / graft-v1-blobs）在该浏览器配置里再也到不了新注册的 SW——无论写什么，SW 都读不到，Host 刷新、新开标签页也一样；删除后新建的缓存则正常。实测于 Playwright WebKit（Linux），Safari 真机待验证。
 
 ### 3.5 运行域服务器配置
 
@@ -187,7 +187,7 @@ interface FileEntry {
 
 - 通配 DNS 与通配证书 *.graftrun.example。
 - 所有响应：Cross-Origin-Resource-Policy: cross-origin；Origin-Agent-Cluster: ?1；X-Content-Type-Options: nosniff；Referrer-Policy: no-referrer；不设任何 Cookie。
-- 加载器页（/__graft/init 与 catch-all）：Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors <runtime.json 的 hosts>；Cross-Origin-Embedder-Policy: require-corp（加载器只加载同源资源，带 COEP 后 COI 与非 COI 的 Host 都能嵌入）；Cache-Control: no-cache。
+- 加载器页（/__graft/init 与 catch-all）：Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors <runtime.json 的 hosts>；Cross-Origin-Embedder-Policy: require-corp（加载器只加载同源资源，带 COEP 后 COI 与非 COI 的 Host 都能嵌入）；Cache-Control: no-cache, no-transform（no-transform 让 CDN 不改写加载页：Cloudflare 对这类响应不注入 Web Analytics 等脚本，而这些脚本本来也会被加载页的 CSP 拒绝）。
 - /__graft/sw.js：Service-Worker-Allowed: /（脚本不在根目录也能注册根作用域）。托管平台不能设响应头时，改放 /graft-sw.js（多保留一个根路径名）。
 - 回退（catch-all）：任何没有对应文件的路径返回加载器页（200）。Cloudflare Pages 与 Workers 静态资源用站点根的 index.html（二者对未匹配路径返回它）；Netlify 用 netlify.toml 的重写（已有文件优先）；不要在 Cloudflare Pages 上写 _redirects 的 /* 重写——Pages 先应用重定向再找文件，会把所有文件都遮住。
 - Graft 构建产出这整个目录（含 _headers、index.html、netlify.toml、nginx.conf 示例），各部署的响应头出自同一张表 packages/runtime/deploy/headers.mjs；开发服务器插件提供本地运行域（9.3）。
@@ -348,7 +348,7 @@ Host 记录"本分区内已送达某运行域源的 contentHash"（存于 Host �
 
 | code（detail.reason） | 原因 | 处理 |
 |---|---|---|
-| E_RUNTIME_UNSUPPORTED（sw-unavailable / storage-blocked / private-mode） | 浏览器不支持、第三方存储被阻止、私密模式（9.1） | Host 显示提示；可选新标签页模式（10.4）；不做 HTML 重写降级 |
+| E_RUNTIME_UNSUPPORTED（sw-unavailable / storage-blocked / private-mode / cache-unreadable） | 浏览器不支持、第三方存储被阻止、私密模式（9.1）；重建缓存后 SW 仍读不到包（3.4） | Host 显示提示；可选新标签页模式（10.4）；不做 HTML 重写降级 |
 | E_STORAGE_QUOTA（runtime-cache） | 运行域分区配额不足 | 先 GC 无 client 的旧版本重试一次；仍失败则报告 |
 | E_RUNTIME_UNREACHABLE（host-rejected） | Host 源不在 runtime.json | 报告，提示运行域部署配置 |
 | E_PROTOCOL_VERSION（runtime-incompatible） | requires.graft 与运行域运行时版本不符 | Host 改用另一运行时版本目录（运行域可按主版本分目录托管） |
@@ -587,7 +587,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 环境：Playwright 1.49 自带的 Chromium 131、Firefox 132、WebKit 18.2（Linux，无头），Host 在 http://localhost，运行域在 http://<key>.localhost（每个 key 是独立站点，第三方上下文，安全上下文）。用例在 packages/e2e/tests：loading.spec.ts 为功能，measure.spec.ts 为测量（GRAFT_MEASURE=1 时运行）。本机回环，没有网络往返，时延只反映浏览器内的开销。
 
-**功能**（loading.spec.ts，三引擎全部通过）：冷启动经加载器到深链接；直达；SPA 回退、cleanUrls、目录重定向、404 页；Range（206/416）；缓存与 SW 被清后原地自愈；旧实例在新版本成为 current 后仍取到旧版本文件；两个 App 不同源、互相不可访问；prefetch。
+**功能**（loading.spec.ts，三引擎全部通过）：冷启动经加载器到深链接；直达；SPA 回退、cleanUrls、目录重定向、404 页；Range（206/416）；缓存与 SW 被清后原地自愈；只有 SW 被注销、缓存还在时同样自愈（WebKit 上要重建缓存，见 3.4）；旧实例在新版本成为 current 后仍取到旧版本文件；两个 App 不同源、互相不可访问；prefetch。
 
 **resultingClientId**：三引擎都在 iframe 导航的 FetchEvent 上给出 resultingClientId，且与随后该文档发出的子资源请求的 clientId 一致，8.2 的按 client 绑定版本在三引擎上精确成立，无需退化方案。实现中发现：导航刚绑定的 client 在文档运行前不在 clients.matchAll 结果里，回收必须给新绑定留宽限（5.2）。
 
@@ -671,4 +671,4 @@ interface RuntimeProvider {
 // 内置：swRuntime({ origin, originSalt })、tauriProtocolRuntime({ scheme })、devRuntime({ port })
 ~~~
 
-本章使用的新增错误码：E_RUNTIME_UNSUPPORTED（detail.reason："sw-unavailable" | "storage-blocked" | "private-mode"）、E_SINGLE_INSTANCE（均已列入附录码表）。
+本章使用的新增错误码：E_RUNTIME_UNSUPPORTED（detail.reason："sw-unavailable" | "storage-blocked" | "private-mode" | "cache-unreadable"）、E_SINGLE_INSTANCE（均已列入附录码表）。

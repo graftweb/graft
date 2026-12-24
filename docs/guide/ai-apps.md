@@ -5,6 +5,8 @@ Graft is built for hosts whose assistant writes apps: a user of an ERP asks for 
 ## 1. Tell the assistant what exists
 
 ```ts
+import llmsTxt from "@graftweb/app/llms.txt?raw";                     // Vite; elsewhere, read node_modules/@graftweb/app/llms.txt
+
 const prompt = [
   llmsTxt,                                                               // @graftweb/app ships llms.txt: the SDK in one page
   host.describeForAI({ forApp: "com.acme.overdue-board" }),             // what that app could call and subscribe to

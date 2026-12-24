@@ -29,7 +29,7 @@ const host = await createHost({
 |---|---|
 | `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own. Default: the public `https://{app}.graftrun.top` |
 | `runtime.originSalt` | a fixed random string of your deployment, so origins cannot be predicted from app ids |
-| `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend |
+| `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend from `@graftweb/host/storage` |
 | `storageWorker` | a `Worker` running `@graftweb/host/storage-worker`; needed for OPFS random access |
 | `policy` | defaults for access, timeouts, live instances, shared storage — see [Security model](security.md) |
 | `locale`, `theme` | what apps see in `app.context`; change later with `host.setContext()` |
@@ -71,7 +71,9 @@ inst.on("state", (state) => console.log(state));      // loading → booting →
 console.log(await inst.call("hello.ping"));            // calls wait until the app is ready
 ```
 
-`mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
+`mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
+
+An app whose page stops answering for `policy.watchdog.timeoutMs` (default 10 s) is reported: `inst.on("unresponsive")`, `host.onLifecycle("unresponsive")`, and `inst.on("responsive")` when it answers again. By default the host decides what to do, for example by offering to wait or reload, since a busy app may still finish; `policy: { watchdog: { action: "terminate" } }` terminates it at once. Where an app runs in the host page's process (Safari, Firefox without Fission), an endless loop freezes the host page too, and no watchdog can act: see docs/design/04 §SDK.8.4.
 
 ## 5. Events
 

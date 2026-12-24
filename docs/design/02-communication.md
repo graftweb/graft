@@ -87,7 +87,7 @@ App SDK 在 ready 之前收到的 call/emit/expose/on 都入本地队列，ready
 1. 同一实例的新 hello（最可靠，导航后必然发生）；
 2. iframe 的 load 事件（跨源 iframe 也会触发；在新文档 hello 之前就能告知旧文档已走）；
 3. 旧文档 pagehide 时 SDK 尽力发送的 {t:"bye"}；
-4. 心跳超时：Host 每 15 s 对静默 Channel 发 ping，30 s 无 pong 判定失联（后台标签页被冻结时会暂停，因此心跳只用于标记"疑似失联"，不直接销毁实例）；
+4. 心跳与看门狗：Host 对静默的 Channel 发 ping（周期为看门狗时限的 1/4，最长 15 s），文档在看门狗时限内（Host 策略 watchdog.timeoutMs，默认 10 s）没有任何消息即报告 unresponsive（只针对主文档；App 的 Worker 可以长时间计算），之后收到任何消息即报告 responsive。Host 自己的定时器明显迟到时（标签页被冻结或节流、电脑休眠）只重新 ping、不作判定。心跳只标记"疑似卡死"，是否 terminate 由 Host 策略决定（04 §SDK.8.4），不直接视为断开；
 5. 浏览器支持 MessagePort close 事件时作为加速信号（特性探测，不依赖）。
 
 Channel 失效时 Router 执行清理：
