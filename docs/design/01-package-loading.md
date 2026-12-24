@@ -179,7 +179,7 @@ interface FileEntry {
 | /__graft/env.json | 虚拟资源：hostOrigins、appId、version、contentHash、runtimeVersion | SW 生成（App SDK 校验 welcome 用，02） |
 | 其他任意路径 | App 的文件 | SW（来自包缓存）；SW 不在时服务器 catch-all 返回加载器页 |
 
-**catch-all 返回加载器页是自愈和"直达"的基础**：Host 永远可以直接让 iframe 指向 https://<key>.run/<route>。SW 与缓存就绪时直接出页面；SW 或缓存被清（ITP、用户清除数据、App 自己注销 SW、Shift+刷新绕过 SW）时，请求落到服务器得到加载器页，加载器向 Host 握手、补齐缓存、注册 SW 后 location.reload()——原 URL（pathname+search+hash）不变，深链接不丢。重载前加载器先问 SW 能否读到刚写好的索引（SW 对 current 消息的回答）；读不到时删掉两个缓存、重新写一遍再问一次，仍读不到则报 E_RUNTIME_UNSUPPORTED（cache-unreadable），而不是反复重载。这是为 WebKit：SW 注册被注销且其最后一个客户端离开后，此前已存在的缓存（graft-v1-meta / graft-v1-blobs）在该浏览器配置里再也到不了新注册的 SW——无论写什么，SW 都读不到，Host 刷新、新开标签页也一样；删除后新建的缓存则正常。实测于 Playwright WebKit（Linux），Safari 真机待验证。
+**catch-all 返回加载器页是自愈和"直达"的基础**：Host 永远可以直接让 iframe 指向 https://<key>.run/<route>。SW 与缓存就绪时直接出页面；SW 或缓存被清（ITP、用户清除数据、App 自己注销 SW、Shift+刷新绕过 SW）时，请求落到服务器得到加载器页，加载器向 Host 握手、补齐缓存、注册 SW 后 location.reload()——原 URL（pathname+search+hash）不变，深链接不丢。重载前加载器先问 SW 能否读到刚写好的索引（SW 对 current 消息的回答）；读不到时删掉两个缓存、重新写一遍再问一次，仍读不到则报 E_RUNTIME_UNSUPPORTED（cache-unreadable），而不是反复重载。这是为 WebKit：SW 注册被注销且其最后一个客户端离开后，此前已存在的缓存（graft-v1-meta / graft-v1-blobs）在该浏览器配置里再也到不了新注册的 SW——无论写什么，SW 都读不到，Host 刷新、新开标签页也一样；删除后新建的缓存则正常。实测于 Playwright WebKit（Linux）；真实 Safari 27.3 上只注销 SW、缓存保留的情形同样自愈（13.1）。
 
 ### 3.5 运行域服务器配置
 
@@ -440,12 +440,13 @@ SW 给 App 文档加的 CSP（例如 connect-src 限制外连）能挡住大多�
 | 情况 | 影响 | 对策 |
 |---|---|---|
 | Safari ITP：无用户交互一段时间后清除脚本可写存储 | 包缓存丢失 | 无需处理：catch-all 自愈，下次加载走冷启动 |
-| Safari 第三方上下文配额较首方更小（比例需实测） | 大包写入可能 E_STORAGE_QUOTA | 及时 GC 旧版本；大媒体走 v2 lazy；报错提示 |
+| Safari 第三方上下文配额为首方的 1/10（Safari 27.3 实测，13.1） | 大包写入可能 E_STORAGE_QUOTA | 及时 GC 旧版本；大媒体走 v2 lazy；报错提示 |
 | Chromium "阻止第三方 Cookie"或无痕模式 | 只拦 Cookie，分区存储与 SW 照常可用 | 无需处理 |
 | Firefox 阻止所有第三方 Cookie（cookieBehavior=1） | 第三方上下文的存储与 SW 注册抛 SecurityError | 加载器报 E_RUNTIME_UNSUPPORTED（storage-blocked）；Host 用 host.checkRuntime() 预检，对 policy.tabMode 允许的 App 提供新标签页模式（10.4） |
 | Firefox 私密窗口 | Firefox 132 没有 SW；Firefox 162 有 | 没有 SW 时报 sw-unavailable，新标签页也没有，只能提示用户换普通窗口 |
 | Firefox 严格模式 | 可用 | 无需处理 |
-| Safari"阻止所有 Cookie"、Brave 等 | 第三方存储进一步受限（待真机实测） | 同 Firefox cookieBehavior=1 |
+| Safari"阻止所有 Cookie" | 连 Host 页面自己（首方）的存储也被拒：localStorage 与 navigator.storage 抛 SecurityError，createHost 失败。运行域 iframe 中首次加载（注册 SW、写缓存）仍成功，但 SW 被注销后重新加载时加载器报 storage-blocked | Graft 无法运行，新标签页也无济于事；createHost 报 E_RUNTIME_UNSUPPORTED（storage-blocked，detail.where 为 "host"），Host 据此提示用户关闭该设置（Safari 设置 → 隐私） |
+| Brave 等 | 第三方存储进一步受限（待实测） | 同 Firefox cookieBehavior=1 |
 
 用户指南：docs/guide/runtime-unsupported.md。
 
@@ -458,7 +459,7 @@ SW 给 App 文档加的 CSP（例如 connect-src 限制外连）能挡住大多�
 
 ### 9.3 开发环境
 
-- Chromium 与 Firefox 把任意 *.localhost 解析到回环地址，可用 http://<key>.localhost:5174 作为本地运行域（localhost 是安全上下文，SW 可用）。Safari 不解析 *.localhost：开发时在 /etc/hosts 加条目，或使用通配到 127.0.0.1 的域名加本地 HTTPS。
+- Chromium、Firefox 与 Safari（27.3 实测）把任意 *.localhost 解析到回环地址，可用 http://<key>.localhost:5174 作为本地运行域（*.localhost 是安全上下文，SW 可用）。不解析 *.localhost 的浏览器（较早的 Safari）：开发时在 /etc/hosts 加条目，或使用通配到 127.0.0.1 的域名加本地 HTTPS。
 - 开发服务器插件（Vite，04）提供本地运行域：单端口按 Host 头区分 key，静态文件与回退规则与生产一致。
 
 ### 9.4 COOP/COEP 与跨源隔离
@@ -516,13 +517,16 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（packages/host-tauri/tauri-plugin/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
 
-**macOS / iOS（未验证，计划）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，预期与 Linux 一致。用 graft-examples 仓库的 tauri 示例在 macOS 上 cargo run，看报告的 ok 是否为 true；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+**macOS（已验证）/ iOS（未验证）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，与 Linux 一致。graft-examples 的 tauri 示例（tauri/run.sh）在 macOS 真机（arm64）与 GitHub Actions 的 macos-15 运行器上全部检查通过；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
 
-**Windows（WebView2）与 Android（未验证，计划）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…，所有 App 会落在同一个源，不满足 3.1。按顺序验证：
+**Windows（WebView2，已验证）与 Android（已实现，未验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
 
-1. 在 wry 层为 http(s)://*.graft.localhost/* 注册 WebView2 的 WebResourceRequested 过滤器（Android 上为 shouldInterceptRequest），按子域取 key：成立则每 App 的源为 http(s)://<key>.graft.localhost，与 Web 版的 *.localhost 开发运行域同构。需要给 Tauri/wry 加一个通配主机的拦截入口（或在应用里直接用 wry），验收标准同上表，主页面把 graft://<key>/ 换成 http://<key>.graft.localhost/。
-2. 不成立时退回本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
-3. 两者都不可行时，Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
+验收标准同上表。Windows：graft-examples 的 tauri 示例（tauri/run.sh）在 GitHub Actions 的 windows-2025 运行器（WebView2）上运行两次，全部检查通过，App 的源为 http://graft.<key>.localhost。Android 需要模拟器或真机，步骤见该示例的 README。若 Android WebView 上某项不成立，依次退回：
+
+1. 本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
+2. Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
+
+**发布**：插件以 crate `tauri-plugin-graft` 发布到 crates.io，与 npm 包同版本（release 流程的 version.mjs 一并设置，.github/workflows/crate.yml 发布）。
 
 ### 10.3 开发运行域与应用侧集成示例
 
@@ -591,7 +595,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 待技术验证：
 
 1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
-2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用；Chromium"阻止第三方 Cookie"与 Firefox 的受限情形已验证，见 13.1；Safari"阻止所有 Cookie"与 ITP 尚未验证（需真机）。
+2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用；Chromium"阻止第三方 Cookie"与 Firefox 的受限情形已验证，见 13.1；Safari 27.3 的默认设置与"阻止所有 Cookie"已在真机上验证，见 13.1；ITP 的清除尚未验证（WebDriver 会话不保留网站数据，无法跨天观察）。
 3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
 4. **Tauri 每 App 独立源**：Linux 已验证（10.2.1）；macOS/iOS、Windows/Android 的验证计划见 10.2.1。
 
@@ -646,7 +650,16 @@ Playwright 默认给 Chromium 加 --disable-features=ThirdPartyStoragePartitioni
 
 冷启动由到运行域的往返主导（加载器页、加载器脚本、sw.js、runtime.json，均为新主机名上的请求），包传输与写缓存只占其中很小一部分；直达不经网络，与本机回环时相同。所以 5.5 的直达提示与 11 的按 App 预热在公共运行域上收益更大。
 
-**已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败；需要在真实 Safari 上复核。
+**真实 Safari**（packages/e2e/safari/run.mjs，经 safaridriver 的 W3C WebDriver 驱动真实 Safari，没有依赖；步骤见同目录 README）：Safari 27.3，macOS 27.3，Apple Silicon；Host 在 http://localhost，运行域在 http://<key>.localhost，本机回环。默认设置下 25 项全部通过：
+
+- 环境：*.localhost 解析到回环且是安全上下文（9.3）。WebDriver 会话之间不保留网站数据（每次运行都是冷启动，ITP 的跨天清除无法在这里观察），但会话内 OPFS 可用。persisted() 为 false，没有 navigator.deviceMemory。
+- 配额（navigator.storage.estimate）：Host 页面 78643 MiB；App 的 iframe（第三方）7864 MiB，正好是首方的 1/10；同一 App 在新标签页中（首方）78643 MiB。
+- 第三方 iframe：Cookie 被拦；localStorage、Cache Storage 与 SW 可用（分区）；host.checkRuntime() 为 { frame: "ok" }；host.openTab 可用，标签页中 Cookie 可用。
+- 加载：冷启动经加载器到深链接 229 ms、直达 23 ms（运行脚本侧测得，含 WebDriver 往返）；缓存与 SW 被清、只注销 SW 两种情形都原地自愈，约 50 ms 回到原路由；版本、源隔离、SPA 回退、404、Range 与其他引擎一致。启动基准见 04 §SDK.8.8，存储与 SQLite 见 03 §3.11、§3.5.3。
+
+"阻止所有 Cookie"（Safari 设置 → 隐私）下，受影响的首先是 Host 页面自己：首方的 localStorage 抛 SecurityError（"The operation is insecure"），navigator.storage.estimate() 抛 TypeError，createHost 失败，Host 起不来（测得的是浏览器原样的 SecurityError；现在 createHost 把它报为 E_RUNTIME_UNSUPPORTED，storage-blocked，where 为 "host"）。运行域本身在 iframe 中仍能工作（用只含加载器与路由的测试 Host 页，不经 createHost）：冷启动（首次注册 SW、写缓存）、直达、路由、版本、源隔离通过，页面受控，只是 iframe 中 estimate() 抛 TypeError；但注销 SW 后重新加载时，加载器失败，报 E_RUNTIME_UNSUPPORTED（storage-blocked，"The operation is insecure"），iframe 停在加载器页。新标签页没能测到（Host 起不来）；该设置对首方同样生效，所以 Host 能做的只是提示用户关闭它（9.1）。
+
+**已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败。真实 Safari 27.3 上的 safaridriver 套件（含 App 经 Host 存储读写、SQLite 与崩溃注入）没有出现崩溃，但它不含 examples 场景。
 
 ## 14. 对其他章节的接口假设
 

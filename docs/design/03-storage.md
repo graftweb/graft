@@ -380,8 +380,8 @@ storage.persistent;         // 后端是否持久（Memory 回退时为 false）
     - 检测：有 `navigator.deviceMemory`（Chromium，含 Android；值被截到 0.25–8）时按 ≤ 4 判定，与 Host 的 `maxLiveInstances` 小设备规则一致（04 §SDK.8.1）；否则看 `navigator.userAgentData.mobile` 与 UA（Android、iPhone、iPad、Mobile；iPadOS 报告为 Mac，以 `maxTouchPoints > 1` 区分）。在桌面上建的较大的库在手机上打开会得到上面的错误，App 可传入更大的 `maxBytes`。
   - **持久化滞后**：打开时 ≤ `snapshotBytes`（默认 16 MiB）的库在每次 sync 后整文件原子写入（多个提交合并为一次写，日志不落盘）；更大的库按页写：每个文件两次 sync 之间的写与截断成为一个有序操作（相邻脏页合并为 ≤ 64 KiB 的写，经 rw 句柄写入并 `flush`），回滚日志整文件写在它保护的页之前、删除在之后，所以落盘的总是 SQLite 请求序列的一个前缀，等价于在那一刻断电，由 SQLite 自己的日志恢复。两种方式下，已提交事务落盘的滞后都 ≤ `flushMs`（默认 50 ms）加写入时间；`await db.flush()` 等待落盘。某次写失败后不再写后续操作（否则不再是前缀），下一次 sync 向 SQLite 报 `SQLITE_IOERR`。
   - 并发：非只读打开持有 rw 句柄，跨标签页独占（另一标签页 `E_STORAGE_BUSY`）；`{ readOnly: true }` 打开快照。
-  - 实测（e2e，Storage Worker，1 万行事务插入，重载页面后查询）：sqlite-wasm 初始化 30–50 ms；整写模式打开 13–24 ms、插入 90–130 ms、flush 13–29 ms、之后 100 个单行事务各 0.1–0.4 ms 且关闭（全部落盘）19–56 ms；按页模式插入 50–77 ms，100 个单行事务的后写在关闭时需 0.7–1.3 s（每个事务约 7–13 ms：日志、页、删除日志三次存储往返）；重载后打开 12–37 ms、查询 1.4–26 ms（Chromium / Firefox / WebKit）。
-  - 崩溃注入（e2e `tests/sqlite.spec.ts`，三引擎，存储引擎在 Storage Worker 与 Host 页面上各测一遍）：App 连续提交事务（每个 500 行插入 + 改写散布全文件的页 + 更新计数行），每隔几个提交 `flush`；测试在每轮不同的时刻交替终止实例与关闭标签页（存储引擎随之终止，写入停在任意位置），重开后检查 `pragma integrity_check`、每个事务全有或全无且无空缺、计数行等于最后一个事务、所有已 flush 的事务都在。每种组合 8 次崩溃全部通过；按页模式下 8 次中有 3–8 次停在提交中途（留下热日志，SQLite 打开时回滚），整写模式日志从不落盘。
+  - 实测（e2e，Storage Worker，1 万行事务插入，重载页面后查询）：sqlite-wasm 初始化 30–50 ms；整写模式打开 13–24 ms、插入 90–130 ms、flush 13–29 ms、之后 100 个单行事务各 0.1–0.4 ms 且关闭（全部落盘）19–56 ms；按页模式插入 50–77 ms，100 个单行事务的后写在关闭时需 0.7–1.3 s（每个事务约 7–13 ms：日志、页、删除日志三次存储往返）；重载后打开 12–37 ms、查询 1.4–26 ms（Chromium / Firefox / WebKit）。真实 Safari 27.3（macOS，Apple Silicon，经 safaridriver，01 §13.1）：初始化 21 ms；整写 / 按页模式打开 7 / 4 ms、插入 27 / 18 ms，按页模式关闭 225 ms；重载后打开 6–9 ms、查询 1–3 ms。
+  - 崩溃注入（e2e `tests/sqlite.spec.ts`，三引擎，存储引擎在 Storage Worker 与 Host 页面上各测一遍）：App 连续提交事务（每个 500 行插入 + 改写散布全文件的页 + 更新计数行），每隔几个提交 `flush`；测试在每轮不同的时刻交替终止实例与关闭标签页（存储引擎随之终止，写入停在任意位置），重开后检查 `pragma integrity_check`、每个事务全有或全无且无空缺、计数行等于最后一个事务、所有已 flush 的事务都在。每种组合 8 次崩溃全部通过；按页模式下 8 次中有 3–8 次停在提交中途（留下热日志，SQLite 打开时回滚），整写模式日志从不落盘。真实 Safari 27.3 上同一检查（Storage Worker，每种模式 4 次崩溃）通过：按页模式 4 次都停在提交中途并回滚，整写模式 0 次。
 - 与 WebPod 的配合不属于 Graft 包，作为应用侧集成示例给出（§3.13 D6）。
 
 ## 3.6 协议（数据面端口）
@@ -489,7 +489,7 @@ type FsResponse =
 
 - **域配额**：来源优先级 Host 设置（`host.storage.domain(id).setQuota()`）> 清单 `storage.quota`（申请值，Host 裁决）> 默认值 `createHost({ policy: { storageQuota: { app: 100 * MiB, shared: 500 * MiB } } })`（与 04 同名）。派生 appId（草稿）有独立私有域 `app:<appId>--draft-<n>`，默认配额同 app，不读写正式版私有域（避免草稿破坏生产数据；需要时 Host 可复制一份种子数据）。Host 可在安装时向用户展示申请值。
 - **记账**：域 usage 在提交事务内与内容变更一同更新（不会漂移）；usage = 内容字节（内联 + 对象）+ 每节点固定开销（256 B 估算）。流式写入按 `sizeHint` 预留，没有 hint 时每增长 4 MiB 预留一次，超出即 `ENOSPC(domain-quota)` 并中止流。
-- **源配额**：`navigator.storage.estimate()`；Host 在用户首次交互时调用 `navigator.storage.persist()`（Host SDK 提供 `host.storage.requestPersistence()`，因为 Chromium 根据站点参与度、Firefox 弹窗、Safari 各不相同）。`QuotaExceededError` 映射为 `ENOSPC(origin-quota)`。
+- **源配额**：`navigator.storage.estimate()`；Host 在用户首次交互时调用 `navigator.storage.persist()`（Host SDK 提供 `host.storage.requestPersistence()`，因为 Chromium 根据站点参与度、Firefox 弹窗、Safari 各不相同）。`QuotaExceededError` 映射为 `ENOSPC(origin-quota)`。Safari 27.3 实测：Host 页面的源配额 78643 MiB，`persisted()` 默认 false；App 的第三方 iframe 只有其 1/10（01 §9.1）。
 - **WebKit 计费陷阱**（WebPod 项目实测）：SAH 写过的文件按容量（≥1 MiB，向上取 2 的幂）计费且页面存活期间截断/删除不返还；`createWritable` 按字节计费；iOS 18 无 `createWritable`。对策：
   1. ≤ 64 KiB 的文件内联进 IDB（不产生 OPFS 文件）；
   2. 整文件写优先 `createWritable`；
@@ -555,6 +555,8 @@ type FsResponse =
 
 - 写路径现在受后端本身限制（Chromium 的 OPFS `createWritable` 约 110 MB/s，IndexedDB 约 30–180 MB/s），读路径 240–500 MB/s；PortStream 本身可达 0.4–1.8 GB/s（02 §9.6），不是瓶颈。
 - `blob()` 在 Firefox OPFS 上按引用传递（3 ms，与大小无关）；Chromium OPFS 的 `File` 跨进程约 150 ms/100 MiB；IndexedDB 后端需要拷贝（0.25–0.55 s/100 MiB）。
+
+真实 Safari 27.3（macOS，Apple Silicon，经 safaridriver，01 §13.1；3000 个小文件）：Storage Worker 中 OPFS 可用（WebObjectBackend），页面为 IndexedDB。页面 / Worker：1 KiB 文件 32 个并发写入 3158 / 3492 个/秒，顺序写入 0.7 / 0.7 ms/个，读回全部 284 / 316 ms，列目录 19 / 20 ms；100 MiB 流式写 / 读 258 / 1978 · 462 / 2834 MB/s；100 MiB 文件 `blob()` 98 · 1 ms（OPFS 的 `File` 按引用传递，与 Firefox 相同）；Worker 中 16 MiB 写 / 读 45 / 14 ms。测试机不同（Apple Silicon 本机对 Linux x86-64），不宜与上表逐项比较；与 Playwright WebKit 的实质差别是 Worker 有 OPFS。
 
 **内存**
 

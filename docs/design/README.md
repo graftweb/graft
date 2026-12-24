@@ -15,7 +15,7 @@
 | [05-app-links.md](05-app-links.md) | 提案（未实现）：App↔App 直连——Host 撮合、三方同意、作用域与收回、生命周期、收益估算 |
 | [06-lazy-resources.md](06-lazy-resources.md) | 提案（未实现）：lazy 资源——清单字段、SW 经中继文档按需取、瘦包与内容源、离线语义 |
 | [appendix-api-alignment.md](appendix-api-alignment.md) | API 命名、错误码与跨章约定的权威对照表（各章冲突时以此为准） |
-| [en/](en/glossary.md) | 英文译本（逐章进行中，以中文版为准；术语见 en/glossary.md） |
+| [en/](en/README.md) | 英文译本（以中文版为准；术语见 [en/glossary.md](en/glossary.md)） |
 
 ## 1. 背景与目标
 

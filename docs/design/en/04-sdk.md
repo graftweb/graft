@@ -1,9 +1,9 @@
-<!-- source: ../04-sdk.md sha256:20bb2ecbab6f -->
+<!-- source: ../04-sdk.md sha256:d614ac2b5276 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
 
-> Back to the [design overview](../README.md) (in Chinese until its translation lands)
+> Back to the [design overview](README.md)
 
 > This chapter covers the full API surface of the Host SDK and the App SDK, TypeScript typed contracts, the npm packages and their size budgets, framework bindings, how friendly Graft is to AI-generated apps, and a resource and performance analysis.
 > The internals of loading and the runtime origin (01), the wire protocol (02) and the storage backends (03) belong to their chapters; this chapter ties them together from the API's point of view, and §SDK.9 sums up what it depends on in each.
@@ -695,7 +695,7 @@ The requirements say calls between apps are forwarded by the host, with identiti
 
 ### SDK.8.7 Benchmarks to build (implementation phase)
 
-Implemented as `packages/e2e/bench/` (`npm run bench`), results in §SDK.8.8; 20 apps, worker routing and "shared site vs one site per app" are not covered yet.
+Implemented as `packages/e2e/bench/` (`npm run bench`), results in §SDK.8.8; worker routing is not covered yet.
 
 
 1. The time of each phase of cold/warm starts (Performance marks: `graft:frame-created`, `init-loaded`, `package-ready`, `sw-active`, `app-connected`, `app-ready`), built into the SDK and exposed as `instance.timings`.
@@ -706,7 +706,7 @@ Implemented as `packages/e2e/bench/` (`npm run bench`), results in §SDK.8.8; 20
 
 ### SDK.8.8 Measurements
 
-Environment: Playwright 1.49 headless browsers (Chromium 131, Firefox 132, WebKit 18.2), Linux x86-64; host page on `localhost`, runtime origin `<key>.localhost` (one site per app), the real `createHost` + App SDK, a minimal app. Command `npm run bench` (`packages/e2e/bench/`, results in `bench/results/*.json|md`). On pages that are not cross-origin isolated, Firefox and WebKit coarsen `performance.now()` to 1 ms, so their 0 in the tables means < 1 ms.
+Environment: Playwright 1.49 headless browsers (Chromium 131, Firefox 132, WebKit 18.2), Linux x86-64; host page on `localhost`, runtime origin `<key>.localhost` (one site per app; memory is also measured with `<key>.run.localhost`, all apps in the one site `run.localhost`), the real `createHost` + App SDK, a minimal app. Command `npm run bench` (`packages/e2e/bench/`, results in `bench/results/*.json|md`). On pages that are not cross-origin isolated, Firefox and WebKit coarsen `performance.now()` to 1 ms, so their 0 in the tables means < 1 ms.
 
 Start-up (milliseconds to `instance.ready`, median of 3; the phases of `instance.timings` in brackets):
 
@@ -716,19 +716,26 @@ Start-up (milliseconds to `instance.ready`, median of 3; the phases of `instance
 | A second instance of the same app (SW active, package cached) | 29 | 43 | 78 |
 | Opened again after terminate (warm) | 39 | 46 | 69 |
 
-Memory (the sum of the PSS of all browser processes, MiB; a minimal app):
+Real Safari 27.3 (macOS, Apple Silicon, through safaridriver, 01 §13.1; the storage engine on the page / in the Worker, once each): cold 38 / 39 (loaderConnected 12 / 14), second instance 10 / 8, warm 8 / 8.
 
-| Apps | Chromium | Firefox | WebKit |
-|---|---|---|---|
-| 0 (the host page only) | 166 | 369 | 413 |
-| 1 | 194 (+29) | 378 (+10) | 491 (+78) |
-| 5 | 273 (21 per app) | 408 (8 per app) | 519 (21 per app) |
-| 10 | 374 (21 per app) | 403 (3 per app) | 557 (14 per app) |
+Memory and process count: the sum of the PSS of all browser processes (MiB, the increment per app in brackets), the process count after the semicolon; a minimal app. "One site per app" is the case of runtime origins on the PSL (01 §3.3 scheme B), "same site" the default deployment (scheme A):
+
+| Apps | Chromium one site per app | Chromium same site | Firefox one site per app | Firefox same site | WebKit one site per app | WebKit same site |
+|---|---|---|---|---|---|---|
+| 0 (the host page only) | 176; 7 | 203; 7 | 422; 6 | 439; 6 | 671; 6 | 902; 8 |
+| 1 | 206 (30); 9 | 227 (24); 9 | 432 (9); 6 | 437 (—); 6 | 692 (21); 6 | 918 (16); 8 |
+| 5 | 286 (22); 17 | 284 (16); 13 | 460 (8); 6 | 456 (3); 6 | 722 (10); 6 | 937 (7); 8 |
+| 10 | 388 (21); 27 | 359 (16); 18 | 495 (7); 6 | 490 (5); 6 | 759 (9); 6 | 768 (—); 6 |
+| 20 | 575 (20); 47 | 491 (14); 28 | 510 (4); 6 | 506 (3); 6 | 835 (8); 6 | 837 (—); 6 |
+
+(The baselines of Firefox and WebKit differ by up to 200 MiB between two measurements; an increment within the noise is shown as "—".)
 
 Conclusions:
 
 - A minimal app's cold start is about 0.1–0.15 s, below the lower end of §SDK.8.2's estimate (0.2 s): the app's own parsing and running (50–500 ms) in the estimate is almost 0 for a minimal app; a real app's total latency depends mostly on its own code. Warm starts and second instances take 30–80 ms.
-- In the test each `<key>.localhost` is a site of its own, and Chromium starts a renderer process per app, about 20 MiB per app (the "one site per app" mode of §SDK.8.1); Firefox puts them in a few processes, about 3–10 MiB per app; WebKit starts an extra WebContent process for the first app (+78 MiB), then about 7 MiB per app. In the default deployment (subdomains of one site), Chromium's cost per app should be close to Firefox's order; the default `maxLiveInstances = 8` leaves room in all three engines.
+- The site granularity makes a difference only on Chromium. With one site per app it takes about 20 MiB and about 2 processes per app (20 apps: 575 MiB, 47 processes); with the same site the apps share renderer processes, about 14–16 MiB and about 1 process per app (20 apps: 491 MiB, 28 processes), about 30% less memory per app, but the process count still grows with the number of apps and does not fall to Firefox's order. So putting the runtime origin on the PSL (scheme B) costs Chromium about 85 MiB and 19 processes more for 20 apps, in the direction of §SDK.8.1's estimate but smaller.
+- Playwright's Firefox and WebKit builds do not add processes with the number of apps or the site granularity (always 6–8), about 3–10 MiB per app; the site granularity has no effect on them.
+- 20 minimal apps stay within 0.5–0.85 GiB in all three engines; each real app adds its own 20–60 MiB (§SDK.8.1), and the defaults `maxLiveInstances = 8` (desktop) / `3` (mobile) stay.
 
 ## SDK.9 Interfaces this chapter depends on
 
