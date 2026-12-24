@@ -585,6 +585,8 @@ sequenceDiagram
 
 `@graftweb/vite-plugin` dev 模式：在 App 的 dev server 上叠加一个"模拟 Host"页（`/__graft/dev`），用 iframe 加载 App 本身，提供 Host 方法桩（从契约生成，返回 schema 示例数据或由 `graft.dev.ts` 实现）、内存存储、事件面板。WebPod 中跑 `vite dev` 后通过 `pod.net.expose` 预览即可看到该页。
 
+以 `localhost` 打开时，模拟 Host 把 App 放在它自己的源 `http://{app}.localhost:<port>`（同一 dev server，`{app}` 为 01 §3.2 的源键）：iframe 的 `sandbox`/`allow` 与 CSP（含 `frame-ancestors`）按清单所请求的授权生成，并带 01 §5.4 的安全响应头，使跨源、CSP、存储分区与生产一致；SW、COEP 与清单 `headers` 规则不模拟。以其他名字打开（局域网地址、`pod.net.expose` 的域名）时没有可用子域，App 与模拟 Host 同源；`graft({ dev: { appOrigin: "same" } })` 也如此。
+
 ### SDK.7.5 运行时诊断回传
 
 清单 `diagnostics: boolean | { errors?: boolean; console?: boolean; early?: boolean }`（与 01 §2.4、附录一致）：`errors`（默认 true）App SDK 捕获 `error`、`unhandledrejection`；`console`（默认 false）捕获 `console.error/warn`；`early`（默认 false）由 SW 注入 `early.js`，捕获 connect 之前的错误并经窗口级 `diag` 消息上报（01 §5.4、02 §3.1）。`diagnostics: false` 全部关闭，`true` 等于全部默认值。以节流（每秒 ≤ 20 条、单条 ≤ 4 KB）方式作为 `instance.on("error")` 发给 Host。这是 AI"生成—运行—修复"闭环的关键输入。

@@ -7,8 +7,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import { allowFor, sandboxFor } from "@graftweb/host";
+import { buildCsp, embeddedCsp, requestedGrant } from "@graftweb/host/internal";
 import { formatIssues } from "@graftweb/pack";
 import { packDirectory } from "@graftweb/pack/node";
+import { validateManifest } from "@graftweb/protocol";
+import { isDocumentType } from "@graftweb/runtime/node";
 import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";
 
@@ -26,6 +31,13 @@ export interface GraftPluginOptions {
     host?: boolean;
     /** The module with the simulated host's methods and context (default graft.dev.ts or graft.dev.js). */
     stubs?: string;
+    /**
+     * Where the simulated host runs the app. "subdomain" (default): on its own origin, http://{app}.localhost:<port>,
+     * with the CSP, sandbox and headers a host gives it, as in production; when the dev host is opened by another
+     * name than localhost (a LAN address), the app falls back to "same". "same": on the dev server's origin, as the
+     * dev host page.
+     */
+    appOrigin?: "subdomain" | "same";
   };
 }
 
@@ -36,6 +48,46 @@ const SDK_ID = "\0graft:sdk-app";
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
+
+/** The frame attributes and document policy of the app, as a host that granted everything it asks for gives them. */
+interface AppPolicy {
+  frame: { sandbox: string; allow: string; csp: string };
+  csp(hostOrigins: string[]): string;
+}
+
+function appPolicy(manifest: Record<string, unknown>): AppPolicy | undefined {
+  const v = validateManifest(manifest);
+  if (!v.ok) return undefined;
+  const grant = requestedGrant(v.manifest);
+  return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts) };
+}
+
+/** A request for the app's own origin, {app}.localhost: the dev host's origin is the same name without its first label. */
+function devHostOf(req: IncomingMessage, https: boolean): string | undefined {
+  const host = (req.headers.host ?? "").toLowerCase();
+  const m = /^[a-z0-9-]+\.(localhost(?::\d+)?)$/.exec(host);
+  return m ? `${https ? "https" : "http"}://${m[1]}` : undefined;
+}
+
+/** Graft's headers on everything the app's origin serves (docs/design/01 §5.4), the CSP once the type is known. */
+function secure(res: ServerResponse, policy: AppPolicy | undefined, hostOrigin: string): void {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Origin-Agent-Cluster", "?1");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  const writeHead = res.writeHead;
+  res.writeHead = function (this: ServerResponse, status: number, ...rest: unknown[]) {
+    const headers = rest.find((x): x is OutgoingHttpHeaders => typeof x === "object" && x !== null && !Array.isArray(x));
+    const given = headers && Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type")?.[1];
+    const type = String(given ?? this.getHeader("content-type") ?? "");
+    // A 304 updates the stored response's headers: leave its CSP as the 200 gave it.
+    if (status !== 304 && !this.hasHeader("content-security-policy")) {
+      const csp = isDocumentType(type) && policy ? policy.csp([hostOrigin]) : "frame-ancestors " + hostOrigin;
+      this.setHeader("Content-Security-Policy", csp);
+    }
+    return (writeHead as (...a: unknown[]) => ServerResponse).call(this, status, ...rest);
+  } as typeof res.writeHead;
+}
 
 function devHostPage(name: string): string {
   return `<!doctype html>
@@ -53,6 +105,7 @@ function devHostPage(name: string): string {
 export default function graft(options: GraftPluginOptions = {}): Plugin {
   let config: ResolvedConfig;
   let resolved: ResolvedAppManifest;
+  let policy: AppPolicy | undefined;
   const devHost = options.dev?.host !== false;
 
   const stubsFile = (root: string): string | undefined => {
@@ -78,6 +131,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
     configResolved(c) {
       config = c;
       resolved = resolveManifest(c.root, c.publicDir || false, options.manifest);
+      policy = appPolicy(resolved.manifest);
       const warnings = resolved.issues.filter((i) => i.severity === "warning");
       if (warnings.length) c.logger.warn(formatIssues(warnings));
       if (c.base !== "/" && c.base !== "./" && c.base !== "") {
@@ -103,7 +157,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         return [
           `import { startDevHost } from ${JSON.stringify(client)};`,
           stubs ? `import * as stubs from ${JSON.stringify(stubs)};` : "const stubs = {};",
-          `await startDevHost({ manifest: ${JSON.stringify(resolved.manifest)}, stubs: stubs.default ?? stubs });`,
+          `await startDevHost({ ...${JSON.stringify({ manifest: resolved.manifest, appOrigin: options.dev?.appOrigin ?? "subdomain", frame: policy?.frame })}, stubs: stubs.default ?? stubs });`,
           "",
         ].join("\n");
       }
@@ -112,14 +166,17 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url ?? "").split("?")[0];
+        const https = !!server.config.server.https;
+        const hostOrigin = devHostOf(req, https);
+        if (hostOrigin) secure(res, policy, hostOrigin);
         if (url === "/__graft/env.json") {
-          const origin = `${server.config.server.https ? "https" : "http"}://${req.headers.host}`;
+          const origin = hostOrigin ?? `${https ? "https" : "http"}://${req.headers.host}`;
           res.setHeader("Content-Type", "application/json");
           res.setHeader("Cache-Control", "no-store");
           res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev" }));
           return;
         }
-        if (devHost && (url === "/__graft/dev" || url === "/__graft/dev/")) {
+        if (devHost && !hostOrigin && (url === "/__graft/dev" || url === "/__graft/dev/")) {
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.end(devHostPage(String(resolved.manifest.name ?? resolved.manifest.id ?? "App")));
           return;

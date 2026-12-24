@@ -11,6 +11,7 @@ export default defineConfig({ plugins: [graft()] });
 - **graft.json**: read from `public/graft.json` (or the project root); without one, generated from `package.json` (`id` from the package name, `version`). `graft({ manifest })` overrides fields. It is validated as a host would (docs/design/01 §2.4).
 - **`vite build`** writes `graft.json` into the output and a `<id>-<version>.graft` next to it (`graft({ out })` to change, `out: false` for none).
 - **`vite` (dev)** serves a simulated host at **`/__graft/dev`**: the app runs in an iframe of it, connected through a real Graft router. Host methods come from `graft.dev.ts` (or `.js`) in the project root; the page logs every message and lets you call the app's methods and emit host events. `/__graft/sdk/app.js` and `/__graft/env.json` are served as the runtime origin would.
+- **The app's origin in development**: opened on `localhost`, the simulated host runs the app on `http://{app}.localhost:<port>` (`{app}` is the app's origin key, as a host computes it), with the CSP of its manifest, the iframe `sandbox`/`allow` of its permissions and Graft's headers (`X-Content-Type-Options`, `Origin-Agent-Cluster`, `Referrer-Policy`, `Cross-Origin-Resource-Policy`): cross-origin calls, CSP violations and storage are as under a host. The service worker, COEP and the manifest's `headers` rules are not simulated. `graft({ dev: { appOrigin: "same" } })`, or opening the dev host by another name (a LAN address), runs the app on the dev host's origin instead.
 
 ```ts
 // graft.dev.ts: what the simulated host offers

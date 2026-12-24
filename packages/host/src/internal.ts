@@ -32,5 +32,7 @@ export type {
   WorkerEngineOptions,
 } from "./storage/index.js";
 export { assembleHost, capPlan, capRuntime } from "./create.js";
+export { requestedGrant } from "./registry/index.js";
+export { buildCsp, embeddedCsp } from "./runtime/index.js";
 export { createHostWith } from "./host.js";
 export type { HostComponents } from "./host.js";

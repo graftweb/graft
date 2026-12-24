@@ -5,6 +5,8 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMON, LOADER, headersFor } from "../deploy/headers.mjs";
 
+export { isDocumentType } from "./serve.js";
+
 /** The absolute path of the runtime origin's site (this package's dist/site/): copy or serve it as is. */
 export function siteDir(): string {
   return fileURLToPath(new URL("./site/", import.meta.url));
