@@ -600,7 +600,7 @@ Host 主线程繁忙（长任务、渲染）时延迟会被放大：Router 与 H
 2. **未写 allow 的默认访问**：安全默认（§7.3）——方法与可等待/可取消事件默认仅 Host（及同 appId 的其他实例），fire-and-forget 事件默认开放；App 可显式写 allow:"*" 允许任意其他 App 调用或订阅。
 3. **from:"*" 通配来源订阅**：默认允许，但仍受每个来源的事件 allow 约束；Host 可用 policy.wildcardSource 关闭。
 4. **Router 位置**：v1 在 Host 主线程，代码保持无 DOM 依赖，待基准显示长任务影响显著时迁移到 Worker（§9.3）。
-5. **App↔App 直连通道**（Host 鉴权后为一对 App 建立专用 MessageChannel，后续调用不经 Host）：v1 不做，仅预留 link 消息。它降低延迟，但 Host 无法在 port 转移后撤销访问、也无法观测流量；只有流/port 使用端点移动（§8.4）。完整设计（含收回与观测的对策）见提案 [05](05-app-links.md)。
+5. **App↔App 直连通道**（Host 鉴权后为一对 App 建立专用 MessageChannel，后续调用不经 Host）：v1 不做，仅预留 link 消息。它降低延迟，但 Host 无法在 port 转移后撤销访问、也无法观测流量；只有流/port 使用端点移动（§8.4）。完整设计（含收回与观测的对策）见 [05](05-app-links.md)（已通过评审，未实现）。
 6. **函数/对象代理参数**：v1 不支持（§5.7）。
 7. **大正文预编码**（MessagePack/CBOR + 转移）：作为 v1.1 优化，阈值由基准确定（§9.3）。
 8. **多实例下的方法目标**：默认"主实例"（最早连接），expose 可选 instances:"any" 轮询；不做广播式调用（对所有实例调用并汇总），用事件代替。

@@ -1,4 +1,4 @@
-<!-- source: ../02-communication.md sha256:63f7ed04102f -->
+<!-- source: ../02-communication.md sha256:dd368ff2445d -->
 > English translation of [02-communication.md](../02-communication.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 02 · Communication: transport, methods, events and security
@@ -603,7 +603,7 @@ Conclusions:
 2. **Default access without allow**: secure by default (§7.3) — methods and awaitable/cancelable events are host-only by default (plus other instances of the same appId), fire-and-forget events are open by default; an app can write allow:"*" explicitly to let any other app call or subscribe.
 3. **Wildcard-source subscriptions from:"*"**: allowed by default, but still bound by each source's event allow; the host can turn them off with policy.wildcardSource.
 4. **Where the Router runs**: on the host's main thread in v1, with the code kept free of DOM dependencies, migrating to a Worker once benchmarks show long tasks matter significantly (§9.3).
-5. **Direct App↔App channels** (the host setting up a dedicated MessageChannel for a pair of apps after authentication, with later calls bypassing the host): not in v1, with only the link message reserved. It lowers latency, but the host can neither revoke access after the port is transferred nor observe the traffic; only streams/ports use moving endpoints (§8.4).
+5. **Direct App↔App channels** (the host setting up a dedicated MessageChannel for a pair of apps after authentication, with later calls bypassing the host): not in v1, with only the link message reserved. It lowers latency, but the host can neither revoke access after the port is transferred nor observe the traffic; only streams/ports use moving endpoints (§8.4). The complete design, with answers for revocation and observability, is in [05](../05-app-links.md) (in Chinese; reviewed, not implemented).
 6. **Function/object proxy arguments**: not supported in v1 (§5.7).
 7. **Pre-encoding large bodies** (MessagePack/CBOR + transfer): a v1.1 optimization, with the threshold set by benchmarks (§9.3).
 8. **Method targets with multiple instances**: the "primary instance" (connected earliest) by default; expose can choose instances:"any" to round-robin; no broadcast calls (calling all instances and aggregating); use events instead.
