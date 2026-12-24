@@ -19,7 +19,7 @@ In every case that fails, the instance fails with `E_RUNTIME_UNSUPPORTED` and `d
 
 | `detail.reason` | What happened | What helps |
 |---|---|---|
-| `storage-blocked` | The browser refuses storage or a service worker to the runtime origin in a frame. | Open the app in a tab of its own (`host.openTab`). |
+| `storage-blocked` | The browser refuses storage or a service worker to the runtime origin in a frame. From `createHost`, with `where: "host"`: it refuses the host page its own storage (below). | Open the app in a tab of its own (`host.openTab`). With `where: "host"` nothing helps but the user allowing the site storage. |
 | `sw-unavailable` | The browser has no service workers here at all (`navigator.serviceWorker` is missing), in a frame or a tab. | Ask the user to use a normal window, or another browser. |
 | `sw-not-controlling` | The service worker registered but does not serve the app's pages. | Reload; if it persists, the same as `sw-unavailable`. |
 | `cache-unreadable` | The service worker cannot read the cache the loader wrote. | The same as `sw-unavailable`. |
@@ -28,14 +28,16 @@ In every case that fails, the instance fails with `E_RUNTIME_UNSUPPORTED` and `d
 
 ## When the host page itself gets no storage
 
-Safari's "Block all cookies" (Safari Settings → Privacy) blocks storage for every site, first parties included: on the host page `localStorage` throws `SecurityError` ("The operation is insecure") and `navigator.storage.estimate()` rejects. `createHost` then rejects with that `SecurityError`, before any app or runtime origin is involved, and a tab cannot help. Catch it and tell the user what to change:
+Safari's "Block all cookies" (Safari Settings → Privacy) blocks storage for every site, first parties included: on the host page `localStorage` throws `SecurityError` ("The operation is insecure") and `navigator.storage.estimate()` rejects. `createHost` then rejects with `E_RUNTIME_UNSUPPORTED`, `detail: { reason: "storage-blocked", where: "host" }` and the browser's `SecurityError` as `cause`, before any app or runtime origin is involved. A tab cannot help. Catch it and tell the user what to change:
 
 ```ts
+import { createHost, isGraftError } from "@graftweb/host";
+
 let host;
 try {
   host = await createHost(options);
 } catch (e) {
-  if (e instanceof DOMException && e.name === "SecurityError") {
+  if (isGraftError(e, "E_RUNTIME_UNSUPPORTED") && (e.detail as { where?: string } | undefined)?.where === "host") {
     showMessage("This browser blocks website storage. In Safari, turn off Settings → Privacy → Block all cookies.");
   }
   throw e;
