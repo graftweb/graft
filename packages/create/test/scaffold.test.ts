@@ -6,7 +6,10 @@ import { afterEach, describe, expect, test } from "vitest";
 import { build } from "vite";
 import { checkPackage } from "@graftweb/pack";
 import { checkPath } from "@graftweb/pack/node";
-import graft from "../../vite-plugin/src/index.js";
+import react from "@vitejs/plugin-react";
+import vue from "@vitejs/plugin-vue";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import graft, { graftRuntime } from "../../vite-plugin/src/index.js";
 import { main } from "../src/cli.js";
 import { VERSION, appIdFor, scaffold } from "../src/index.js";
 
@@ -44,6 +47,34 @@ describe("@graftweb/create", () => {
     const built = await checkPackage(new Uint8Array(await readFile(join(dir, "app.orders-app-0.1.0.graft"))));
     expect(built.ok).toBe(true);
     if (built.ok) expect(Object.keys(built.index.files).some((p) => p.startsWith("/assets/") && p.endsWith(".js"))).toBe(true);
+  }, 60_000);
+
+  test.each([
+    ["react", react, "src/App.tsx"],
+    ["vue", vue, "src/App.vue"],
+    ["svelte", svelte, "src/App.svelte"],
+  ] as const)("the %s template builds into a valid .graft", async (template, plugin, app) => {
+    const parent = await temp(fileURLToPath(new URL(".", import.meta.url)));
+    const dir = join(parent, template + "-app");
+    const r = await scaffold({ dir, template });
+    expect(r.files).toEqual(expect.arrayContaining(["graft.dev.ts", "index.html", "public/graft.json", "vite.config.ts", ".gitignore", app]));
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+    expect(pkg.dependencies["@graftweb/" + template]).toBe("^" + VERSION);
+    await build({ root: dir, configFile: false, logLevel: "silent", build: { target: "es2022" }, plugins: [plugin(), graft()] });
+    const built = await checkPackage(new Uint8Array(await readFile(join(dir, `app.${template}-app-0.1.0.graft`))));
+    expect(built.ok).toBe(true);
+  }, 60_000);
+
+  test("the host template builds, and its app is a valid package", async () => {
+    const parent = await temp(fileURLToPath(new URL(".", import.meta.url)));
+    const dir = join(parent, "my-host");
+    const r = await scaffold({ dir, template: "host" });
+    expect(r.files).toEqual(expect.arrayContaining(["app/graft.json", "app/index.html", "index.html", "src/main.ts", "vite.config.ts"]));
+    const check = await checkPath(join(dir, "app"));
+    expect(check.ok && check.index.appId).toBe("app.my-host.hello");
+    await build({ root: dir, configFile: false, logLevel: "silent", build: { target: "es2022" }, plugins: [graftRuntime()] });
+    const html = await readFile(join(dir, "dist", "index.html"), "utf8");
+    expect(html).toMatch(/<script type="module"[^>]+src="\/assets\/index-[^"]+\.js"/);
   }, 60_000);
 
   test("refuses a non-empty directory, a bad id and an unknown template", async () => {
