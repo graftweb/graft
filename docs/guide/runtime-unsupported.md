@@ -4,7 +4,7 @@ Apps run in an iframe on the runtime origin, a site of its own, so to the browse
 
 ## What blocks it
 
-Measured with Playwright 1.66 (Chromium 161, Firefox 162, WebKit 27.2) in `packages/e2e/tests/third-party.spec.ts`:
+Measured with Playwright 1.66 (Chromium 161, Firefox 162, WebKit 27.2) in `packages/e2e/tests/third-party.spec.ts`, and the Safari rows in real Safari 27.3 on macOS through safaridriver (`packages/e2e/safari`):
 
 | Browser and setting | Apps in frames | In a tab of their own |
 |---|---|---|
@@ -13,7 +13,7 @@ Measured with Playwright 1.66 (Chromium 161, Firefox 162, WebKit 27.2) in `packa
 | Firefox: "All cookies" blocked for third parties (`network.cookie.cookieBehavior` 1) | `storage-blocked`: storage and service worker registration throw `SecurityError` | work |
 | Firefox private window | work in Firefox 162; `sw-unavailable` in older versions without service workers in private windows (Firefox 132) | the same as in frames |
 | Safari: default | work | work |
-| Safari: "Block all cookies" | not measured yet; expected to be `storage-blocked` | |
+| Safari: "Block all cookies" | nothing runs: the host page's own storage is blocked too, so `createHost` fails (see below) | the same |
 
 In every case that fails, the instance fails with `E_RUNTIME_UNSUPPORTED` and `detail.reason`:
 
@@ -25,6 +25,24 @@ In every case that fails, the instance fails with `E_RUNTIME_UNSUPPORTED` and `d
 | `cache-unreadable` | The service worker cannot read the cache the loader wrote. | The same as `sw-unavailable`. |
 | `opener-blocked` | `host.openTab`: the host page's `Cross-Origin-Opener-Policy: same-origin` cuts its tabs off, so the app cannot reach the host. | Serve the host page with `same-origin-allow-popups` (or no COOP). A cross-origin isolated host cannot use tab mode. |
 | `popup-blocked` | `host.openTab` was not called in a click, so the browser blocked the tab. | Call it synchronously in the click handler, before any `await`. |
+
+## When the host page itself gets no storage
+
+Safari's "Block all cookies" (Safari Settings → Privacy) blocks storage for every site, first parties included: on the host page `localStorage` throws `SecurityError` ("The operation is insecure") and `navigator.storage.estimate()` rejects. `createHost` then rejects with that `SecurityError`, before any app or runtime origin is involved, and a tab cannot help. Catch it and tell the user what to change:
+
+```ts
+let host;
+try {
+  host = await createHost(options);
+} catch (e) {
+  if (e instanceof DOMException && e.name === "SecurityError") {
+    showMessage("This browser blocks website storage. In Safari, turn off Settings → Privacy → Block all cookies.");
+  }
+  throw e;
+}
+```
+
+The runtime origin in a frame still loads an app the first time, but after its service worker is unregistered the loader fails with `storage-blocked`. A real host does not get that far: `createHost` fails first.
 
 ## Check first
 
