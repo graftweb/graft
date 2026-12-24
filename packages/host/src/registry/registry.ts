@@ -1,8 +1,11 @@
 import { GraftError, draftAppId, parseDerivedAppId } from "@graftweb/protocol";
 import type { ManifestIssue, PackageIndex, PackageProvenance, ResolvedManifest } from "@graftweb/protocol";
-import { canonicalJSON, importPackage, sha256Hex, writeZip } from "@graftweb/pack";
+import { canonicalJSON, sha256Hex } from "@graftweb/pack/hash";
 import type { ImportOptions, PackageLimits, PackageSource } from "@graftweb/pack";
 import type { ContentStore } from "./store.js";
+
+/** Reading and writing packages (ZIP, manifest validation) loads when an app is installed, validated or exported. */
+const unpacker = () => import("@graftweb/pack");
 
 /** What a host granted of what an app's manifest asks for (docs/design/01 §2.4); loads read only this. */
 export interface Grant {
@@ -159,7 +162,7 @@ export function createRegistry(opts: RegistryOptions): Registry {
   };
 
   const prepare = async (source: PackageSource, o: ImportOptions) => {
-    const r = await importPackage(source, { ...o, ...(opts.limits ? { limits: opts.limits } : {}) });
+    const r = await (await unpacker()).importPackage(source, { ...o, ...(opts.limits ? { limits: opts.limits } : {}) });
     if (!r.ok) {
       const manifestIssue = r.issues.some((i) => i.severity === "error" && i.path.startsWith("graft.json"));
       throw new GraftError(manifestIssue ? "E_MANIFEST_INVALID" : "E_PACKAGE_INVALID", r.issues.find((i) => i.severity === "error")?.message ?? "invalid package", { detail: { issues: r.issues } });
@@ -260,7 +263,7 @@ export function createRegistry(opts: RegistryOptions): Registry {
     }),
 
     async validate(source) {
-      const r = await importPackage(source, opts.limits ? { limits: opts.limits } : {});
+      const r = await (await unpacker()).importPackage(source, opts.limits ? { limits: opts.limits } : {});
       return { ok: r.ok, issues: r.issues };
     },
 
@@ -300,7 +303,7 @@ export function createRegistry(opts: RegistryOptions): Registry {
       const i = await reg.index(appId, version);
       const files = [];
       for (const [p, f] of Object.entries(i.files)) files.push({ name: p.slice(1), data: new Uint8Array(await (await reg.blob(f.h)).arrayBuffer()) });
-      return new Blob([(await writeZip(files)) as BlobPart], { type: "application/zip" });
+      return new Blob([(await (await unpacker()).writeZip(files)) as BlobPart], { type: "application/zip" });
     },
     async index(appId, version) {
       const r = record(await load(), appId);

@@ -10,7 +10,6 @@ export type {
   StorageBackend,
   Upload,
 } from "./backend.js";
-export { detectBackend, idbBackend, idbTreeBackend, memoryBackend, webObjectBackend } from "./backends.js";
 export type { ImportResult as StorageImportResult } from "./archive.js";
 export type { BackendSpec, IdbBackendOptions, IdbTreeBackendOptions, MemoryBackendOptions } from "./backends.js";
 export { casOnDirectory, casOnStore, contentStore } from "./cas.js";
@@ -34,6 +33,6 @@ export type {
   StorageRouter,
   StorageServiceOptions,
 } from "./service.js";
-export { TreeBackend } from "./tree.js";
-export { serveStorageWorker, workerEngine } from "./worker.js";
+export { serveStorageWorker } from "./serve-worker.js";
+export { workerEngine } from "./worker.js";
 export type { WorkerEngineOptions } from "./worker.js";
