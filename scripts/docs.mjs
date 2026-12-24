@@ -2,7 +2,10 @@
 // Generated documentation: docs/guide/errors.md from ERROR_INFO of @graftweb/protocol (run after npm run build).
 //   npm run docs                 write it
 //   npm run docs -- --check      fail when it is not what the sources say (CI)
-import { readFile, writeFile } from "node:fs/promises";
+// It also warns about English design documents (docs/design/en) whose Chinese source changed since the translation:
+// each starts with <!-- source: ../<file> sha256:<first 12 hex digits of the source's SHA-256> -->.
+import { createHash } from "node:crypto";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { ERROR_CODES, ERROR_INFO } from "../packages/protocol/dist/index.js";
 
@@ -56,5 +59,14 @@ for (const [rel, text] of Object.entries(pages)) {
     await writeFile(file, text);
     console.log("wrote " + rel.slice(3));
   }
+}
+const en = here("../docs/design/en/");
+for (const name of (await readdir(en)).filter((n) => n.endsWith(".md"))) {
+  const m = /^<!-- source: (\S+) sha256:([0-9a-f]{12}) -->/.exec(await readFile(en + name, "utf8"));
+  if (!m) continue;
+  const source = await readFile(new URL(m[1], "file://" + en + name), "utf8").catch(() => null);
+  const now = source === null ? "missing" : createHash("sha256").update(source).digest("hex").slice(0, 12);
+  const msg = `docs/design/en/${name} translates ${m[1]} as of sha256:${m[2]}; it is now ${now}: update the translation and its source line`;
+  if (now !== m[2]) console.warn(process.env.GITHUB_ACTIONS ? `::warning file=docs/design/en/${name}::${msg}` : "warning: " + msg);
 }
 process.exit(stale ? 1 : 0);
