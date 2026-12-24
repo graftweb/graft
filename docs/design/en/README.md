@@ -1,4 +1,4 @@
-<!-- source: ../README.md sha256:e4f6e46203ea -->
+<!-- source: ../README.md sha256:d2d768ce284d -->
 > English translation of [README.md](../README.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # Graft design documents
@@ -15,10 +15,8 @@
 | [02-communication.md](02-communication.md) | channels and the handshake, the wire protocol, method RPC, events (awaited/cancelable/forwarded on demand), identity and allow lists, streams and backpressure |
 | [03-storage.md](03-storage.md) | the storage backend abstraction, private and named shared domains, the object file API, large files and zero copy, concurrency and locks, multiple tabs, quotas, change notifications |
 | [04-sdk.md](04-sdk.md) | the complete Host SDK / App SDK API, typed contracts, npm packages, framework bindings, friendliness to AI-generated apps, resource and performance analysis |
-| [appendix-api-alignment.md](../appendix-api-alignment.md) | the authoritative table of API names, error codes and conventions across chapters (it wins when chapters disagree) |
+| [appendix-api-alignment.md](appendix-api-alignment.md) | the authoritative table of API names, error codes and conventions across chapters (it wins when chapters disagree) |
 | [glossary.md](glossary.md) | the English terms of these translations |
-
-Links to chapters that are not translated yet go to the Chinese version.
 
 ## 1. Background and goals
 
