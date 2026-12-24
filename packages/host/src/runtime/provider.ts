@@ -1,6 +1,6 @@
 import type { PackageIndex } from "@graftweb/protocol";
 import type { Grant } from "../registry/registry.js";
-import { sha256Hex } from "@graftweb/pack";
+import { sha256Hex } from "@graftweb/pack/hash";
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 

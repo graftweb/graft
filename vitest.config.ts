@@ -9,8 +9,10 @@ export default defineConfig({
     // Subpath exports first: a package alias would also match its subpaths.
     alias: [
       { find: /^@graftweb\/host\/internal$/, replacement: path("host/src/internal.ts") },
+      { find: /^@graftweb\/host\/storage$/, replacement: path("host/src/storage/public.ts") },
       { find: /^@graftweb\/host\/element$/, replacement: path("host/src/element.ts") },
       { find: /^@graftweb\/pack\/node$/, replacement: path("pack/src/node.ts") },
+      { find: /^@graftweb\/pack\/hash$/, replacement: path("pack/src/hash.ts") },
       { find: /^@graftweb\/runtime\/node$/, replacement: path("runtime/src/node.ts") },
       { find: /^@graftweb\/app\/storage$/, replacement: path("app/src/storage/index.ts") },
       { find: /^@graftweb\/protocol$/, replacement: src("protocol") },
