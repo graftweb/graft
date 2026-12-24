@@ -62,6 +62,7 @@ const host = await createHost({
     maxLiveInstances: 8,              // 超出时按 LRU 休眠（§SDK.8.4）
     callTimeoutMs: 30_000,
     readyTimeoutMs: 15_000,
+    watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
   },
@@ -87,7 +88,7 @@ interface GraftHost extends Endpoint<"host"> {
   /** 按 App 预热：为指定 App 推包并激活其运行域 SW（每 App 一源，无法做通用空闲池；01 §11）。省略参数 = 最近使用的若干 App */
   prewarm(appIds?: AppId[]): Promise<void>;
 
-  /** 全局事件：installed / uninstalled / updated / instance(created|ready|crashed|exited|hibernated) */
+  /** 全局事件：installed / uninstalled / updated / instance(created|ready|crashed|exited|hibernated) / unresponsive / responsive（看门狗，§SDK.8.4） */
   onLifecycle<K extends keyof HostLifecycleEvents>(type: K, fn: (e: HostLifecycleEvents[K]) => void): Unsubscribe;
   diagnostics(): HostDiagnostics;      // 实例、通道、订阅表、未完成调用、存储使用量快照
   dispose(): Promise<void>;
@@ -181,6 +182,8 @@ interface AppInstance {
   on(type: "error", fn: (e: AppRuntimeError) => void): Unsubscribe;   // App 未捕获异常、console.error（可选转发，§SDK.7.5）
   on(type: "navigate", fn: (route: string) => void): Unsubscribe;     // App 路由变化（SPA，可用于 Host 地址栏同步）
   on(type: "title", fn: (title: string) => void): Unsubscribe;
+  on(type: "unresponsive" | "responsive", fn: (e: { silentMs: number }) => void): Unsubscribe; // 看门狗（§SDK.8.4）
+  readonly unresponsive: boolean;              // 看门狗判定卡死且尚未恢复
 
   navigate(route: string): Promise<void>;      // 请 App 切换路由（App 未处理时，按清单 SPA 规则整页导航）
   reload(opts?: { version?: string }): Promise<void>;  // 同实例 id 重载，可切换版本
@@ -206,7 +209,7 @@ ready ──hibernate()/LRU──▶ hibernated ──resume()/被调用(按需�
 关键行为：
 - **调用在 ready 前排队**：对 loading/booting 实例的 `call` 不报错，排队到 ready（受 `callTimeoutMs` 约束），这样 `host.mount(...).remote().foo()` 可以直接写。
 - **按需唤醒**：对 hibernated 实例的调用/事件触发 `resume`（若 App 清单声明 `wakeOn` 或 Host 策略允许；否则 `GraftError("E_HIBERNATED")`）。
-- **崩溃检测**：通道心跳（空闲时 15 s 一次 ping，02 提供）+ iframe `load` 事件异常 + `ready` 超时。崩溃后不自动重启（避免循环），由 `on("state")` 决定；React 绑定提供 `autoRestart={n}`。
+- **崩溃检测**：iframe `load` 事件异常 + `ready` 超时；卡死由看门狗报告（§SDK.8.4，02 §3.3 的心跳），它不改变状态。崩溃后不自动重启（避免循环），由 `on("state")` 决定；React 绑定提供 `autoRestart={n}`。
 - **退出**：App 可调 `app.exit()` 请求结束；Host 收到 `exited` 生命周期事件后默认 terminate。
 
 ### SDK.3.5 Host 作为端点：注册方法、事件、存储
@@ -585,7 +588,7 @@ sequenceDiagram
 | Chrome/Edge 桌面 | 站点隔离（Site Isolation）：按**站点**（scheme + eTLD+1）分进程；跨站 iframe 为 OOPIF，单独渲染进程。同一站点的多个 iframe（即便子域不同）通常共享一个进程（受进程上限与内存压力调整） | 运行域与 Host 不同站点 ⇒ App 不在 Host 进程中（崩溃/卡顿隔离好）。默认部署（独立站点 + 每 App 子域，`*.run.example.com`，不入 PSL）下各 App 同属一个站点，一般**共享一个**渲染进程；若将来把运行域列入 Public Suffix List，每个子域成为独立站点 ⇒ **每个 App 一个进程** |
 | Chrome Android | 仅对部分站点（登录过、声明 COOP 的站点）做隔离，内存低时退化为共享 | 移动端多数情况下 App iframe 与 Host 可能同进程；不能依赖进程隔离做安全（安全靠同源策略本身，进程隔离是纵深防御） |
 | Firefox（Fission） | 按站点分进程，类似 Chrome | 同上 |
-| Safari | iframe 通常与顶层页同一 WebContent 进程（无完整站点隔离） | 无进程成本，但一个 App 的死循环会卡住 Host；必须依赖休眠和看门狗 |
+| Safari | iframe 通常与顶层页同一 WebContent 进程（无完整站点隔离） | 无进程成本，但一个 App 的死循环会连 Host 一起卡住，此时看门狗也不运行（§SDK.8.4） |
 
 内存量级（桌面 Chrome，估）：
 
@@ -658,7 +661,10 @@ sequenceDiagram
 - **LRU 休眠**：超出 `maxLiveInstances` 时休眠"最久不可见且未 keepAlive"的实例。
 - **内存压力信号**：`performance.measureUserAgentSpecificMemory()` 要求 Host cross-origin isolated（Chromium），而默认部署推荐 Host 不做 COI（README D17），所以通常**不可用**；主要依靠实例数上限与 `deviceMemory`，COI 部署下再用它按内存回收。`document.visibilitychange` 为 hidden 持续 N 分钟（默认 10）时休眠所有非 keepAlive 后台实例。
 - **休眠期间的订阅**：Host 保留已休眠实例的事件订阅声明；默认**丢弃**发往休眠实例的普通事件（不唤醒），清单 `wakeOn: ["erp.orderChanged"]` 的事件会唤醒并在 ready 后投递。方法调用按 §SDK.3.4 唤醒规则。
-- **看门狗**（Safari 与同进程场景尤其重要）：心跳超时（App 主线程卡死 > 10 s）报告 `unresponsive` 状态事件，Host 可选择 terminate（移除 iframe 在同进程时也能终止其脚本）。
+- **看门狗**：App 的主文档在 `policy.watchdog.timeoutMs`（默认 10 s，0 关闭）内没有回应 ping，即判定卡死：实例 `unresponsive` 为 true，发出 `inst.on("unresponsive", { silentMs })` 与 `host.onLifecycle("unresponsive", { instance, silentMs, terminated })`；它再发出任何消息时发出 `responsive`。实例状态不变（仍为 ready 等）：卡死是一个标记，不是生命周期状态。
+  - `policy.watchdog.action`：`"report"`（默认）只报告，由 Host 决定（例如像浏览器那样提示"等待 / 重新载入"）；`"terminate"` 同时 `terminate("unresponsive")`，移除 iframe，等待中的调用以 E_TARGET_UNAVAILABLE 失败。默认只报告，因为忙碌不等于死循环（解析大文件、低端设备上的长任务、开发时停在断点上），终止会丢掉 App 尚未保存的状态且无法恢复；而且同一进程中的其他 App 也会一起不回应，自动终止会误伤它们。
+  - Host 自己的定时器明显迟到时（标签页被冻结或节流、电脑休眠）只重新 ping，不作判定，避免把 Host 自己的停顿算到 App 头上。
+  - **限制：App 与 Host 在同一进程时看门狗无能为力。** Safari（没有完整的站点隔离）、未开启 Fission 的 Firefox，以及内存紧张时的 Chromium Android，跨站 iframe 可能与 Host 页面共用一个进程和主线程：App 的死循环会把 Host 页面一起冻住，Host 的定时器不运行，看门狗无从判定，terminate 也执行不了。App 的忙循环结束后，Host 只能看到自己的定时器迟到，不会报告 unresponsive。e2e（packages/e2e/tests/watchdog.spec.ts）在 Playwright 的 WebKit 与 Firefox 中观察到的正是这种情况；Chromium 中 App 在另一个进程，死循环的 App 被终止后 Host 与其他 App 照常工作。对这类浏览器，能做的是限制 App 的来源（只运行可信 App）和让 App 把重计算放进 Worker。
 
 ### SDK.8.5 跨 App 调用的直连优化（可选）
 

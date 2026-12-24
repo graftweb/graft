@@ -125,7 +125,12 @@ export interface RouterOptions {
   debug?: boolean;
   logger?: Logger;
   limits?: Partial<RouterLimits>;
-  /** Heartbeat period, default 15 000 ms; 0 disables. */
+  /**
+   * How long an app document may leave a ping unanswered before it is reported unresponsive (its main thread is busy
+   * or stuck), default 10 000 ms; 0 reports nothing.
+   */
+  watchdogMs?: number;
+  /** How often idle channels are pinged and the watchdog looks, default a quarter of watchdogMs (≤ 15 000 ms); 0 disables both. */
   heartbeatMs?: number;
   /** How long a probe after an iframe load waits for an answer, default 2 000 ms. */
   probeMs?: number;
@@ -164,7 +169,10 @@ export type ChannelEvent =
   | { type: "connected"; instanceId: string; docSeq: number; role: Role; contentHash?: string }
   | { type: "ready"; instanceId: string; docSeq: number }
   | { type: "disconnected"; instanceId: string; docSeq: number; role: Role; reason: string }
-  | { type: "unresponsive"; instanceId: string; docSeq: number }
+  /** The app document left a ping unanswered for watchdogMs; silentMs since it last sent anything. */
+  | { type: "unresponsive"; instanceId: string; docSeq: number; silentMs: number }
+  /** An unresponsive app document answers again; silentMs is how long it was silent. */
+  | { type: "responsive"; instanceId: string; docSeq: number; silentMs: number }
   | { type: "diag"; instanceId: string; items: DiagEntry[] };
 
 /** An early error report from a document (sanitized: it comes from untrusted code). */
@@ -348,6 +356,8 @@ class Channel {
   readonly inflight = new StampedMap<Inflight>();
   readonly outgoing = new StampedMap<Outgoing>();
   lastRx = Date.now();
+  /** When the oldest ping that nothing has answered yet was sent; 0: none. */
+  pingAt = 0;
   unresponsive = false;
   violations = 0;
   rateWindow = 0;
@@ -448,6 +458,7 @@ export class Router {
   private nextHostSid = 1;
   private subSeq = 0;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private lastBeat = 0;
   private readonly onWindowMessage: (event: MessageEvent) => void;
   private closed = false;
   private rxSecond = 0;
@@ -623,19 +634,33 @@ export class Router {
     timerUnref(t);
   }
 
+  /**
+   * The watchdog (docs/design/04 §SDK.8.4): a channel silent for a period gets a ping; a document that leaves it
+   * unanswered for watchdogMs is unresponsive. Only the main document is reported: an app's worker may compute for long.
+   */
   private startHeartbeat(): void {
-    const period = this.options.heartbeatMs ?? 15_000;
+    const watchdog = this.options.watchdogMs ?? 10_000;
+    const period = this.options.heartbeatMs ?? (watchdog > 0 ? Math.min(15_000, Math.max(100, watchdog / 4)) : 15_000);
     if (this.heartbeat || period <= 0) return;
+    this.lastBeat = Date.now();
     this.heartbeat = setInterval(() => {
       const now = Date.now();
+      // This page's own timers ran late (a frozen or throttled tab, a sleeping computer): what looks like silence may be
+      // ours, so ask again instead of judging.
+      const late = now - this.lastBeat > 3 * period;
+      this.lastBeat = now;
       for (const inst of this.instances.values()) {
         for (const ch of [inst.main, ...inst.aux]) {
           if (!ch || ch.closed) continue;
-          const idle = now - ch.lastRx;
-          if (idle >= period) ch.link.send({ t: "ping" });
-          if (idle >= 2 * period && !ch.unresponsive) {
+          if (late) ch.pingAt = 0;
+          if (ch.pingAt === 0) {
+            if (now - ch.lastRx >= period) {
+              ch.pingAt = now;
+              ch.link.send({ t: "ping" });
+            }
+          } else if (watchdog > 0 && !ch.unresponsive && now - ch.pingAt >= watchdog) {
             ch.unresponsive = true;
-            this.fire({ type: "unresponsive", instanceId: inst.id, docSeq: ch.docSeq });
+            if (!ch.aux) this.fire({ type: "unresponsive", instanceId: inst.id, docSeq: ch.docSeq, silentMs: now - ch.lastRx });
           }
         }
       }
@@ -673,8 +698,14 @@ export class Router {
 
   private receive(ch: Channel, raw: unknown): void {
     if (ch.closed) return;
-    ch.lastRx = Date.now();
-    ch.unresponsive = false;
+    const now = Date.now();
+    const silentMs = now - ch.lastRx;
+    ch.lastRx = now;
+    ch.pingAt = 0;
+    if (ch.unresponsive) {
+      ch.unresponsive = false;
+      if (!ch.aux) this.fire({ type: "responsive", instanceId: ch.inst.id, docSeq: ch.docSeq, silentMs });
+    }
     const second = Math.floor(ch.lastRx / 1000);
     if (second !== this.rxSecond) {
       this.rxLast = second === this.rxSecond + 1 ? this.rxCount : 0;
