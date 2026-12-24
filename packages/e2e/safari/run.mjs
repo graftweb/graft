@@ -162,7 +162,20 @@ class Session {
     for (;;) {
       const t = await this.title().catch(() => "");
       if (t === title) return;
-      if (Date.now() > end) throw new Error("page not ready: title " + JSON.stringify(t));
+      if (Date.now() > end) {
+        // Importing a module whose evaluation failed throws that failure again: the page's own error.
+        const why = await this.exec(async () => {
+          const m = document.querySelector("script[type=module]");
+          if (!m) return "no module script";
+          try {
+            await import(m.src);
+            return "its script ran";
+          } catch (e) {
+            return e.name + ": " + e.message;
+          }
+        }).catch((e) => "unknown (" + e.message + ")");
+        throw new Error("page not ready: title " + JSON.stringify(t) + "; " + why);
+      }
       await sleep(100);
     }
   }
@@ -364,7 +377,12 @@ const groups = {
         await sleep(300);
         const t = Date.now();
         const v = await appVersion(s, m.instanceId, 20000);
-        check(v === "1.0.0", "the app back", v);
+        if (v !== "1.0.0") {
+          // What the frame shows instead, and what the host heard from its loader.
+          const frame = await s.inFrame(m.instanceId, () => ({ href: location.href, title: document.title, text: document.body ? document.body.innerText.slice(0, 300) : null })).catch((e) => e.message);
+          const st = await s.exec(() => graftTest.state()).catch((e) => e.message);
+          throw new Error("expected the app back, got " + JSON.stringify(v) + "; frame: " + JSON.stringify(frame) + "; loader errors: " + JSON.stringify(st && st.errors));
+        }
         const path = await s.inFrame(m.instanceId, () => location.pathname);
         check(path === "/deep/link", "the same route", path);
         return { msToBack: Date.now() - t };
