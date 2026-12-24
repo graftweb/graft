@@ -1,6 +1,6 @@
 # @graftweb/app
 
-> The SDK of a Graft app: a complete web app that runs sandboxed inside a host page (an iframe on a runtime origin of its own) and talks to the host and to other apps through methods and events. Its data lives in the host's storage. Design: https://github.com/webpodjs/graft/tree/main/docs/design
+> The SDK of a Graft app: a complete web app that runs sandboxed inside a host page (an iframe on a runtime origin of its own) and talks to the host and to other apps through methods and events. Its data lives in the host's storage. Design: https://github.com/graftweb/graft/tree/main/docs/design
 
 ## Minimal app
 

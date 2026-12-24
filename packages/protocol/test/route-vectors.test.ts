@@ -5,7 +5,7 @@ import vectors from "./route-vectors.json";
 import compiledVectors from "./route-vectors.compiled.json";
 
 // The same vectors drive every implementation of the routing rules (docs/design/01 §5.4, §10.2): the service
-// worker's (this one) and native runtimes' (examples/tauri/src-tauri tests read this file too).
+// worker's (this one) and native runtimes' (the Rust tests of packages/host-tauri/tauri-plugin read this file too).
 interface Vector {
   name: string;
   routes: Record<string, unknown>;

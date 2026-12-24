@@ -507,9 +507,9 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 | 互访 | App 访问兄弟 frame 的 document 抛 SecurityError |
 | 路由 | SPA 深链接回退到 index.html；缺失的文件 404 |
 
-协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（examples/tauri/src-tauri/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
+协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（packages/host-tauri/tauri-plugin/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
 
-**macOS / iOS（未验证，计划）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，预期与 Linux 一致。用同一个 examples/tauri 在 macOS 上 cargo run，看报告的 ok 是否为 true；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+**macOS / iOS（未验证，计划）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，预期与 Linux 一致。用 graft-examples 仓库的 tauri 示例在 macOS 上 cargo run，看报告的 ok 是否为 true；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
 
 **Windows（WebView2）与 Android（未验证，计划）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…，所有 App 会落在同一个源，不满足 3.1。按顺序验证：
 

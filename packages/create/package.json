@@ -11,11 +11,11 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/webpodjs/graft.git",
+    "url": "git+https://github.com/graftweb/graft.git",
     "directory": "packages/create"
   },
-  "homepage": "https://github.com/webpodjs/graft/tree/main/packages/create#readme",
-  "bugs": "https://github.com/webpodjs/graft/issues",
+  "homepage": "https://github.com/graftweb/graft/tree/main/packages/create#readme",
+  "bugs": "https://github.com/graftweb/graft/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
