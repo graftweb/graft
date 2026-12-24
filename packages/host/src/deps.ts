@@ -222,7 +222,18 @@ export interface Runtime {
   plan(app: InstalledApp, opts: { instanceId: InstanceId; version: string; route: string }): Promise<FramePlan>;
   /** Push the package and activate the service worker of this app's origin (docs/design/01 §11). */
   prewarm(app: InstalledApp): Promise<void>;
+  /** Can apps run in frames here? A hidden probe frame on the runtime origin (host.checkRuntime). */
+  check?(): Promise<RuntimeCheck>;
+  /** The loader of an instance reported that it cannot load the app (E_RUNTIME_UNSUPPORTED, E_STORAGE_QUOTA, ...). */
+  onLoadError?(fn: (instanceId: InstanceId, error: import("@graftweb/protocol").GraftError) => void): Unsubscribe;
 }
+
+/**
+ * What host.checkRuntime() found (docs/guide/runtime-unsupported.md). frame "ok": apps run in frames. Otherwise the
+ * reason, as E_RUNTIME_UNSUPPORTED reports it ("storage-blocked", "sw-unavailable", ...), or "unreachable" when the
+ * runtime origin did not answer, with the error's code and message.
+ */
+export type RuntimeCheck = { frame: "ok" } | { frame: string; code: string; message: string };
 
 // —— storage (docs/design/03 §3.3.3) ——
 
@@ -234,6 +245,16 @@ export type HostStorage = import("./storage/service.js").HostStorage;
 export interface FrameLike {
   readonly contentWindow: unknown;
 }
+/** An app's tab of its own (host.openTab). */
+export interface TabLike {
+  /** The WindowProxy window.open returned: the same object across the tab's navigations. */
+  readonly window: unknown;
+  readonly closed: boolean;
+  navigate(src: string): void;
+  focus(): void;
+  /** Close the tab (if open) and drop the guard. */
+  close(): void;
+}
 export interface Dom {
   createFrame(plan: FramePlan, attrs: { title?: string; className?: string; style?: Record<string, string> }): FrameLike;
   /** Append the frame to a container, or to the host's hidden container when null. */
@@ -241,6 +262,13 @@ export interface Dom {
   /** Move a live frame without reloading it when the browser can (Element.moveBefore); false otherwise. */
   move(frame: FrameLike, container: unknown): boolean;
   remove(frame: FrameLike): void;
+  /**
+   * Tab mode (host.openTab): open an empty tab, synchronously, from the user's click; null when the browser blocked
+   * it. guard: while the tab is open, leaving the host page asks the user first.
+   */
+  openTab?(opts: { guard?: boolean }): TabLike | null;
+  /** The host page's Cross-Origin-Opener-Policy cuts its tabs off (same-origin): tab mode cannot reach them. */
+  openerBlocked?(): Promise<boolean>;
   isVisible(frame: FrameLike): boolean;
   now(): number;
   deviceMemory(): number | undefined;

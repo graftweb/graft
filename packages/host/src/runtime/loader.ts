@@ -34,6 +34,8 @@ export interface LoaderTarget {
   version?: string;
   instanceKey?: string;
   isolation?: "app" | "instance";
+  /** A probe (host.checkRuntime): the loader reports whether it can run apps, and gets no package. */
+  probe?: boolean;
 }
 
 export interface LoaderServiceOptions {
@@ -78,10 +80,15 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
     if (!t || t.appId !== c.appId) throw new GraftError("E_ACCESS_DENIED", "no load in progress for this instance");
     return t;
   };
+  const packageTarget = async (c: Source): Promise<LoaderTarget> => {
+    const t = await target(c);
+    if (t.probe) throw new GraftError("E_ACCESS_DENIED", "a probe gets no package");
+    return t;
+  };
 
   const methods: LoaderService["methods"] = {
     async [BOOT_METHODS.begin](_arg, ctx): Promise<BootPlan> {
-      const t = await target(ctx.caller);
+      const t = await packageTarget(ctx.caller);
       const index = await opts.registry.index(t.appId, t.version);
       const grant = await opts.registry.grant(t.appId);
       const origin = await opts.runtime.originFor(t.appId, t.isolation === "instance" ? t.instanceKey : undefined);
@@ -108,7 +115,7 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
     },
 
     async [BOOT_METHODS.blobs](arg, ctx): Promise<Blob[]> {
-      await target(ctx.caller);
+      await packageTarget(ctx.caller);
       const hashes = arg as string[];
       if (!Array.isArray(hashes) || hashes.length > MAX_BATCH) throw new GraftError("E_SERIALIZE", "graft.boot.blobs takes at most " + MAX_BATCH + " hashes");
       const plan = plans.get(key(ctx.caller));
@@ -118,8 +125,13 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
     },
 
     async [BOOT_METHODS.ready](arg, ctx): Promise<void> {
-      await target(ctx.caller);
+      const t = await target(ctx.caller);
       const r = arg as BootReady;
+      if (t.probe) {
+        if (!r?.probe) throw new GraftError("E_ACCESS_DENIED", "a probe reports a probe");
+        opts.onReady?.(ctx.caller, "");
+        return;
+      }
       const plan = plans.get(key(ctx.caller));
       if (!plan || r?.contentHash !== plan.contentHash) throw new GraftError("E_ACCESS_DENIED", "ready for a package that was not planned");
       hints.set(plan.origin, r.purged ? "" : plan.contentHash);

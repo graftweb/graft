@@ -16,7 +16,7 @@ export interface BootBeginRequest {
   /** Packages (contentHash) whose files the runtime origin's cache already holds completely. */
   have: Hash[];
   /** What the loader was opened for. */
-  op: "load" | "prefetch" | "purge";
+  op: "load" | "prefetch" | "purge" | "probe";
   sw: "active" | "installing" | "unsupported";
 }
 
@@ -58,6 +58,8 @@ export interface BootReady {
   contentHash: Hash;
   /** The loader cleared the origin (op "purge") instead of storing the package. */
   purged?: boolean;
+  /** Op "probe": the service worker and the cache work here; no package was asked for (contentHash ""). */
+  probe?: boolean;
 }
 
 export interface BootErrorReport {

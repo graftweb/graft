@@ -47,11 +47,14 @@ createHost({
     maxTimeoutMs: 120_000,
     maxMessageBytes: 64 * 2 ** 20,             // largest message an app may send (E_MESSAGE_TOO_LARGE)
     enforceCsp: true,                          // the iframe csp attribute (Chromium)
+    tabMode: "off",                            // apps host.openTab may run in a tab, unsandboxed: "off" | appId[] | "all"
   },
 });
 ```
 
 `runtime.sandbox` and `runtime.allow` are upper bounds: a frame gets what its grant gives and the host lists.
+
+An app in a tab of its own (`host.openTab`, for browsers that block the runtime origin in frames) has no frame, so none of the sandbox applies, and it can navigate the host page away through `window.opener`. Only the apps `policy.tabMode` lists may open in a tab; see [When the browser blocks the runtime origin](runtime-unsupported.md).
 
 ## Inputs
 

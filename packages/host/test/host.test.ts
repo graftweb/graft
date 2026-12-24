@@ -15,7 +15,7 @@ import {
   type RegistryEvent,
   type Router,
   type RouterOptions,
-  type Runtime, type HostStorage } from "../src/deps.js";
+  type Runtime, type HostStorage, type TabLike } from "../src/deps.js";
 import { createHostWith, type GraftHost } from "../src/host.js";
 import { defineContract, method } from "@graftweb/protocol";
 
@@ -134,11 +134,39 @@ class FakeRegistry implements Partial<Registry> {
   }
 }
 
+class FakeTab implements TabLike {
+  window = {};
+  closed = false;
+  src = "";
+  focused = 0;
+  navigate(src: string) {
+    this.src = src;
+  }
+  focus() {
+    this.focused++;
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
 let now = 0;
-function fakeDom(visible = new Set<FrameLike>()): Dom & { frames: FakeFrame[]; movable: boolean } {
+function fakeDom(visible = new Set<FrameLike>()): Dom & { frames: FakeFrame[]; movable: boolean; tabs: FakeTab[]; blockPopups: boolean; coop: boolean; guards: number } {
   const d = {
     frames: [] as FakeFrame[],
     movable: false,
+    tabs: [] as FakeTab[],
+    blockPopups: false,
+    coop: false,
+    guards: 0,
+    openTab(o: { guard?: boolean }) {
+      if (d.blockPopups) return null;
+      if (o.guard) d.guards++;
+      const t = new FakeTab();
+      d.tabs.push(t);
+      return t;
+    },
+    openerBlocked: async () => d.coop,
     createFrame(plan: { src: string }) {
       const f = new FakeFrame(plan.src);
       d.frames.push(f);
@@ -549,7 +577,111 @@ describe("watchdog", () => {
   });
 });
 
+describe("tab mode", () => {
+  test("openTab only for apps policy.tabMode allows", async () => {
+    const { host } = await setup([app("a"), app("b")], { tabMode: ["a"] });
+    expect(() => host.openTab("b")).toThrow(expect.objectContaining({ code: "E_ACCESS_DENIED", hint: expect.stringContaining("tabMode") }));
+    expect(host.openTab("a").mode).toBe("tab");
+    const off = await setup([app("a")]);
+    expect(() => off.host.openTab("a")).toThrow(expect.objectContaining({ code: "E_ACCESS_DENIED" }));
+  });
+
+  test("the app runs in the tab: the router attaches its window, without a frame", async () => {
+    const { host, router, dom } = await setup([app("a")], { tabMode: "all" });
+    const inst = host.openTab("a", { route: "/x", guard: true });
+    expect(dom.tabs).toHaveLength(1);
+    expect(dom.guards).toBe(1);
+    await settle();
+    expect(dom.tabs[0]!.src).toBe("https://a.run.test/x");
+    expect(router.attached.get(inst.id)).toMatchObject({ window: dom.tabs[0]!.window, origin: "https://a.run.test" });
+    expect(router.attached.get(inst.id)!.frame).toBeUndefined();
+    expect(inst.frame).toBeNull();
+    expect(dom.frames).toHaveLength(0);
+    router.boot(inst.id);
+    await inst.ready;
+    inst.focus();
+    expect(dom.tabs[0]!.focused).toBe(1);
+    await expect(inst.hibernate()).rejects.toMatchObject({ code: "E_UNSUPPORTED_OPERATION" });
+    await expect(inst.moveTo("box")).rejects.toMatchObject({ code: "E_UNSUPPORTED_OPERATION" });
+    expect(inst.state).toBe("ready");
+    await inst.terminate();
+    expect(dom.tabs[0]!.closed).toBe(true);
+    expect(router.detached).toContain(inst.id);
+  });
+
+  test("closing the tab terminates the instance", async () => {
+    vi.useFakeTimers();
+    const { host, router, dom } = await setup([app("a")], { tabMode: "all" });
+    const inst = host.openTab("a");
+    await vi.advanceTimersByTimeAsync(0);
+    router.boot(inst.id);
+    dom.tabs[0]!.closed = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(inst.state).toBe("terminated");
+    expect(host.instances.has(inst.id)).toBe(false);
+  });
+
+  test("a blocked popup, and a host whose COOP cuts the tab off, fail with E_RUNTIME_UNSUPPORTED", async () => {
+    const { host, dom } = await setup([app("a")], { tabMode: "all" });
+    dom.blockPopups = true;
+    expect(() => host.openTab("a")).toThrow(expect.objectContaining({ code: "E_RUNTIME_UNSUPPORTED", detail: { reason: "popup-blocked" } }));
+    dom.blockPopups = false;
+    dom.coop = true;
+    const inst = host.openTab("a");
+    await expect(inst.ready).rejects.toMatchObject({ code: "E_RUNTIME_UNSUPPORTED", detail: { reason: "opener-blocked" } });
+    expect(inst.state).toBe("crashed");
+    expect(dom.tabs[0]!.closed).toBe(true);
+  });
+
+  test("a single-instance app in a tab is focused, not opened again; tabs do not count towards maxLiveInstances", async () => {
+    const { host, dom } = await setup([app("one", { instances: { multiple: false } }), app("b")], { tabMode: "all", maxLiveInstances: 1 });
+    const t = host.openTab("one");
+    expect(host.openTab("one")).toBe(t);
+    expect(host.mount("one", "box")).toBe(t);
+    expect(dom.tabs).toHaveLength(1);
+    expect(dom.tabs[0]!.focused).toBe(2);
+    const m = host.mount("b", "box");
+    await settle();
+    expect(m.state).toBe("loading");
+    expect(t.state).toBe("loading");
+  });
+
+  test("a loader's error report crashes the instance at once, with its code and reason", async () => {
+    let report: ((id: string, e: GraftError) => void) | undefined;
+    const rt: Runtime = { ...runtime, onLoadError: (fn) => ((report = fn), () => (report = undefined)) };
+    const host = await createHostWith(
+      { logger: silent },
+      { router: () => new FakeRouter(), registry: Object.assign(new FakeRegistry(), { apps: new Map([["a", app("a")]]) }) as unknown as Registry, runtime: rt, storage: {} as HostStorage, dom: fakeDom() },
+    );
+    const inst = host.mount("a", "box");
+    await settle();
+    report!(inst.id, new GraftError("E_RUNTIME_UNSUPPORTED", "SecurityError", { detail: { reason: "storage-blocked" } }));
+    await expect(inst.ready).rejects.toMatchObject({ code: "E_RUNTIME_UNSUPPORTED", detail: { reason: "storage-blocked" } });
+    expect(inst.state).toBe("crashed");
+  });
+
+  test("checkRuntime probes once per host; without a probe the runtime is fine", async () => {
+    const { host } = await setup([app("a")]);
+    await expect(host.checkRuntime()).resolves.toEqual({ frame: "ok" });
+    const check = vi.fn(async () => ({ frame: "storage-blocked", code: "E_RUNTIME_UNSUPPORTED", message: "no" }));
+    const probed = await createHostWith(
+      { logger: silent },
+      { router: () => new FakeRouter(), registry: new FakeRegistry() as unknown as Registry, runtime: { ...runtime, check }, storage: {} as HostStorage, dom: fakeDom() },
+    );
+    await expect(probed.checkRuntime()).resolves.toMatchObject({ frame: "storage-blocked" });
+    await probed.checkRuntime();
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("policy", () => {
+  test("tabMode defaults and checks", async () => {
+    const { resolvePolicy } = await import("../src/policy.js");
+    expect(resolvePolicy({}).tabMode).toBe("off");
+    expect(resolvePolicy({ tabMode: ["a"] }).tabMode).toEqual(["a"]);
+    expect(() => resolvePolicy({ tabMode: "trusted" as "all" })).toThrow(RangeError);
+  });
+
   test("watchdog defaults and checks", async () => {
     const { resolvePolicy } = await import("../src/policy.js");
     expect(resolvePolicy({}).watchdog).toEqual({ timeoutMs: 10_000, action: "report" });

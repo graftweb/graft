@@ -42,8 +42,8 @@ export interface FrameOptions {
   direct?: boolean;
   /** The host page is cross-origin isolated. */
   coi?: boolean;
-  /** Open the loader for this operation only: push the package and stop, or clear the origin. */
-  op?: "prefetch" | "purge";
+  /** Open the loader for this operation only: push the package and stop, clear the origin, or check that it can run apps. */
+  op?: "prefetch" | "purge" | "probe";
   /**
    * For providers that serve packages themselves (pushesPackages false, docs/design/01 §10.2): the package to serve,
    * its files, and the document policy the service worker would apply.
