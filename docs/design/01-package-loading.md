@@ -187,7 +187,7 @@ interface FileEntry {
 
 - 通配 DNS 与通配证书 *.graftrun.example。
 - 所有响应：Cross-Origin-Resource-Policy: cross-origin；Origin-Agent-Cluster: ?1；X-Content-Type-Options: nosniff；Referrer-Policy: no-referrer；不设任何 Cookie。
-- 加载器页（/__graft/init 与 catch-all）：Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors <runtime.json 的 hosts>；Cross-Origin-Embedder-Policy: require-corp（加载器只加载同源资源，带 COEP 后 COI 与非 COI 的 Host 都能嵌入）；Cache-Control: no-cache。
+- 加载器页（/__graft/init 与 catch-all）：Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors <runtime.json 的 hosts>；Cross-Origin-Embedder-Policy: require-corp（加载器只加载同源资源，带 COEP 后 COI 与非 COI 的 Host 都能嵌入）；Cache-Control: no-cache, no-transform（no-transform 让 CDN 不改写加载页：Cloudflare 对这类响应不注入 Web Analytics 等脚本，而这些脚本本来也会被加载页的 CSP 拒绝）。
 - /__graft/sw.js：Service-Worker-Allowed: /（脚本不在根目录也能注册根作用域）。托管平台不能设响应头时，改放 /graft-sw.js（多保留一个根路径名）。
 - 回退（catch-all）：任何没有对应文件的路径返回加载器页（200）。Cloudflare Pages 与 Workers 静态资源用站点根的 index.html（二者对未匹配路径返回它）；Netlify 用 netlify.toml 的重写（已有文件优先）；不要在 Cloudflare Pages 上写 _redirects 的 /* 重写——Pages 先应用重定向再找文件，会把所有文件都遮住。
 - Graft 构建产出这整个目录（含 _headers、index.html、netlify.toml、nginx.conf 示例），各部署的响应头出自同一张表 packages/runtime/deploy/headers.mjs；开发服务器插件提供本地运行域（9.3）。
