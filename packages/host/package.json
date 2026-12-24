@@ -49,9 +49,9 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@graftweb/protocol": "0.0.0",
-    "@graftweb/app": "0.0.0",
-    "@graftweb/pack": "0.0.0"
+    "@graftweb/protocol": "^0.0.0",
+    "@graftweb/app": "^0.0.0",
+    "@graftweb/pack": "^0.0.0"
   },
   "publishConfig": {
     "access": "public"

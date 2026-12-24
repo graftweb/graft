@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Sets one version on every published package (lockstep: the tag vX.Y.Z releases X.Y.Z), pins their dependencies
-// on each other to it (peers: ^X.Y.Z) and sets the version constants of the sources. The repository stays at 0.0.0:
+// Sets one version on every published package (lockstep: the tag vX.Y.Z releases X.Y.Z), sets their dependencies and
+// peers on each other to ^X.Y.Z (a range, so that an app's other Graft packages share one copy instead of each
+// pulling its own exact version) and sets the version constants of the sources. The repository stays at 0.0.0:
 // this runs on a release's checkout and is not committed. Usage: node scripts/release/version.mjs 0.1.0
 import { readFileSync, writeFileSync } from "node:fs";
 import { PACKAGES, VERSION_CONSTANTS } from "./packages.mjs";
@@ -15,8 +16,8 @@ for (const { dir } of PACKAGES) {
   const file = new URL(`../../packages/${dir}/package.json`, import.meta.url);
   const pkg = JSON.parse(readFileSync(file, "utf8"));
   pkg.version = version;
-  for (const [field, range] of [["dependencies", version], ["peerDependencies", "^" + version]]) {
-    for (const dep of Object.keys(pkg[field] ?? {})) if (ours.has(dep)) pkg[field][dep] = range;
+  for (const field of ["dependencies", "peerDependencies"]) {
+    for (const dep of Object.keys(pkg[field] ?? {})) if (ours.has(dep)) pkg[field][dep] = "^" + version;
   }
   writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
   console.log(`${pkg.name}@${version}`);
