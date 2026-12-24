@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:d614ac2b5276 -->
+<!-- source: ../04-sdk.md sha256:61fd319e4587 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -685,7 +685,7 @@ Policy:
 
 ### SDK.8.5 Direct connections for calls between apps (optional)
 
-The requirements say calls between apps are forwarded by the host, with identities guaranteed by the host. Two apps that talk a lot can get a **direct MessageChannel** set up by the host: the host checks both sides' ACLs, creates the channel, gives one end to each app, and says on delivery "the peer of this port is X" (the identity is bound by the host when it is set up and cannot be faked later, since the port connects only those two). The cost: the host no longer sees every message (auditing and revoking dynamically require the host to close the channel); allow lists are checked only once, when it is set up. Recommendation: not in the first release, with an extension point kept in the wire protocol (02); turn it on when measurements show forwarding to be the bottleneck, and only for `trusted` apps or pairs the host approved explicitly.
+The requirements say calls between apps are forwarded by the host, with identities guaranteed by the host. Two apps that talk a lot can get a **direct MessageChannel** set up by the host: the host checks both sides' ACLs, creates the channel, gives one end to each app, and says on delivery "the peer of this port is X" (the identity is bound by the host when it is set up and cannot be faked later, since the port connects only those two). The cost: the host no longer sees every message (auditing and revoking dynamically require the host to close the channel); allow lists are checked only once, when it is set up. Recommendation: not in the first release, with an extension point kept in the wire protocol (02); turn it on when measurements show forwarding to be the bottleneck, and only for `trusted` apps or pairs the host approved explicitly. The complete design is in [05](../05-app-links.md) (in Chinese; reviewed, not implemented).
 
 ### SDK.8.6 Storage performance
 

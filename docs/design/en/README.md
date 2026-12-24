@@ -1,4 +1,4 @@
-<!-- source: ../README.md sha256:d2d768ce284d -->
+<!-- source: ../README.md sha256:4678ddee7aa8 -->
 > English translation of [README.md](../README.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # Graft design documents
@@ -15,6 +15,8 @@
 | [02-communication.md](02-communication.md) | channels and the handshake, the wire protocol, method RPC, events (awaited/cancelable/forwarded on demand), identity and allow lists, streams and backpressure |
 | [03-storage.md](03-storage.md) | the storage backend abstraction, private and named shared domains, the object file API, large files and zero copy, concurrency and locks, multiple tabs, quotas, change notifications |
 | [04-sdk.md](04-sdk.md) | the complete Host SDK / App SDK API, typed contracts, npm packages, framework bindings, friendliness to AI-generated apps, resource and performance analysis |
+| [05-app-links.md](../05-app-links.md) (in Chinese) | reviewed, not implemented: direct App↔App links — brokered by the host, agreed by three parties, scope and revocation, lifecycle, estimated gains |
+| [06-lazy-resources.md](../06-lazy-resources.md) (in Chinese) | reviewed, not implemented: lazy resources — manifest fields, the SW pulling on demand through a relay document, thin packages and content sources, offline semantics |
 | [appendix-api-alignment.md](appendix-api-alignment.md) | the authoritative table of API names, error codes and conventions across chapters (it wins when chapters disagree) |
 | [glossary.md](glossary.md) | the English terms of these translations |
 
@@ -141,7 +143,7 @@ Orders of magnitude below (the reasoning is in each chapter); the prototype phas
 3. **Sites** (D2): a separate site + one subdomain per app, not on the PSL for now; reconsidered later.
 4. **Shared storage domain authorization**: `policy.sharedStorage` is `"acl"` by default; shared domains not declared in the manifest are always refused.
 5. **Private data when an app is uninstalled**: kept by default (a 30-day trash), configurable by the host.
-6. **Outside v1**: apps' own SWs, pulling lazy resources on demand, direct app↔app channels, function/object proxy parameters, multi-device sync, an importmap the host injects for every app; the protocol keeps extension points.
+6. **Outside v1**: apps' own SWs, pulling lazy resources on demand (designed in 06), direct app↔app channels (designed in 05), function/object proxy parameters, multi-device sync, an importmap the host injects for every app; the protocol keeps extension points.
 7. **A hard limit on network access**: outside connections are forbidden by default (only origins the grant approved are allowed); on Chromium the iframe carries a `csp` attribute the browser enforces (`policy.enforceCsp`, can be turned off).
 8. **WebPod**: Graft does not depend on WebPod; applications that build apps in the browser bring WebPod in themselves, only on the pages that need it (D17).
 9. **Data for AI draft previews**: a draft is a derived appId whose private domain starts empty; the host can explicitly give the draft read-only access to the published version's private domain, or copy a snapshot (04 §SDK.11).

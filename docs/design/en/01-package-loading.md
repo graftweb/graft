@@ -1,4 +1,4 @@
-<!-- source: ../01-package-loading.md sha256:2d11ffefdd6b -->
+<!-- source: ../01-package-loading.md sha256:4c67cb829b5f -->
 > English translation of [01-package-loading.md](../01-package-loading.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 01 · App packages, loading and the runtime origin
@@ -590,7 +590,7 @@ Decided:
 1. **Public runtime origin**: the Graft project provides a public runtime origin; enterprise deployments are advised to self-host the same static files (3.3, 3.5).
 2. **Site scheme**: by default a separate site + one subdomain per app, not on the PSL (scheme A of 3.3); the PSL is an optional future hardening (scheme B), with the same-site cookie channel and shared processes documented as known risks (6.4).
 3. **Apps bringing their own Service Worker**: not supported in v1; v2 considers supporting it as "SW extension scripts" (9.2).
-4. **Lazy resources / pulling on demand**: v1 pushes everything (typical packages are small); added in v2, for large media and development mounts (11).
+4. **Lazy resources / pulling on demand**: v1 pushes everything (typical packages are small); added in v2, for large media and development mounts (11); designed in [06](../06-lazy-resources.md) (in Chinese; reviewed, not implemented).
 5. **CSP hard constraint**: the iframe's csp attribute is enabled by default on Chromium (`policy.enforceCsp`, can be turned off); other browsers get defence in depth (6.3).
 6. **Permission approval UI**: the SDK provides an unstyled default implementation + policy callbacks (04).
 7. **WebPod**: Graft does not depend on WebPod; the flow with it is only an example of application-side integration (10.3); the host is not required to be cross-origin isolated (9.4).

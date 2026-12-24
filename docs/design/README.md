@@ -12,6 +12,8 @@
 | [02-communication.md](02-communication.md) | Channel 与握手、线协议、方法 RPC、事件（可等待/可取消/按需转发）、身份与允许名单、流与背压 |
 | [03-storage.md](03-storage.md) | 存储后端抽象、应用私有域与命名共享域、面向对象文件 API、大文件与零拷贝、并发与锁、多标签页、配额、变更通知 |
 | [04-sdk.md](04-sdk.md) | Host SDK / App SDK 完整 API、类型化契约、npm 包划分、框架绑定、AI 生成 App 的友好性、资源与性能分析 |
+| [05-app-links.md](05-app-links.md) | 已通过评审，未实现：App↔App 直连——Host 撮合、三方同意、作用域与收回、生命周期、收益估算 |
+| [06-lazy-resources.md](06-lazy-resources.md) | 已通过评审，未实现：lazy 资源——清单字段、SW 经中继文档按需取、瘦包与内容源、离线语义 |
 | [appendix-api-alignment.md](appendix-api-alignment.md) | API 命名、错误码与跨章约定的权威对照表（各章冲突时以此为准） |
 | [en/](en/README.md) | 英文译本（以中文版为准；术语见 [en/glossary.md](en/glossary.md)） |
 
@@ -138,7 +140,7 @@ Graft 是"为 AI 时代可自我改进的 Web 应用"提供的框架：一个 We
 3. **站点方案**（D2）：独立站点 + 每 App 子域，暂不列入 PSL，未来再考虑。
 4. **共享存储域授权**：`policy.sharedStorage` 默认 `"acl"`；未在清单声明的共享域一律拒绝。
 5. **App 卸载时私有数据**：默认保留（回收站 30 天），Host 可配置。
-6. **v1 范围外**：App 自带 SW、lazy 资源按需拉取、App↔App 直连通道、函数/对象代理参数、多设备同步、Host 统一注入 importmap；协议预留扩展位。
+6. **v1 范围外**：App 自带 SW、lazy 资源按需拉取（设计见 06）、App↔App 直连通道（设计见 05）、函数/对象代理参数、多设备同步、Host 统一注入 importmap；协议预留扩展位。
 7. **网络外连硬约束**：默认禁止外连（只放宽 Grant 批准的源），Chromium 上 iframe 带 `csp` 属性由浏览器强制（`policy.enforceCsp`，可关闭）。
 8. **WebPod**：Graft 不依赖 WebPod；需要在浏览器内构建 App 的应用只在必要的页面自行引入 WebPod（D17）。
 9. **AI 草稿预览数据**：草稿为派生 appId，私有域初始为空；Host 可显式授予草稿对正式版私有域的只读访问或复制快照（04 §SDK.11）。
