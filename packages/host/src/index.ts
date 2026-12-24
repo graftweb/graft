@@ -40,8 +40,8 @@ export type {
   Target,
   ValidationResult,
 } from "./deps.js";
-// Storage: the backends, what implementing one takes, and the host's view (docs/design/03 §3.3–§3.4).
-export { TreeBackend, detectBackend, idbBackend, idbTreeBackend, memoryBackend, webObjectBackend } from "./storage/index.js";
+// Storage: what implementing a backend takes, and the host's view (docs/design/03 §3.3–§3.4). The backends
+// themselves are in @graftweb/host/storage.
 export type {
   BackendFile,
   BackendInfo,

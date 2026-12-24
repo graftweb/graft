@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { createAppStorage } from "@graftweb/app/storage";
 import { StorageService } from "../src/storage/service.js";
-import { serveStorageWorker } from "../src/storage/worker.js";
+import { serveStorageWorker } from "../src/storage/serve-worker.js";
 import { app, FakeRouter, tick } from "./storage-helpers.js";
 
 const services: StorageService[] = [];

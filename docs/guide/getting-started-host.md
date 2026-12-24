@@ -27,7 +27,7 @@ const host = await createHost({
 |---|---|
 | `runtime.origin` | the runtime origin template; `{app}` gives every app an origin of its own. Default: the public `https://{app}.graftrun.top` |
 | `runtime.originSalt` | a fixed random string of your deployment, so origins cannot be predicted from app ids |
-| `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend |
+| `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend from `@graftweb/host/storage` |
 | `storageWorker` | a `Worker` running `@graftweb/host/storage-worker`; needed for OPFS random access |
 | `policy` | defaults for access, timeouts, live instances, shared storage — see [Security model](security.md) |
 | `locale`, `theme` | what apps see in `app.context`; change later with `host.setContext()` |

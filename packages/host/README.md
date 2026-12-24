@@ -14,5 +14,6 @@ host.emit("erp.orderChanged", { id: "42" });
 ```
 
 - `@graftweb/host/element`: `defineGraftElement(host)` registers `<graft-app app-id="…">`.
+- `@graftweb/host/storage`: the storage backends (`memoryBackend()`, `idbBackend()`, `webObjectBackend()`, `idbTreeBackend()`, `detectBackend()`, `TreeBackend`). Not needed for `createHost({ storage: "auto" })`; the engine loads on first storage use.
 - `@graftweb/host/storage-worker`: the storage engine as a worker (`createHost({ storageWorker })`).
 - Guide: [getting started](../../docs/guide/getting-started-host.md), [security model](../../docs/guide/security.md), [the runtime origin](../../docs/guide/runtime-origin.md).
