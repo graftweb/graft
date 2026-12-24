@@ -76,6 +76,20 @@ describe("tauriRuntime", () => {
     expect(plugin.calls).toEqual(["pkg_have", "pkg_bind"]);
     await expect(rt.frameFor(app.appId, { grant: requestedGrant(app.manifest) })).rejects.toMatchObject({ code: "E_RUNTIME_UNSUPPORTED" });
   });
+
+  test("on Windows and Android, apps are on http(s)://graft.<key>.localhost", async () => {
+    const plugin = fakePlugin();
+    const registry = createRegistry({ store: memoryContentStore() });
+    const app = await registry.install({ files: { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.t", version: "1.0.0" }), "index.html": "<p>t</p>" } });
+    const rt = tauriRuntime({ invoke: plugin.invoke, origins: "localhost" });
+    const origin = await rt.originFor(app.appId);
+    expect(origin).toMatch(/^http:\/\/graft\.[a-z2-7]{26}\.localhost$/);
+    const pkg = { index: await registry.index(app.appId), blob: (h: string) => registry.blob(h), csp: "default-src 'self'", hostOrigins: ["http://tauri.localhost"] };
+    const spec = await rt.frameFor(app.appId, { grant: requestedGrant(app.manifest), route: "/a", pkg });
+    expect(spec).toMatchObject({ src: origin + "/a", origin });
+    // The plugin binds the key alone: the protocol gets graft://<key>.localhost/ and drops ".localhost".
+    expect([...plugin.bindings.keys()]).toEqual([origin.slice("http://graft.".length, -".localhost".length)]);
+  });
 });
 
 describe("tauriBackend", () => {
