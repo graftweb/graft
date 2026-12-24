@@ -13,7 +13,10 @@ export function siteDir(): string {
 export interface RuntimeHandlerOptions {
   /** The built site; default siteDir(). */
   site?: string;
-  /** The host origins allowed to embed apps (runtime.json and the loader page's frame-ancestors); default ["*"]. */
+  /**
+   * The host origins allowed to embed apps: the loader page's frame-ancestors, and "hosts" of runtime.json (its other
+   * fields are the built site's). Default ["*"].
+   */
   hosts?: string[];
 }
 
@@ -34,7 +37,6 @@ export function createRuntimeHandler(opts: RuntimeHandlerOptions = {}): RuntimeH
   const site = resolve(opts.site ?? siteDir());
   const hosts = opts.hosts?.length ? [...opts.hosts] : ["*"];
   const frameAncestors = hosts.includes("*") ? "*" : hosts.join(" ");
-  const runtimeJson = JSON.stringify({ hosts }) + "\n";
   return async (req, res) => {
     const send = (status: number, headers: Record<string, string>, body: string | Buffer) => {
       res.writeHead(status, headers);
@@ -48,8 +50,11 @@ export function createRuntimeHandler(opts: RuntimeHandlerOptions = {}): RuntimeH
     const path = new URL(req.url ?? "/", "http://runtime").pathname;
     const loader = !path.startsWith("/__graft/") || path === "/__graft/init" || path === LOADER;
     let body: string | Buffer | null;
-    if (path === "/__graft/runtime.json") body = runtimeJson;
-    else {
+    if (path === "/__graft/runtime.json") {
+      const built: unknown = await readFile(join(site, path), "utf8").then(JSON.parse).catch(() => null);
+      const fields = typeof built === "object" && built !== null && !Array.isArray(built) ? built : {};
+      body = JSON.stringify({ ...fields, hosts }, null, 2) + "\n";
+    } else {
       const file = join(site, loader ? LOADER : path);
       if (!file.startsWith(site + sep)) return notFound();
       body = await readFile(file).catch(() => null);

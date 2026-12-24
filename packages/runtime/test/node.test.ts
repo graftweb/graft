@@ -15,7 +15,7 @@ const files: Record<string, string> = {
   "__graft/init-0123456789.js": "init()",
   "__graft/sdk/app.js": "export {}",
   "__graft/sdk/chunks/storage-AB12.js": "export {}",
-  "__graft/runtime.json": '{"hosts":["*"]}\n',
+  "__graft/runtime.json": JSON.stringify({ hosts: ["*"], runtime: "0.0.0" }, null, 2) + "\n",
   "secret.txt": "outside /__graft/",
 };
 
@@ -94,10 +94,15 @@ describe("createRuntimeHandler", () => {
 
   test("hosts: runtime.json and frame-ancestors", async () => {
     const base = await listen(createRuntimeHandler({ site, hosts: ["http://localhost:5173", "http://127.0.0.1:5173"] }));
-    expect(JSON.parse((await at(base, "/__graft/runtime.json")).text)).toEqual({ hosts: ["http://localhost:5173", "http://127.0.0.1:5173"] });
+    // The built site's other fields are kept.
+    expect(JSON.parse((await at(base, "/__graft/runtime.json")).text)).toEqual({ hosts: ["http://localhost:5173", "http://127.0.0.1:5173"], runtime: "0.0.0" });
     expect((await at(base, "/")).headers.get("content-security-policy")).toMatch(/frame-ancestors http:\/\/localhost:5173 http:\/\/127\.0\.0\.1:5173$/);
     const any = await listen(createRuntimeHandler({ site }));
-    expect(JSON.parse((await at(any, "/__graft/runtime.json")).text)).toEqual({ hosts: ["*"] });
+    expect(JSON.parse((await at(any, "/__graft/runtime.json")).text)).toEqual({ hosts: ["*"], runtime: "0.0.0" });
+    const bare = await mkdtemp(join(tmpdir(), "graft-runtime-"));
+    const none = await listen(createRuntimeHandler({ site: bare, hosts: ["http://localhost:5173"] }));
+    expect(JSON.parse((await at(none, "/__graft/runtime.json")).text)).toEqual({ hosts: ["http://localhost:5173"] });
+    await rm(bare, { recursive: true });
   });
 });
 
