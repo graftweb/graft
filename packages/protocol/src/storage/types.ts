@@ -154,6 +154,7 @@ type Req<Op extends string, Body> = { id: number; op: Op } & Body;
 type At = { domain: DomainId; path: string };
 
 /** Requests on the data-plane port. A message is one request or an array of them. */
+/** @internal The data-plane requests (docs/design/03 §3.11). */
 export type FsRequest =
   | Req<"stat", At>
   | Req<"list", At & { cursor?: string; limit?: number }>

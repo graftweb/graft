@@ -36,7 +36,8 @@ import { AppInstance, type FrameAttributes, type InstanceState } from "./instanc
 import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
-import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf } from "@graftweb/protocol";
+import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf, type MethodRef } from "@graftweb/protocol";
+import { checkedImpl } from "./checked.js";
 
 export interface HostContext {
   /** Shown to apps as app.context.host.name. */
@@ -168,6 +169,7 @@ export class GraftHost {
   #offs: Unsubscribe[] = [];
   #disposed = false;
 
+  /** @internal createHost() makes it. */
   constructor(options: CreateHostOptions, parts: HostComponents, installed: InstalledApp[]) {
     this.#dom = parts.dom;
     this.#logger = options.logger ?? console;
@@ -357,14 +359,14 @@ export class GraftHost {
     this.#assertAlive();
     if (typeof nameOrContract === "string") return this.#router.expose(nameOrContract, fn as MethodImpl, opts);
     const impl = fn as Record<string, MethodImpl>;
-    const refs = nameOrContract.methods as Record<string, { name: string; options: { description?: string; jsonSchema?: ExposeOptions["schema"] } }>;
+    const refs = nameOrContract.methods as Record<string, MethodRef>;
     const offs = Object.entries(refs).map(([key, ref]) => {
       const m = impl[key];
       if (typeof m !== "function") throw new TypeError("missing implementation of " + ref.name);
       const doc: ExposeOptions = {};
       if (ref.options.description !== undefined) doc.description = ref.options.description;
       if (ref.options.jsonSchema !== undefined) doc.schema = ref.options.jsonSchema;
-      return this.#router.expose(ref.name, m, { ...doc, ...opts });
+      return this.#router.expose(ref.name, checkedImpl(ref, m), { ...doc, ...opts });
     });
     return () => offs.forEach((off) => off());
   }

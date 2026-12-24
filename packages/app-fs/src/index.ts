@@ -108,11 +108,11 @@ export class Dirent {
   }
 }
 
-type Encoding = "utf8" | "utf-8";
-type ReadOptions = Encoding | { encoding?: Encoding | null; signal?: AbortSignal } | null;
-type WriteFlag = "w" | "wx" | "a" | "ax";
-type WriteOptions = Encoding | { encoding?: Encoding | null; flag?: WriteFlag; signal?: AbortSignal } | null;
-type Data = string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob;
+export type Encoding = "utf8" | "utf-8";
+export type ReadOptions = Encoding | { encoding?: Encoding | null; signal?: AbortSignal } | null;
+export type WriteFlag = "w" | "wx" | "a" | "ax";
+export type WriteOptions = Encoding | { encoding?: Encoding | null; flag?: WriteFlag; signal?: AbortSignal } | null;
+export type Data = string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();

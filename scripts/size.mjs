@@ -31,6 +31,7 @@ const check = args.includes("--check") || ["--max-core", "--max-storage", "--max
 
 const src = (p) => here("../packages/" + p);
 const alias = {
+  "@graftweb/protocol/standard-schema": src("protocol/src/standard-schema.ts"),
   "@graftweb/protocol": src("protocol/src/index.ts"),
   "@graftweb/app/storage": src("app/src/storage/index.ts"),
   "@graftweb/app": src("app/src/index.ts"),

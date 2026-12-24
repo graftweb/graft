@@ -246,6 +246,15 @@ describe("instance lifecycle", () => {
     expect(router.calls[1]?.method).toBe("report.render");
   });
 
+  test("host.expose(contract) checks arguments against the contract's schemas", async () => {
+    const { host, router } = await setup([]);
+    const str = { "~standard": { version: 1 as const, vendor: "test", validate: (v: unknown) => (typeof v === "string" ? { value: v.trim() } : { issues: [{ message: "not a string" }] }) } };
+    host.expose(defineContract("erp", { methods: { echo: method<(s: string) => string>({ args: [str] }) } }), { echo: (s: string) => s });
+    const ctx = { caller: { kind: "host" as const }, signal: new AbortController().signal, deadline: Infinity };
+    await expect(router.methods.get("erp.echo")!(" a ", ctx)).resolves.toBe("a");
+    await expect(router.methods.get("erp.echo")!(1, ctx)).rejects.toMatchObject({ code: "E_SERIALIZE", detail: { issues: [{ at: "args[0]", message: "not a string" }] } });
+  });
+
   test("an app that never calls ready() crashes after readyTimeoutMs", async () => {
     vi.useFakeTimers();
     const { host, router } = await setup([app("a")], { readyTimeoutMs: 1000 });

@@ -62,6 +62,7 @@ import {
   type WireError,
   type WireTarget,
 } from "@graftweb/protocol";
+import { checkedImpl } from "../checked.js";
 import { cloneSizeOver } from "./size.js";
 
 // ------------------------------------------------------------------ types
@@ -1130,7 +1131,7 @@ export class Router {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, f.bind(impl), { ...docOf(ref.options), ...opts });
+        return this.expose(ref.name, checkedImpl(ref, f.bind(impl)), { ...docOf(ref.options), ...opts });
       });
       return () => offs.forEach((off) => off());
     }

@@ -19,14 +19,19 @@
     "packages/create"
   ],
   "packageOptions": {
-    "entryPoints": ["src/index.ts"],
+    "entryPoints": [
+      "src/index.ts"
+    ],
     "tsconfig": "tsconfig.build.json",
-    "validation": { "notExported": false }
+    "validation": {
+      "notExported": true
+    },
+    "excludePrivate": true,
+    "excludeInternal": true,
+    "excludeProtected": true
   },
   "readme": "docs/api.md",
   "out": "dist/api",
   "includeVersion": false,
-  "excludePrivate": true,
-  "excludeInternal": true,
   "sourceLinkTemplate": "https://github.com/graftweb/graft/blob/{gitRevision}/{path}#L{line}"
 }

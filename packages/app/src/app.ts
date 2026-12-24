@@ -70,6 +70,7 @@ export class GraftApp {
   #offs: Unsubscribe[] = [];
   #closed = false;
 
+  /** @internal connect() makes it. */
   constructor(endpoint: AppEndpoint, opts: AppOptions = {}) {
     this.#ep = endpoint;
     this.#opts = opts;

@@ -13,6 +13,7 @@ import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";
 
 export { appIdFromPackageName, resolveManifest } from "./manifest.js";
+export type { ResolvedAppManifest } from "./manifest.js";
 export { graftRuntime, type GraftRuntimeOptions } from "./runtime.js";
 
 export interface GraftPluginOptions {

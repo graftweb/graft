@@ -440,7 +440,7 @@ export class TreeBackend implements StorageBackend {
     return rows.map((r) => ({ seq: r.seq, domain: r.domain, changes: r.changes }));
   }
 
-  /** Runs fn in one write transaction of a domain, with its quota check, journal and object states. */
+  /** @internal Runs fn in one write transaction of a domain, with its quota check, journal and object states. */
   async mutate<T>(id: DomainId, fn: (ctx: Ctx) => Promise<T>, onAbort?: () => Promise<void>): Promise<Mutation<T>> {
     let outs: Array<Applied<unknown>>;
     try {
@@ -453,6 +453,7 @@ export class TreeBackend implements StorageBackend {
   }
 
   /**
+   * @internal
    * Group commit (docs/design/03 §3.11): independent small mutations of a domain that arrive
    * while a transaction is running are applied together in the next one, up to 64 at a time.
    * The first one never waits. If the group fails (a conflict, a full domain), each is

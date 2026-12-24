@@ -69,9 +69,10 @@ export const ERROR_INFO: Record<GraftErrorCode, ErrorInfo> = {
   },
   E_SERIALIZE: {
     area: "communication",
-    meaning: "A value cannot be sent: structured clone refused it (functions, DOM nodes, class instances with behavior). Also arguments of the wrong form for some of Graft's own methods.",
-    thrownBy: "The sending side, when it posts the message.",
-    handle: "Send plain data: objects, arrays, strings, numbers, dates, maps, sets, Blobs and ArrayBuffers.",
+    meaning: "A value cannot be sent, or does not match its contract: structured clone refused it (functions, DOM nodes, class instances with behavior), a value failed the contract's Standard Schema (`method({ args, returns })`), or a built-in Graft method got arguments of the wrong form.",
+    thrownBy: "The sending side, when it posts the message; for schemas, the side that exposes the contract (arguments) and the side that calls through `remote(target, Contract)` (the result).",
+    handle: "Send plain data: objects, arrays, strings, numbers, dates, maps, sets, Blobs and ArrayBuffers. For a schema failure, `detail.issues` says which value failed and why; fix the caller (arguments) or the implementation (result).",
+    detail: "`issues`, for a schema failure: `[{ at: \"args[0]\" | \"result\", message, path? }]`.",
   },
   E_REMOTE: {
     area: "communication",

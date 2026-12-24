@@ -5,6 +5,9 @@
  */
 export { detectBackend, idbBackend, idbTreeBackend, memoryBackend, webObjectBackend } from "./backends.js";
 export { TreeBackend } from "./tree.js";
+export type { TreeBackendOptions } from "./tree.js";
+export type { ContentRef, DomainRow, JournalRow, MetaDb, MetaTxn, NodeRow, ObjectRow } from "./meta.js";
+export type { HeldLock, LockManagerLike, LockOptions } from "./locks.js";
 export type {
   BackendFile,
   BackendInfo,

@@ -18,7 +18,7 @@ Calls, events and streams between the host and apps.
 | [`E_TARGET_UNAVAILABLE`](#e_target_unavailable) | The target is not running and is not started for the call (`policy.onDemand`, the manifest's `activation`), the instance was terminated, or the host was disposed. |
 | [`E_HIBERNATED`](#e_hibernated) | The target is hibernated and may not be woken for this call. |
 | [`E_NOT_FOUND_APP`](#e_not_found_app) | No app with that id is installed, it has no such version, or an id given as a draft is not one. |
-| [`E_SERIALIZE`](#e_serialize) | A value cannot be sent: structured clone refused it (functions, DOM nodes, class instances with behavior). |
+| [`E_SERIALIZE`](#e_serialize) | A value cannot be sent, or does not match its contract: structured clone refused it (functions, DOM nodes, class instances with behavior), a value failed the contract's Standard Schema (`method({ args, returns })`), or a built-in Graft method got arguments of the wrong form. |
 | [`E_REMOTE`](#e_remote) | The handler on the other side threw an error that is not a `GraftError`. |
 | [`E_RESERVED`](#e_reserved) | A method, event or contract namespace is in `graft.*`, which Graft keeps for itself. |
 | [`E_EXISTS`](#e_exists) | The same instance (or the host) exposes a method it already exposes, or an instance id is already in use. |
@@ -86,10 +86,11 @@ No app with that id is installed, it has no such version, or an id given as a dr
 
 ### E_SERIALIZE
 
-A value cannot be sent: structured clone refused it (functions, DOM nodes, class instances with behavior). Also arguments of the wrong form for some of Graft's own methods.
+A value cannot be sent, or does not match its contract: structured clone refused it (functions, DOM nodes, class instances with behavior), a value failed the contract's Standard Schema (`method({ args, returns })`), or a built-in Graft method got arguments of the wrong form.
 
-- **Raised by:** The sending side, when it posts the message.
-- **What to do:** Send plain data: objects, arrays, strings, numbers, dates, maps, sets, Blobs and ArrayBuffers.
+- **Raised by:** The sending side, when it posts the message; for schemas, the side that exposes the contract (arguments) and the side that calls through `remote(target, Contract)` (the result).
+- **What to do:** Send plain data: objects, arrays, strings, numbers, dates, maps, sets, Blobs and ArrayBuffers. For a schema failure, `detail.issues` says which value failed and why; fix the caller (arguments) or the implementation (result).
+- **`detail`:** `issues`, for a schema failure: `[{ at: "args[0]" | "result", message, path? }]`.
 
 ### E_REMOTE
 

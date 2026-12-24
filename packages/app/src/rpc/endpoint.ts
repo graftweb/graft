@@ -39,6 +39,7 @@ import {
   type Target,
   type WireTarget,
 } from "@graftweb/protocol";
+import { checkedImpl, checkedResult } from "../checked.js";
 
 export type MethodImpl = (...args: any[]) => unknown;
 
@@ -265,7 +266,7 @@ export class Endpoint {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, f.bind(impl), { description: ref.options.description, schema: ref.options.jsonSchema, ...opts } as ExposeOptions);
+        return this.expose(ref.name, checkedImpl(ref, f.bind(impl)), { description: ref.options.description, schema: ref.options.jsonSchema, ...opts } as ExposeOptions);
       });
       return () => offs.forEach((off) => off());
     }
@@ -379,13 +380,13 @@ export class Endpoint {
   }
 
   remote<C extends Contract>(target: Target, contract?: C, options: CallOptions = {}): RemoteOf<C> {
-    const make = (name: string, opts: CallOptions) => {
-      const fn = (...args: unknown[]) => this.callWith(opts, target, name, args);
-      return Object.assign(fn, { with: (o: CallOptions) => (...args: unknown[]) => this.callWith({ ...opts, ...o }, target, name, args) });
+    const make = (ref: MethodRef, opts: CallOptions) => {
+      const fn = (...args: unknown[]) => checkedResult(ref, this.callWith(opts, target, ref.name, args));
+      return Object.assign(fn, { with: (o: CallOptions) => (...args: unknown[]) => checkedResult(ref, this.callWith({ ...opts, ...o }, target, ref.name, args)) });
     };
     if (contract) {
       const out: Record<string, unknown> = {};
-      for (const [key, ref] of Object.entries(contract.methods as Record<string, MethodRef>)) out[key] = make(ref.name, options);
+      for (const [key, ref] of Object.entries(contract.methods as Record<string, MethodRef>)) out[key] = make(ref, options);
       return Object.freeze(out) as RemoteOf<C>;
     }
     // Without a contract: remote("host").erp.getOrder(id) calls "erp.getOrder".
