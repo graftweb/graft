@@ -28,6 +28,8 @@ npm trusted publishing needs packages that exist, so the first version is publis
    ```
 
    It runs `npm trust github <package> --file publish.yml --repository graftweb/graft --allow-publish` for each package (asking for one-time passwords the same way) and skips packages that trust the workflow already. Without `npm trust` it prints each package's settings page and the values: Trusted Publisher → GitHub Actions, `graftweb` / `graft`, workflow `publish.yml`, no environment.
+
+   When the repository or the workflow changes (the packages trust another repository, for example one the repository moved from), run it with `--replace`: it revokes each package's other GitHub Actions trust relationships (`npm trust revoke`) and adds this one. Check first with `--dry-run --replace`.
 3. **Tag** the published commit `v0.1.0` and push the tag: `release.yml` makes the GitHub release with the same assets (rebuilt from the tag). Do not run `publish.yml` for this version: it is on npm already.
 
 ## Every later release

@@ -2,10 +2,11 @@
 // Makes every published package trust .github/workflows/publish.yml of graftweb/graft (npm trusted publishing), so
 // that releases after the first are published by the workflow, without a token. Needs an npm with "npm trust"
 // (a recent npm; --npm "npx -y npm@latest" works too) and a maintainer logged in; asks for one-time passwords as npm
-// wants them. Packages that trust the workflow already are skipped. Without "npm trust" it prints what to set on
-// npmjs.com instead.
+// wants them. Packages that trust the workflow already are skipped. With --replace, a package's other GitHub Actions
+// trust relationships (another repository or workflow, such as one from before the repository moved) are revoked
+// before the new one is added. Without "npm trust" it prints what to set on npmjs.com instead.
 //
-//   node scripts/release/trust.mjs [--dry-run] [--npm <command>] [--otp <code>]
+//   node scripts/release/trust.mjs [--dry-run] [--replace] [--npm <command>] [--otp <code>]
 import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { PACKAGES } from "./packages.mjs";
@@ -19,6 +20,7 @@ const opt = (name) => {
   return i < 0 ? undefined : args[i + 1];
 };
 const dryRun = args.includes("--dry-run");
+const replace = args.includes("--replace");
 const npm = (opt("--npm") ?? "npm").split(" ");
 let otp = opt("--otp");
 
@@ -41,24 +43,12 @@ const askOtp = async (why) => {
 };
 const needsOtp = (out) => /EOTP|one-time password|OTP/i.test(out);
 
-let changed = 0;
-for (const { name } of PACKAGES) {
-  const list = exec(["trust", "list", name, "--json"]);
-  if (list.ok && list.out.includes(REPOSITORY) && list.out.includes(WORKFLOW)) {
-    console.log(name + ": trusts " + REPOSITORY + "/" + WORKFLOW + " already");
-    continue;
-  }
+// Runs an npm command, asking for a one-time password when npm wants one; exits on any other failure.
+async function run(name, argv) {
   for (;;) {
-    const argv = ["trust", "github", name, "--file", WORKFLOW, "--repository", REPOSITORY, "--allow-publish", "--yes"];
-    if (dryRun) argv.push("--dry-run");
     // "npm trust" does not declare --otp, so "--otp <code>" would leave the code as a positional argument.
-    if (otp) argv.push("--otp=" + otp);
-    const r = exec(argv);
-    if (r.ok) {
-      console.log(name + ": " + (dryRun ? "would trust " : "trusts ") + REPOSITORY + "/" + WORKFLOW);
-      changed++;
-      break;
-    }
+    const r = exec(otp ? [...argv, "--otp=" + otp] : argv);
+    if (r.ok) return r.out;
     if (needsOtp(r.out) && !dryRun) {
       otp = await askOtp(otp ? "the one-time password was refused or has expired" : "npm asks for a one-time password");
       continue;
@@ -68,6 +58,36 @@ for (const { name } of PACKAGES) {
     rl.close();
     process.exit(1);
   }
+}
+
+// "npm trust list --json" prints one JSON object per relationship: { id, type, file, repository, ... }.
+const relationships = (out) => (out.match(/^\{[\s\S]*?^\}/gm) ?? []).map((s) => JSON.parse(s));
+
+let changed = 0;
+for (const { name } of PACKAGES) {
+  const list = exec(["trust", "list", name, "--json"]);
+  const trusts = list.ok ? relationships(list.out) : [];
+  const ours = (c) => c.type === "github" && c.repository === REPOSITORY && c.file === WORKFLOW;
+  const others = trusts.filter((c) => c.type === "github" && !ours(c));
+  if (trusts.some(ours) && !(replace && others.length)) {
+    console.log(name + ": trusts " + REPOSITORY + "/" + WORKFLOW + " already" + (others.length ? "; also " + others.map((c) => c.repository + "/" + c.file).join(", ") + " (--replace revokes them)" : ""));
+    continue;
+  }
+  if (replace) {
+    for (const c of others) {
+      const argv = ["trust", "revoke", name, "--id=" + c.id];
+      if (dryRun) argv.push("--dry-run");
+      await run(name, argv);
+      console.log(name + ": " + (dryRun ? "would revoke " : "revoked ") + c.repository + "/" + c.file);
+    }
+  }
+  if (!trusts.some(ours)) {
+    const argv = ["trust", "github", name, "--file", WORKFLOW, "--repository", REPOSITORY, "--allow-publish", "--yes"];
+    if (dryRun) argv.push("--dry-run");
+    await run(name, argv);
+    console.log(name + ": " + (dryRun ? "would trust " : "trusts ") + REPOSITORY + "/" + WORKFLOW);
+  }
+  changed++;
 }
 rl.close();
 console.log("\n" + changed + " packages " + (dryRun ? "would be" : "were") + " set up. Releases now go: tag vX.Y.Z → release.yml → publish.yml.");
