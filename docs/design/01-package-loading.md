@@ -516,11 +516,11 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（packages/host-tauri/tauri-plugin/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
 
-**macOS / iOS（未验证，计划）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，预期与 Linux 一致。用 graft-examples 仓库的 tauri 示例在 macOS 上运行（tauri/run.sh，或 GitHub Actions 的 macOS 运行器），看报告的 ok 是否为 true；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+**macOS（已验证）/ iOS（未验证）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，与 Linux 一致。graft-examples 的 tauri 示例（tauri/run.sh）在 macOS 真机（arm64）与 GitHub Actions 的 macos-15 运行器上全部检查通过；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
 
-**Windows（WebView2）与 Android（已实现，待真机验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
+**Windows（WebView2，已验证）与 Android（已实现，未验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
 
-验收标准同上表，在 Windows 上由 graft-examples 的 tauri 示例在 GitHub Actions 的 Windows 运行器上运行（报告 ok 为 true）；Android 需要模拟器或真机，步骤见该示例的 README。若 WebView2 或 Android WebView 上某项不成立，依次退回：
+验收标准同上表。Windows：graft-examples 的 tauri 示例（tauri/run.sh）在 GitHub Actions 的 windows-2025 运行器（WebView2）上运行两次，全部检查通过，App 的源为 http://graft.<key>.localhost。Android 需要模拟器或真机，步骤见该示例的 README。若 Android WebView 上某项不成立，依次退回：
 
 1. 本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
 2. Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
