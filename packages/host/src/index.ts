@@ -12,6 +12,7 @@ export type {
   InstanceWatchdogEvent,
   LaunchOptions,
   MountOptions,
+  TabOptions,
 } from "./host.js";
 export { AppInstance } from "./instance.js";
 export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings, WatchdogReport } from "./instance.js";
@@ -34,6 +35,7 @@ export type {
   CallContext,
   PackageSource,
   RouterInspection,
+  RuntimeCheck,
   TraceEntry,
   Source,
   SubscribeOptions,

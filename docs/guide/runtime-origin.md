@@ -74,7 +74,7 @@ By default both let any host origin embed apps, as the public runtime origin doe
 
 ## Browsers
 
-The runtime origin is a third-party frame. Chromium, Firefox and Safari give it service workers and storage partitioned by the host's site. Where the browser refuses (Firefox with third-party cookies blocked, private windows), the instance fails with `E_RUNTIME_UNSUPPORTED` and `detail.reason` says why; the host can show a message.
+The runtime origin is a third-party frame. Chromium, Firefox and Safari give it service workers and storage partitioned by the host's site, also with third-party cookies blocked in Chrome. Where the browser refuses (Firefox blocking all third-party cookies, older Firefox private windows), the instance fails with `E_RUNTIME_UNSUPPORTED` and `detail.reason` says why. `host.checkRuntime()` finds out before the user opens an app, and `host.openTab` can run trusted apps in a tab of their own instead: see [When the browser blocks the runtime origin](runtime-unsupported.md). A tab is a first party, so its storage is shared by every host using the same runtime origin; for tab mode, set an `originSalt` of your own or self-host.
 
 ## Tauri
 

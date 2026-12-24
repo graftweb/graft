@@ -1,27 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
+import { chromiumDisabledFeatures } from "./src/browsers.js";
 
 const port = Number(process.env.PORT ?? 4400);
-
-// Playwright launches Chromium with --disable-features=...,ThirdPartyStoragePartitioning,..., so an app frame would
-// share its storage across hosts, which no user's Chrome does. Chromium keeps the last --disable-features switch,
-// so this one replaces Playwright's: its list without ThirdPartyStoragePartitioning.
-const chromiumDisabledFeatures =
-  "--disable-features=" +
-  [
-    "AvoidUnnecessaryBeforeUnloadCheckSync",
-    "DestroyProfileOnBrowserClose",
-    "HttpsUpgrades",
-    "HttpsFirstBalancedModeAutoEnable",
-    "LensOverlay",
-    "MediaRouter",
-    "PaintHolding",
-    "SuppressFullscreenFromUnfocusedView",
-    "AvoidCorsURLLoaderRestartOnRedirect",
-    "OptimizationHints",
-    "NetworkTimeServiceQuerying",
-    "AimEnabled",
-    "PreconnectToSearch",
-  ].join(",");
 
 export default defineConfig({
   testDir: "./tests",

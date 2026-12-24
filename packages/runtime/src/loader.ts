@@ -1,5 +1,5 @@
 import { BOOT_METHODS } from "@graftweb/protocol";
-import type { BootBeginRequest, BootPlan } from "@graftweb/protocol";
+import type { BootBeginRequest, BootPlan, BootReady } from "@graftweb/protocol";
 import { connectLoader } from "./client.js";
 import type { BootClient } from "./client.js";
 import { BLOBS_CACHE, CURRENT_KEY, META_CACHE, PACK_LIMIT, PACK_THRESHOLD, blobKey, keysOf, packKey, pendingKey, pkgKey } from "./shared.js";
@@ -9,6 +9,7 @@ import { VERSION } from "./version.js";
 const BATCH_FILES = 128;
 const BATCH_BYTES = 16 * 1024 * 1024;
 const RELOAD_GUARD = "graft:loader-reloads";
+const PROBE_CACHE = "graft-probe";
 
 class LoaderError extends Error {
   constructor(public readonly code: string, public readonly reason: string, message: string) { super(message); }
@@ -152,6 +153,14 @@ async function run(): Promise<void> {
   reg.catch(() => undefined);
   const client = await connectLoader({ parent, sdk: VERSION, accept: hostAllowed, timeoutMs: 15_000 });
   try {
+    if (op === "probe") {
+      // Can this browser run apps here? Register the service worker and open a cache, then report; nothing is pushed.
+      await activeWorker(await reg);
+      await caches.open(PROBE_CACHE);
+      await caches.delete(PROBE_CACHE);
+      await client.call(BOOT_METHODS.ready, { contentHash: "", probe: true } satisfies BootReady);
+      return;
+    }
     if (op === "purge") {
       const plan = await client.call<BootPlan>(BOOT_METHODS.begin, { runtime: VERSION, have: [], op, sw: "active" } satisfies BootBeginRequest);
       const w = await activeWorker(await reg).catch(() => null);

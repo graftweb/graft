@@ -17,6 +17,7 @@ import {
   type Router,
   type Runtime,
   type Subscription,
+  type TabLike,
   type Unsubscribe,
 } from "./deps.js";
 import type { ResolvedPolicy } from "./policy.js";
@@ -84,7 +85,11 @@ export interface InstanceInit {
   params?: Record<string, JsonValue>;
   keepAlive?: boolean;
   frame?: FrameAttributes;
+  /** Tab mode (host.openTab): the app runs in this tab instead of a frame. */
+  tab?: TabLike;
 }
+
+const TAB_POLL_MS = 1_000;
 
 function hasLoadEvents(frame: FrameLike): frame is FrameLike & LoadEvents {
   return typeof (frame as Partial<LoadEvents>).addEventListener === "function";
@@ -139,6 +144,9 @@ export class AppInstance {
   #listeners = new Map<LocalName, Set<(...args: any[]) => void>>();
   #generation = 0;
   #unresponsive = false;
+  #attached = false;
+  #tab: TabLike | null;
+  #tabPoll: ReturnType<typeof setInterval> | undefined;
 
   constructor(env: InstanceEnv, init: InstanceInit) {
     this.#env = env;
@@ -150,7 +158,13 @@ export class AppInstance {
     this.params = init.params ?? {};
     this.keepAlive = init.keepAlive ?? false;
     this.#attrs = init.frame ?? {};
+    this.#tab = init.tab ?? null;
     this.lastActive = env.dom.now();
+  }
+
+  /** "tab": the app runs in a tab of its own (host.openTab), without a frame; it cannot hibernate or move. */
+  get mode(): "frame" | "tab" {
+    return this.#tab ? "tab" : "frame";
   }
 
   get state(): InstanceState {
@@ -261,6 +275,10 @@ export class AppInstance {
       app = await this.#env.getApp(this.appId);
       if (gen !== this.#generation) return;
       this.#version = this.#pinnedVersion ?? app.activeVersion;
+      if (this.#tab) {
+        await this.#startTab(this.#tab, app, gen);
+        return;
+      }
       const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route });
       if (gen !== this.#generation) return;
       const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? app.name });
@@ -277,10 +295,57 @@ export class AppInstance {
         ...(hasLoadEvents(frame) ? { frame } : {}),
         context: () => this.#env.context(this),
       });
+      this.#attached = true;
       this.#mark("frameCreated");
       this.#armReadyTimer();
     } catch (e) {
       if (gen === this.#generation) this.#crash(e instanceof GraftError ? e : new GraftError("E_RUNTIME_UNREACHABLE", String(e), { cause: e }));
+    }
+  }
+
+  /** Tab mode: navigate the tab host.openTab opened to the runtime origin; no load events, only hello and bye. */
+  async #startTab(tab: TabLike, app: InstalledApp, gen: number): Promise<void> {
+    if (tab.closed) {
+      void this.terminate("closed");
+      return;
+    }
+    if (await this.#env.dom.openerBlocked?.()) {
+      tab.close();
+      throw new GraftError("E_RUNTIME_UNSUPPORTED", "the host page's Cross-Origin-Opener-Policy cuts its tabs off, so the app cannot reach it", {
+        detail: { reason: "opener-blocked" },
+        hint: "Serve the host page with Cross-Origin-Opener-Policy: same-origin-allow-popups (or none) to use host.openTab.",
+      });
+    }
+    if (gen !== this.#generation) return;
+    const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route });
+    if (gen !== this.#generation) return;
+    this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
+    tab.navigate(plan.src);
+    this.#env.router.attach({ instanceId: this.id, appId: this.appId, version: this.#version, window: tab.window, origin: plan.origin, context: () => this.#env.context(this) });
+    this.#attached = true;
+    this.#tabPoll ??= setInterval(() => {
+      if (tab.closed) void this.terminate("closed");
+    }, TAB_POLL_MS);
+    this.#mark("frameCreated");
+    this.#armReadyTimer();
+  }
+
+  /** The runtime could not load the app (its loader's report): the boot ends now, not at readyTimeoutMs. */
+  fail(err: GraftError): void {
+    this.#crash(err);
+  }
+
+  /** Bring the app to the user: its tab (tab mode) or its frame. */
+  focus(): void {
+    if (this.#tab) this.#tab.focus();
+    else (this.#frame as { focus?: () => void } | null)?.focus?.();
+  }
+
+  #noTab(op: string): void {
+    if (this.#tab) {
+      throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot " + op, {
+        hint: "Check instance.mode; terminate() ends a tab instance and closes its tab.",
+      });
     }
   }
 
@@ -386,6 +451,7 @@ export class AppInstance {
 
   /** Save a snapshot through the app's onSuspend hook, then remove the frame (docs/design/04 §SDK.8.4). */
   async hibernate(): Promise<void> {
+    this.#noTab("hibernate");
     if (!this.live) return;
     if (this.#state === "ready") {
       try {
@@ -416,6 +482,7 @@ export class AppInstance {
 
   /** Moving an iframe in the DOM reloads it; keep state with moveBefore() when available, else hibernate and resume. */
   async moveTo(container: unknown): Promise<void> {
+    this.#noTab("move");
     if (this.#frame && this.live && this.#env.dom.move(this.#frame, container)) {
       this.#container = container;
       return;
@@ -432,6 +499,8 @@ export class AppInstance {
     if (this.#state === "terminated") return;
     this.#generation++;
     this.#teardown(reason);
+    clearInterval(this.#tabPoll);
+    this.#tab?.close();
     this.#setState("terminated");
     const err = new GraftError("E_TARGET_UNAVAILABLE", "the instance was terminated: " + reason);
     if (!this.#boot.settled) this.#boot.reject(err);
@@ -508,8 +577,11 @@ export class AppInstance {
     clearTimeout(this.#readyTimer);
     this.#offChannel?.();
     this.#offChannel = undefined;
-    if (this.#frame) {
+    if (this.#attached) {
+      this.#attached = false;
       this.#env.router.detach(this.id, reason);
+    }
+    if (this.#frame) {
       this.#env.dom.remove(this.#frame);
       this.#frame = null;
     }
@@ -520,7 +592,10 @@ export class AppInstance {
     clearTimeout(this.#readyTimer);
     this.#offChannel?.();
     this.#offChannel = undefined;
-    if (this.#frame) this.#env.router.detach(this.id, "crashed");
+    if (this.#attached) {
+      this.#attached = false;
+      this.#env.router.detach(this.id, "crashed");
+    }
     // The frame stays where it is: it may show what went wrong. terminate() removes it.
     this.#setState("crashed");
     this.#env.logger.warn("graft: instance " + this.id + " crashed: " + err.message);

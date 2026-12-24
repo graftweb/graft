@@ -1,7 +1,7 @@
 // Adapters from the registry and runtime of docs/design/01 to the interfaces the SDK facade programs against (host/src/deps.ts).
 import { GraftError } from "@graftweb/protocol";
-import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime } from "../deps.js";
-import type { InstalledApp, Registry } from "../registry/registry.js";
+import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime, RuntimeCheck } from "../deps.js";
+import type { Grant, InstalledApp, Registry } from "../registry/registry.js";
 import { buildCsp, embeddedCsp } from "./csp.js";
 import { createLoaderService, localStorageHints } from "./loader.js";
 import type { DeliveryHints, LoaderService, LoaderTarget } from "./loader.js";
@@ -62,7 +62,13 @@ export interface GraftRuntime extends FacadeRuntime {
   bind(router: Router, dom: Dom): void;
   /** Clear an app's runtime origin in this browser partition: caches, storage, service worker (docs/design/01 §8.3). */
   purge(appId: string): Promise<void>;
+  check(): Promise<RuntimeCheck>;
 }
+
+/** Not a valid app id (docs/design/01 §2.4), so the probe's origin is no app's. */
+const PROBE_APP = "graft:probe";
+/** The probe's frame: scripts and same origin, nothing more. */
+const PROBE_GRANT: Grant = { browser: [], popups: false, downloads: false, forms: false, modals: false, csp: {}, shared: [], exports: { methods: [], events: [] }, crossOriginIsolated: false };
 
 /** The runtime the facade uses: frame plans with the direct-load hint (docs/design/01 §5.5), loader service, prewarm and purge. */
 export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
@@ -70,6 +76,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   const targets = new Map<string, LoaderTarget>();
   const loading = new Set<string>();
   const waiting = new Map<string, { resolve(): void; reject(e: unknown): void }>();
+  const loadErrors = new Set<(instanceId: string, error: GraftError) => void>();
   const coi = opts.coi ?? !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
   const hostOrigins = opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []);
   const loader = createLoaderService({
@@ -85,7 +92,11 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     resolve: (c) => (c.kind === "app" && loading.has(c.instanceId) ? targets.get(c.instanceId) : undefined),
     onReady: (c) => { if (c.kind === "app") waiting.get(c.instanceId)?.resolve(); },
     onError: (c, r) => {
-      if (c.kind === "app") waiting.get(c.instanceId)?.reject(new GraftError((r.code as never) ?? "E_RUNTIME_UNREACHABLE", r.message, { detail: { reason: r.reason } }));
+      if (c.kind !== "app") return;
+      const err = new GraftError((r.code as never) ?? "E_RUNTIME_UNREACHABLE", r.message, { detail: { reason: r.reason } });
+      const op = waiting.get(c.instanceId);
+      if (op) op.reject(err);
+      else for (const fn of loadErrors) fn(c.instanceId, err);
     },
   });
   let router: Router | null = null;
@@ -110,7 +121,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   }
 
   /** Opens the loader in a hidden frame for one operation and waits for it to report. */
-  async function operate(appId: string, version: string | undefined, op: "prefetch" | "purge"): Promise<void> {
+  async function operate(appId: string, version: string | undefined, op: "prefetch" | "purge" | "probe"): Promise<void> {
     if (!provider.pushesPackages) {
       // A provider that serves packages itself has no loader: prefetching is handing it the package; its origins
       // keep no package cache of their own to purge.
@@ -123,22 +134,23 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     }
     if (!router || !dom) throw new GraftError("E_RUNTIME_UNSUPPORTED", "the runtime is not bound to a router yet");
     const id = "graft-" + op + "-" + (++seq).toString(36);
-    const v = version ?? (await registry.get(appId))?.activeVersion;
-    if (!v) throw new GraftError("E_NOT_FOUND_APP", appId + " is not installed");
-    const grant = await registry.grant(appId);
+    const probe = op === "probe";
+    const v = probe ? "" : (version ?? (await registry.get(appId))?.activeVersion);
+    if (!probe && !v) throw new GraftError("E_NOT_FOUND_APP", appId + " is not installed");
+    const grant = probe ? PROBE_GRANT : await registry.grant(appId);
     const spec = await provider.frameFor(appId, { grant, op, coi });
-    targets.set(id, { appId, version: v });
+    targets.set(id, probe ? { appId, probe } : { appId, version: v });
     loading.add(id);
     const done = new Promise<void>((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? 30_000);
+      setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? (probe ? 10_000 : 30_000));
     });
     const framePlan: FramePlan = { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct: false };
     if (opts.enforceCsp) framePlan.csp = embeddedCsp(grant, opts.baselineCsp);
     const frame = dom.createFrame(framePlan, { title: "" });
     // An iframe has a contentWindow only once it is in the document.
     dom.place(frame, null);
-    router.attach({ instanceId: id, appId, version: v, window: frame.contentWindow, origin: spec.origin });
+    router.attach({ instanceId: id, appId, version: v!, window: frame.contentWindow, origin: spec.origin });
     try {
       await done;
     } finally {
@@ -155,6 +167,20 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     plan,
     prewarm: (app) => operate(app.appId, app.activeVersion, "prefetch"),
     purge: (appId) => operate(appId, undefined, "purge"),
+    onLoadError(fn) {
+      loadErrors.add(fn);
+      return () => loadErrors.delete(fn);
+    },
+    async check() {
+      try {
+        await operate(PROBE_APP, undefined, "probe");
+        return { frame: "ok" };
+      } catch (e) {
+        const err = e instanceof GraftError ? e : new GraftError("E_RUNTIME_UNREACHABLE", String(e));
+        const reason = (err.detail as { reason?: string } | undefined)?.reason;
+        return { frame: err.code === "E_RUNTIME_UNSUPPORTED" ? (reason ?? "unsupported") : "unreachable", code: err.code, message: err.message };
+      }
+    },
     bind(r, d) {
       router = r;
       dom = d;

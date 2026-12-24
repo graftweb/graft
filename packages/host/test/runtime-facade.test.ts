@@ -75,4 +75,33 @@ describe("facade adapters", () => {
     for (const fn of channel) fn({ type: "connected", instanceId: "i2", role: "loader", docSeq: 3 });
     await expect(exposed.get(BOOT_METHODS.begin)!({}, ctx)).resolves.toMatchObject({ appId: "com.acme.f" });
   });
+
+  test("check: a hidden probe frame that gets no package, and reports ok or the loader's reason", async () => {
+    const registry = createRegistry({ store: memoryContentStore() });
+    const provider = swRuntime({ origin: "https://{app}.run.example" });
+    const rt = graftRuntime({ registry, provider, hints: memoryHints(), hostOrigins: ["https://host.example"], coi: false });
+    const exposed = new Map<string, (...a: unknown[]) => unknown>();
+    let answer: (ctx: unknown) => Promise<unknown> = async () => undefined;
+    const router = {
+      onChannel: () => () => undefined,
+      expose: (n: string, fn: (...a: unknown[]) => unknown) => { exposed.set(n, fn); return () => undefined; },
+      attach: (i: { instanceId: string; appId: string }) => {
+        queueMicrotask(() => void answer({ caller: { kind: "app", appId: i.appId, instanceId: i.instanceId } }));
+      },
+      detach: () => undefined,
+    } as unknown as Router;
+    const frames: string[] = [];
+    const dom = { createFrame: (p: { src: string }) => { frames.push(p.src); return { contentWindow: {} }; }, place: () => undefined, remove: () => undefined } as unknown as Dom;
+    rt.bind(router, dom);
+    const refused: unknown[] = [];
+    answer = async (ctx) => {
+      refused.push(await Promise.resolve(exposed.get(BOOT_METHODS.begin)!({}, ctx)).catch((e) => e.code));
+      await exposed.get(BOOT_METHODS.ready)!({ contentHash: "", probe: true }, ctx);
+    };
+    await expect(rt.check()).resolves.toEqual({ frame: "ok" });
+    expect(refused).toEqual(["E_ACCESS_DENIED"]);
+    expect(frames[0]).toMatch(/^https:\/\/[a-z2-7]{26}\.run\.example\/__graft\/init\?op=probe$/);
+    answer = (ctx) => Promise.resolve(exposed.get(BOOT_METHODS.error)!({ code: "E_RUNTIME_UNSUPPORTED", reason: "storage-blocked", message: "SecurityError" }, ctx));
+    await expect(rt.check()).resolves.toEqual({ frame: "storage-blocked", code: "E_RUNTIME_UNSUPPORTED", message: "SecurityError" });
+  });
 });

@@ -63,6 +63,7 @@ const host = await createHost({
     callTimeoutMs: 30_000,
     readyTimeoutMs: 15_000,
     watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
+    tabMode: "off",                   // host.openTab 允许哪些 App："off"（默认）| appId[] | "all"；标签页里的 App 没有 sandbox（01 §10.4）
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
   },
@@ -71,7 +72,7 @@ const host = await createHost({
 });
 ```
 
-`createHost` 返回 `Promise<GraftHost>`：它要打开注册表、探测存储后端、检查运行域可达（可选 `preflight: true`：探测运行域可用性，如 SW 是否可注册，不可用时报 `E_RUNTIME_UNSUPPORTED`）。
+`createHost` 返回 `Promise<GraftHost>`：它要打开注册表、探测存储后端。运行域在本浏览器能否运行 App 由独立的 `host.checkRuntime()` 预检（§SDK.3.2）。
 
 ### SDK.3.2 GraftHost 接口
 
@@ -85,6 +86,10 @@ interface GraftHost extends Endpoint<"host"> {
   mount(appId: AppId, container: HTMLElement, opts?: MountOptions): AppInstance;
   /** 启动但不挂载（后台 App，如定时任务、服务型 App）；iframe 放在 Host 管理的隐藏容器中 */
   launch(appId: AppId, opts?: LaunchOptions): AppInstance;
+  /** 新标签页模式（01 §10.4）：在用户点击中同步调用；只对 policy.tabMode 允许的 App。实例 mode 为 "tab"，没有 frame */
+  openTab(appId: AppId, opts?: LaunchOptions & { guard?: boolean }): AppInstance;
+  /** 预检：隐藏的 probe iframe 注册 SW、打开 Cache 后报告；每个 Host 页面只探测一次。{ frame: "ok" } 或 { frame: reason, code, message } */
+  checkRuntime(): Promise<RuntimeCheck>;
   /** 按 App 预热：为指定 App 推包并激活其运行域 SW（每 App 一源，无法做通用空闲池；01 §11）。省略参数 = 最近使用的若干 App */
   prewarm(appIds?: AppId[]): Promise<void>;
 
@@ -169,7 +174,8 @@ type InstanceState =
 interface AppInstance {
   readonly id: InstanceId; readonly appId: AppId; readonly version: string;
   readonly state: InstanceState;
-  readonly frame: HTMLIFrameElement | null;  // hibernated/terminated 时为 null
+  readonly frame: HTMLIFrameElement | null;  // hibernated/terminated 时为 null；tab 模式始终为 null
+  readonly mode: "frame" | "tab";            // "tab"：host.openTab 打开的标签页，不能 hibernate/moveTo（E_UNSUPPORTED_OPERATION）
   readonly ready: Promise<void>;             // 进入 ready 即 resolve；crashed/terminated 则 reject（GraftError）
 
   /** 以实例为目标的远程代理（调用 App 暴露的方法），类型来自契约 */
@@ -192,7 +198,8 @@ interface AppInstance {
   /** 移到另一个容器。注意：移动 iframe DOM 会导致 iframe 重新加载（浏览器行为），SDK 会在需要时做"休眠-恢复"，
    *  或在支持 moveBefore()（Chrome 133+ 的状态保持移动）时原地移动 */
   moveTo(container: HTMLElement): Promise<void>;
-  terminate(reason?: string): Promise<void>;
+  terminate(reason?: string): Promise<void>;  // tab 模式同时关闭标签页；用户关闭标签页时实例 terminated（reason "closed"）
+  focus(): void;                               // 聚焦标签页（tab 模式）或 iframe
 }
 ```
 
@@ -258,8 +265,9 @@ type GraftErrorCode =
   | "E_INVALID_NAME" | "E_BACKPRESSURE" | "E_MESSAGE_TOO_LARGE" | "E_PROTOCOL" | "E_PROTOCOL_VERSION"
   // 注册表/加载/实例（Host 本地）
   | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
-  | "E_RUNTIME_UNSUPPORTED"   // 运行域不可用：detail.reason = "sw-unavailable" | "storage-blocked" | …（01 §9）
+  | "E_RUNTIME_UNSUPPORTED"   // 运行域不可用：detail.reason = "storage-blocked" | "sw-unavailable" | "opener-blocked" | "popup-blocked" | …（01 §9.1、§10.4）
   | "E_SINGLE_INSTANCE"       // 清单 instances.multiple: false 且 Host 策略选择拒绝第二个实例
+  | "E_UNSUPPORTED_OPERATION" // 实例当前模式不支持该操作：tab 模式的 hibernate/moveTo
   // 存储（03，detail.errno 给 POSIX 名）
   | "E_STORAGE_NOT_FOUND" | "E_STORAGE_EXISTS" | "E_STORAGE_NOT_DIR" | "E_STORAGE_IS_DIR" | "E_STORAGE_NOT_EMPTY"
   | "E_STORAGE_INVALID" | "E_STORAGE_DENIED" | "E_STORAGE_BUSY" | "E_STORAGE_CONFLICT" | "E_STORAGE_QUOTA"

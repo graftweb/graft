@@ -49,6 +49,45 @@ export function browserDom(doc: Document = document): Dom {
     remove(frame) {
       (frame as HTMLIFrameElement).remove();
     },
+    openTab({ guard }) {
+      const view = doc.defaultView!;
+      // about:blank first, in the click's task: a popup blocker lets it through. The runtime origin comes later, once
+      // the plan is ready; the WindowProxy stays the same across that navigation.
+      const w = view.open("about:blank", "_blank");
+      if (!w) return null;
+      const onLeave = (e: BeforeUnloadEvent) => {
+        if (w.closed) return;
+        e.preventDefault();
+        e.returnValue = "";
+      };
+      if (guard) view.addEventListener("beforeunload", onLeave);
+      return {
+        window: w,
+        get closed() {
+          return w.closed;
+        },
+        navigate(src) {
+          w.location.replace(src);
+        },
+        focus() {
+          w.focus();
+        },
+        close() {
+          view.removeEventListener("beforeunload", onLeave);
+          if (!w.closed) w.close();
+        },
+      };
+    },
+    async openerBlocked() {
+      if ((doc.defaultView as (Window & { crossOriginIsolated?: boolean }) | null)?.crossOriginIsolated) return true;
+      try {
+        const r = await fetch(doc.location.href, { method: "HEAD", cache: "no-store", credentials: "same-origin" });
+        const coop = (r.headers.get("cross-origin-opener-policy") ?? "").split(";")[0]!.trim().toLowerCase();
+        return coop === "same-origin";
+      } catch {
+        return false;
+      }
+    },
     isVisible(frame: FrameLike) {
       const el = frame as HTMLIFrameElement;
       if (!el.isConnected || doc.visibilityState !== "visible") return false;

@@ -48,9 +48,16 @@ export interface HostPolicy {
    * still finish and terminating loses what it has not saved.
    */
   watchdog?: { timeoutMs?: number; action?: "report" | "terminate" };
+  /**
+   * Which apps host.openTab may run in a tab of its own, where the browser blocks the runtime origin's storage in
+   * frames (docs/guide/runtime-unsupported.md): "off" (default), a list of app ids, or "all". An app in a tab is
+   * not sandboxed: it can navigate the host page away (reverse tabnabbing), so allow only apps you trust.
+   */
+  tabMode?: "off" | "all" | AppId[];
 }
 
-export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "watchdog">> {
+export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "watchdog" | "tabMode">> {
+  tabMode: "off" | "all" | AppId[];
   watchdog: { timeoutMs: number; action: "report" | "terminate" };
   canCall?: HostPolicy["canCall"];
   canSubscribe?: HostPolicy["canSubscribe"];
@@ -79,6 +86,7 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
     maxMessageBytes: policy.maxMessageBytes ?? 64 * MiB,
     enforceCsp: policy.enforceCsp ?? true,
     watchdog: { timeoutMs: policy.watchdog?.timeoutMs ?? 10_000, action: policy.watchdog?.action ?? "report" },
+    tabMode: Array.isArray(policy.tabMode) ? [...policy.tabMode] : (policy.tabMode ?? "off"),
   };
   if (policy.canCall) resolved.canCall = policy.canCall;
   if (policy.canSubscribe) resolved.canSubscribe = policy.canSubscribe;
@@ -87,6 +95,8 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
   if (!(resolved.maxMessageBytes > 0)) throw new RangeError("maxMessageBytes must be positive");
   if (!(resolved.watchdog.timeoutMs >= 0)) throw new RangeError("watchdog.timeoutMs must be 0 or more");
   if (resolved.watchdog.action !== "report" && resolved.watchdog.action !== "terminate") throw new RangeError('watchdog.action must be "report" or "terminate"');
+  const tm = resolved.tabMode;
+  if (!(tm === "off" || tm === "all" || (Array.isArray(tm) && tm.every((id) => typeof id === "string")))) throw new RangeError('tabMode must be "off", "all" or a list of app ids');
   if (resolved.callTimeoutMs > resolved.maxTimeoutMs) resolved.callTimeoutMs = resolved.maxTimeoutMs;
   return resolved;
 }

@@ -27,7 +27,9 @@ import {
   type TraceEntry,
   type RouterOptions,
   type Runtime,
+  type RuntimeCheck,
   type Subscription,
+  type TabLike,
   type Target,
   type Unsubscribe,
   type ValidationResult,
@@ -89,6 +91,11 @@ export interface LaunchOptions {
 }
 export interface MountOptions extends LaunchOptions {
   frame?: FrameAttributes;
+}
+/** host.openTab: the app in a tab of its own (docs/guide/runtime-unsupported.md). */
+export interface TabOptions extends Omit<LaunchOptions, "prefetchOnly" | "keepAlive"> {
+  /** While the tab is open, leaving the host page asks the user first: a guard against an app that navigates it away. */
+  guard?: boolean;
 }
 
 export interface InstanceLifecycleEvent {
@@ -167,6 +174,7 @@ export class GraftHost {
   #listeners = new Map<keyof HostLifecycleEvents, Set<(e: any) => void>>();
   #offs: Unsubscribe[] = [];
   #disposed = false;
+  #check: Promise<RuntimeCheck> | undefined;
 
   constructor(options: CreateHostOptions, parts: HostComponents, installed: InstalledApp[]) {
     this.#dom = parts.dom;
@@ -186,6 +194,8 @@ export class GraftHost {
     });
     this.apps = this.#makeApps();
     this.#offs.push(this.#registry.subscribe((e) => this.#registryEvent(e)));
+    const offLoad = this.#runtime.onLoadError?.((id, e) => this.#instances.get(id)?.fail(e));
+    if (offLoad) this.#offs.push(offLoad);
     this.#exposeBuiltins();
   }
 
@@ -203,6 +213,59 @@ export class GraftHost {
     return this.#open(appId, null, opts);
   }
 
+  /**
+   * Run the app in a tab of its own, where the browser blocks the runtime origin's storage in frames
+   * (docs/guide/runtime-unsupported.md). Call it synchronously from the user's click, or the browser blocks the
+   * tab. Only for apps policy.tabMode allows: an app in a tab is not sandboxed and can navigate the host page.
+   */
+  openTab(appId: AppId, opts: TabOptions = {}): AppInstance {
+    this.#assertAlive();
+    const mode = this.policy.tabMode;
+    if (mode !== "all" && !(Array.isArray(mode) && mode.includes(appId))) {
+      throw new GraftError("E_ACCESS_DENIED", appId + " may not open in a tab of its own", {
+        hint: 'Allow it with createHost({ policy: { tabMode: ["' + appId + '"] } }) (or "all"). An app in a tab is not sandboxed: it can navigate the host page away.',
+      });
+    }
+    if (!this.#dom.openTab) throw new GraftError("E_RUNTIME_UNSUPPORTED", "this host cannot open tabs", { detail: { reason: "no-tabs" } });
+    const existing = (opts.instanceId ? this.#instances.get(opts.instanceId) : undefined) ?? this.#singleRunning(appId);
+    if (existing) {
+      if (existing.appId !== appId) throw new GraftError("E_EXISTS", "instance " + existing.id + " belongs to " + existing.appId);
+      if (existing.mode !== "tab") throw new GraftError("E_EXISTS", "instance " + existing.id + " runs in a frame", { hint: "Terminate it first." });
+      existing.focus();
+      return existing;
+    }
+    const tab = this.#dom.openTab(opts.guard ? { guard: true } : {});
+    if (!tab) {
+      throw new GraftError("E_RUNTIME_UNSUPPORTED", "the browser blocked the app's tab", {
+        detail: { reason: "popup-blocked" },
+        hint: "Call host.openTab synchronously in a click handler, before any await.",
+      });
+    }
+    return this.#create(appId, null, { ...opts, tab });
+  }
+
+  /** The running instance of an app whose manifest allows a single one, unless policy.singleInstance rejects a second. */
+  #singleRunning(appId: AppId): AppInstance | undefined {
+    const app = this.#manifests.get(appId);
+    if (app?.manifest.instances?.multiple !== false) return undefined;
+    const running = [...this.#instances.values()].find((i) => i.appId === appId && i.state !== "terminated");
+    if (running && this.policy.singleInstance === "reject") {
+      throw new GraftError("E_SINGLE_INSTANCE", appId + " allows a single instance", {
+        hint: "Use host.instances to find the running instance, or set policy.singleInstance to \"reuse\".",
+      });
+    }
+    return running;
+  }
+
+  /**
+   * Can apps run in frames here? Loads a hidden probe frame on the runtime origin once per page, before the user
+   * opens an app, so that the host can offer a tab instead (docs/guide/runtime-unsupported.md).
+   */
+  checkRuntime(): Promise<RuntimeCheck> {
+    this.#assertAlive();
+    return (this.#check ??= this.#runtime.check ? this.#runtime.check() : Promise.resolve({ frame: "ok" }));
+  }
+
   #open(appId: AppId, container: unknown | null, opts: MountOptions): AppInstance {
     this.#assertAlive();
     if (opts.instanceId) {
@@ -213,20 +276,17 @@ export class GraftHost {
         return existing;
       }
     }
-    const app = this.#manifests.get(appId);
-    if (app?.manifest.instances?.multiple === false) {
-      const running = [...this.#instances.values()].find((i) => i.appId === appId && i.state !== "terminated");
-      if (running) {
-        if (this.policy.singleInstance === "reject") {
-          throw new GraftError("E_SINGLE_INSTANCE", appId + " allows a single instance", {
-            hint: "Use host.instances to find the running instance, or set policy.singleInstance to \"reuse\".",
-          });
-        }
-        if (container !== null && container !== running.container) void running.moveTo(container);
-        else void running.resume();
-        return running;
-      }
+    const running = this.#singleRunning(appId);
+    if (running) {
+      if (running.mode === "tab") running.focus();
+      else if (container !== null && container !== running.container) void running.moveTo(container);
+      else void running.resume();
+      return running;
     }
+    return this.#create(appId, container, opts);
+  }
+
+  #create(appId: AppId, container: unknown | null, opts: MountOptions & { tab?: TabLike }): AppInstance {
     const inst = new AppInstance(
       {
         router: this.#router,
@@ -248,6 +308,7 @@ export class GraftHost {
         ...(opts.params !== undefined ? { params: opts.params } : {}),
         ...(opts.keepAlive !== undefined ? { keepAlive: opts.keepAlive } : {}),
         ...(opts.frame !== undefined ? { frame: opts.frame } : {}),
+        ...(opts.tab ? { tab: opts.tab } : {}),
       },
     );
     this.#instances.set(inst.id, inst);
@@ -301,7 +362,8 @@ export class GraftHost {
 
   /** Hibernate least recently used background instances above maxLiveInstances (docs/design/04 §SDK.8.4). */
   #enforceLimit(keep?: AppInstance): void {
-    const live = [...this.#instances.values()].filter((i) => i.live);
+    // A tab costs the host page nothing, and cannot hibernate.
+    const live = [...this.#instances.values()].filter((i) => i.live && i.mode === "frame");
     let excess = live.length - this.policy.maxLiveInstances;
     if (excess <= 0) return;
     const candidates = live
