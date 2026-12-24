@@ -65,7 +65,7 @@ sequenceDiagram
 要点：
 
 - hello 用 targetOrigin "*" 是安全的：它不含机密，只是"我已就绪"的信号；机密（port）只沿 welcome 方向传递，而 welcome 的 targetOrigin **必须精确为 e.origin**，这样若 iframe 在此期间被导航到别处，port 不会落到别的文档手中。
-- 文档校验 welcome 的来源：e.source === window.parent，且 e.origin 是允许的 Host 源。加载器页（role:"loader"）以运行域静态部署的 /__graft/runtime.json 的 hosts 为准；App 页面（role:"app"）以 SW 生成的同源虚拟资源 /__graft/env.json 的 hostOrigins 为准，并在浏览器支持时额外要求 e.origin === location.ancestorOrigins[0]（Chromium/Safari；Firefox 不支持，故 env.json 是必需的依据）。frame-ancestors 双重下发（静态服务器对加载器页、SW 对每个 App HTML，取自 runtime.json.hosts / env.hostOrigins，见 01 §3.5、§5.4），进一步保证父页面是允许的 Host。
+- 文档校验 welcome 的来源：e.source === window.parent，且 e.origin 是允许的 Host 源。加载器页（role:"loader"）以运行域静态部署的 /__graft/runtime.json 的 hosts 为准；App 页面（role:"app"）以 SW 生成的同源虚拟资源 /__graft/env.json 的 hostOrigins 为准，并在浏览器给出 location.ancestorOrigins[0] 时额外要求 e.origin 与之相等（较早的 Firefox 没有 ancestorOrigins，故 env.json 是必需的依据；Firefox 在 iframe 带 referrerpolicy="no-referrer" 时把它遮蔽为 "null"，而 Host 的 iframe 都带这个属性，所以值为 "null" 时不做这项比较）。frame-ancestors 双重下发（静态服务器对加载器页、SW 对每个 App HTML，取自 runtime.json.hosts / env.hostOrigins，见 01 §3.5、§5.4），进一步保证父页面是允许的 Host。
 - App 页面的 hello 携带 env.json 中的 contentHash，Host 与期望版本不符时按增量更新流程处理（01 §5.5）。
 - 身份**只**由"哪个 iframe 窗口 + 哪个源"决定，Host 在创建 iframe 时就把 instanceId→appId 绑定好（appId 来自 Host 自己的包注册表），从不采信消息内容中的身份。
 - 同一页面中 App 自己嵌套的子 iframe（如第三方广告）发来的 hello，因 e.source 不匹配而被忽略。
