@@ -109,9 +109,17 @@ fn range(h: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
 /// files of @graftweb/runtime's dist/site/__graft/sdk/ among its frontend assets, at the same path.
 pub type SdkAsset<'a> = &'a dyn Fn(&str) -> Option<(Vec<u8>, String)>;
 
+/// The origin key of a request. On macOS, iOS and Linux apps are on graft://<key>/. On Windows and Android Tauri serves
+/// a custom scheme as http(s)://<scheme>.localhost/ and hands the protocol every request whose URL starts with
+/// http(s)://graft., rewritten to graft://<rest>: apps there are on http(s)://graft.<key>.localhost/, which arrives as
+/// graft://<key>.localhost/ (docs/design/01 §10.2.1).
+fn key_of(host: &str) -> &str {
+    host.strip_suffix(".localhost").unwrap_or(host)
+}
+
 pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
     let uri = req.uri();
-    let key = uri.host().unwrap_or_default();
+    let key = key_of(uri.host().unwrap_or_default());
     let map = bindings.0.read().unwrap();
     let Some(b) = map.get(key) else { return plain(StatusCode::NOT_FOUND, "no app is bound to this origin") };
     let Some(path) = decode_path(uri.path()) else { return plain(StatusCode::BAD_REQUEST, "bad path") };
@@ -187,7 +195,14 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
 
 #[cfg(test)]
 mod tests {
-    use super::{is_document, range};
+    use super::{is_document, key_of, range};
+
+    #[test]
+    fn keys() {
+        assert_eq!(key_of("abcdefghijklmnopqrstuvwxyz"), "abcdefghijklmnopqrstuvwxyz");
+        assert_eq!(key_of("abcdefghijklmnopqrstuvwxyz.localhost"), "abcdefghijklmnopqrstuvwxyz");
+        assert_eq!(key_of("localhost"), "localhost");
+    }
 
     #[test]
     fn document_types() {

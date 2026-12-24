@@ -8,19 +8,27 @@ export interface TauriRuntimeOptions {
   originSalt?: string;
   /** Files per put batch, bytes per file are sent raw. */
   concurrency?: number;
+  /**
+   * What apps' origins look like. "scheme": graft://<key> (macOS, iOS, Linux, whose webviews keep a custom scheme's
+   * authority). "localhost": http(s)://graft.<key>.localhost (Windows, Android, where Tauri serves custom schemes as
+   * http(s)://<scheme>.localhost and hands the protocol every host that starts with "graft."; https when the host page
+   * is, as with Tauri's useHttpsScheme). Default: by platform.
+   */
+  origins?: "scheme" | "localhost";
 }
 
 /**
- * Apps on Tauri's graft:// protocol (docs/design/01 §10.2): every app on an origin of its own, graft://<key>/,
- * served by the plugin from its package store; no loader, no service worker. Hand it to createHost as
- * runtime.provider. macOS and Linux keep the custom scheme's authority, so each key is an origin; Windows and
- * Android map custom schemes onto one localhost origin and are refused until docs/design/01 §10.2.1 is settled.
+ * Apps on Tauri's graft protocol (docs/design/01 §10.2): every app on an origin of its own, served by the plugin from
+ * its package store; no loader, no service worker. Hand it to createHost as runtime.provider. The origin is
+ * graft://<key> on macOS, iOS and Linux, and http(s)://graft.<key>.localhost on Windows and Android (options.origins).
  */
 export function tauriRuntime(opts: TauriRuntimeOptions = {}): RuntimeProvider {
   const invoke = tauriInvoke(opts.invoke);
   const keyOf = (appId: string, instanceKey?: string) => originKey(appId, opts.originSalt ?? "", instanceKey);
-  const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent ?? "";
-  const unsupported = /Windows|Android/.test(ua);
+  const g = globalThis as { navigator?: { userAgent?: string }; location?: { protocol?: string } };
+  const style = opts.origins ?? (/Windows|Android/.test(g.navigator?.userAgent ?? "") ? "localhost" : "scheme");
+  const http = g.location?.protocol === "https:" ? "https" : "http";
+  const originOf = (key: string) => (style === "scheme" ? "graft://" + key : http + "://graft." + key + ".localhost");
 
   async function push(o: NonNullable<FrameOptions["pkg"]>): Promise<void> {
     const hashes = [...new Set(Object.values(o.index.files).map((f) => f.h))];
@@ -38,18 +46,12 @@ export function tauriRuntime(opts: TauriRuntimeOptions = {}): RuntimeProvider {
   return {
     pushesPackages: false,
     async originFor(appId, instanceKey) {
-      return "graft://" + (await keyOf(appId, instanceKey));
+      return originOf(await keyOf(appId, instanceKey));
     },
     async frameFor(appId, o): Promise<FrameSpec> {
-      if (unsupported) {
-        throw new GraftError("E_RUNTIME_UNSUPPORTED", "graft:// gives every app an origin of its own only on macOS and Linux", {
-          detail: { reason: "custom-scheme-without-authority" },
-          hint: "See docs/design/01 §10.2.1 for the Windows and Android plan.",
-        });
-      }
       if (!o.pkg) throw new GraftError("E_RUNTIME_UNSUPPORTED", "tauriRuntime needs the package to serve (FrameOptions.pkg)");
       const key = await keyOf(appId, o.isolation === "instance" ? o.instanceKey : undefined);
-      const origin = "graft://" + key;
+      const origin = originOf(key);
       const i = o.pkg.index;
       await push(o.pkg);
       const binding = {

@@ -12,7 +12,7 @@ contents live on disk under the application's data directory.
       storage: await tauriBackend(),
     });
 
-The Rust side is the plugin in tauri-plugin/ (crate tauri-plugin-graft):
+The Rust side is the plugin in tauri-plugin/ (crate tauri-plugin-graft on crates.io):
 
     tauri::Builder::default().plugin(tauri_plugin_graft::init())
 
@@ -25,7 +25,11 @@ it to every app at /__graft/sdk/app.js.
 | tauriRuntime() | RuntimeProvider: copies a package's files into the plugin's package store (once per content hash) and binds the app's origin to it before its frame opens. |
 | tauriBackend() | StorageBackend: the tree's metadata in the webview's IndexedDB ("graft-tauri"), file contents as files under <app data>/graft/objects. |
 
-Platforms: macOS and Linux keep a custom scheme's authority, so every app has its own origin. Windows and Android map
-custom schemes onto one localhost origin; tauriRuntime refuses them (E_RUNTIME_UNSUPPORTED) until the plan of
-docs/design/01 §10.2.1 is done. Verified on Linux (Tauri 2.13, WebKitGTK 2.52): the tauri example of
-https://github.com/graftweb/graft-examples.
+Every app has an origin of its own: graft://<key> on macOS, iOS and Linux, whose webviews keep a custom scheme's
+authority; http://graft.<key>.localhost on Windows and Android, where Tauri serves custom schemes as
+http://<scheme>.localhost and hands the plugin every host that starts with "graft." (https with Tauri's
+useHttpsScheme; tauriRuntime({ origins }) to choose). Verified with the tauri example of
+https://github.com/graftweb/graft-examples on Linux (WebKitGTK), macOS (WKWebView) and Windows (WebView2); Android and
+iOS are not verified yet (docs/design/01 §10.2.1).
+
+The crate tauri-plugin-graft is released with this package, at the same version.
