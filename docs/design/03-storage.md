@@ -375,10 +375,13 @@ storage.persistent;         // 后端是否持久（Memory 回退时为 false）
 - `fs.promises` 子集映射到上面的对象 API（已实现：`createFs(directory)`，含 readFile/writeFile/appendFile/readdir(withFileTypes)/stat/lstat/mkdir/rm/rmdir/unlink/rename/copyFile/access/exists/open；错误带 Node 的 `code`/`syscall`/`path`，`cause` 为 GraftError；`rename` 按 Node 语义覆盖目标；权限与链接不支持）；
 - **SQLite**（包 `@graftweb/sqlite`，官方 `@sqlite.org/sqlite-wasm` 为 peer 依赖）：`openDatabase(sqlite3, file, { flushMs?, maxBytes?, readOnly?, snapshotBytes? })` 返回标准 `oo1.DB`，另有 `await db.flush()`、`await db.close()`。
   - 约束：官方构建的 VFS 方法是同步的，Graft 存储是跨进程异步消息；没有跨源隔离（SAB + Atomics）就不能在 VFS 调用里等待。官方 `opfs` VFS 也因此要求 COOP/COEP，`opfs-sahpool` 则把数据放进 App 自己的运行域（与“数据在 Host 侧”相悖）。所以数据库**整个放在内存**（打开时整文件读入），变更**按序后写**。
-  - **内存上限** `maxBytes`（默认 256 MiB）：打开时文件更大即报 `E_STORAGE_UNSUPPORTED`（`detail: { size, maxBytes }`），运行中写过上限 SQLite 得到 `SQLITE_FULL`。
+  - **内存上限** `maxBytes`（默认 256 MiB；手机、平板与内存 ≤ 4 GiB 的设备上 64 MiB，见 `defaultMaxBytes()`）：打开时文件更大即报 `E_STORAGE_UNSUPPORTED`（`detail: { size, maxBytes }`），运行中写过上限 SQLite 得到 `SQLITE_FULL`。
+    - 依据：数据库常驻 App 的内存，峰值约为文件大小 + 增长余量（≤ 16 MiB）+ SQLite 页缓存（约 2 MiB）。移动浏览器上 App 的 iframe 常与 Host 及其他 App 同进程（Safari 没有完整的站点隔离，Chromium Android 内存紧张时合并进程，04 §SDK.8.1），系统在内存不足时整进程回收，Host 与所有 App 一起丢失；iOS 不公布单个 WebContent 进程的上限。64 MiB 让一个库在 2–4 GiB 的设备上只占进程预算的一小部分，桌面的 256 MiB 不变。
+    - 检测：有 `navigator.deviceMemory`（Chromium，含 Android；值被截到 0.25–8）时按 ≤ 4 判定，与 Host 的 `maxLiveInstances` 小设备规则一致（04 §SDK.8.1）；否则看 `navigator.userAgentData.mobile` 与 UA（Android、iPhone、iPad、Mobile；iPadOS 报告为 Mac，以 `maxTouchPoints > 1` 区分）。在桌面上建的较大的库在手机上打开会得到上面的错误，App 可传入更大的 `maxBytes`。
   - **持久化滞后**：打开时 ≤ `snapshotBytes`（默认 16 MiB）的库在每次 sync 后整文件原子写入（多个提交合并为一次写，日志不落盘）；更大的库按页写：每个文件两次 sync 之间的写与截断成为一个有序操作（相邻脏页合并为 ≤ 64 KiB 的写，经 rw 句柄写入并 `flush`），回滚日志整文件写在它保护的页之前、删除在之后，所以落盘的总是 SQLite 请求序列的一个前缀，等价于在那一刻断电，由 SQLite 自己的日志恢复。两种方式下，已提交事务落盘的滞后都 ≤ `flushMs`（默认 50 ms）加写入时间；`await db.flush()` 等待落盘。某次写失败后不再写后续操作（否则不再是前缀），下一次 sync 向 SQLite 报 `SQLITE_IOERR`。
   - 并发：非只读打开持有 rw 句柄，跨标签页独占（另一标签页 `E_STORAGE_BUSY`）；`{ readOnly: true }` 打开快照。
   - 实测（e2e，Storage Worker，1 万行事务插入，重载页面后查询）：sqlite-wasm 初始化 30–50 ms；整写模式打开 13–24 ms、插入 90–130 ms、flush 13–29 ms、之后 100 个单行事务各 0.1–0.4 ms 且关闭（全部落盘）19–56 ms；按页模式插入 50–77 ms，100 个单行事务的后写在关闭时需 0.7–1.3 s（每个事务约 7–13 ms：日志、页、删除日志三次存储往返）；重载后打开 12–37 ms、查询 1.4–26 ms（Chromium / Firefox / WebKit）。
+  - 崩溃注入（e2e `tests/sqlite.spec.ts`，三引擎，存储引擎在 Storage Worker 与 Host 页面上各测一遍）：App 连续提交事务（每个 500 行插入 + 改写散布全文件的页 + 更新计数行），每隔几个提交 `flush`；测试在每轮不同的时刻交替终止实例与关闭标签页（存储引擎随之终止，写入停在任意位置），重开后检查 `pragma integrity_check`、每个事务全有或全无且无空缺、计数行等于最后一个事务、所有已 flush 的事务都在。每种组合 8 次崩溃全部通过；按页模式下 8 次中有 3–8 次停在提交中途（留下热日志，SQLite 打开时回滚），整写模式日志从不落盘。
 - 与 WebPod 的配合不属于 Graft 包，作为应用侧集成示例给出（§3.13 D6）。
 
 ## 3.6 协议（数据面端口）
@@ -639,5 +642,5 @@ type FsResponse =
 ## 3.15 实现阶段建议的基准与测试
 
 - 基准（Chromium / Firefox / WebKit / iOS，普通与隐私模式）：小文件写 1k 次（顺序/并发）、`list` 10k 项目录、1 GiB 顺序读写（端口流 vs Blob）、4 KiB 随机读写（SQLite-wasm 负载）、10k 文件子树删除、两标签页并发写与 watch 延迟。
-- 正确性：崩溃注入（写对象后/提交前杀页面）→ 重开后无半文件；batch 全有或全无；ifMatch 冲突；bfcache 冻结后另一标签页可获锁；OPFS 不可用时回退与“已有数据不回退”；OPFS 上 rw SAH 打开期间他处 `getFile()`/read-only SAH 的行为（Chromium/Firefox/WebKit）；ACL 撤销后端口立即 `EACCES/ECLOSED`。
+- 正确性：崩溃注入（写对象后/提交前杀页面）→ 重开后无半文件（SQLite 的崩溃注入已实现，见 §3.5.3）；batch 全有或全无；ifMatch 冲突；bfcache 冻结后另一标签页可获锁；OPFS 不可用时回退与“已有数据不回退”；OPFS 上 rw SAH 打开期间他处 `getFile()`/read-only SAH 的行为（Chromium/Firefox/WebKit）；ACL 撤销后端口立即 `EACCES/ECLOSED`。
 - 后端一致性测试套件：同一套用例跑 WebObject / IDB / Memory / Tauri（mock），保证自定义后端实现者有可执行的契约。

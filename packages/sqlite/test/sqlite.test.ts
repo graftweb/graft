@@ -3,7 +3,7 @@ import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { StorageSession, type File } from "@graftweb/app/storage";
 import { memoryBackend } from "@graftweb/host/storage";
 import { StorageService } from "@graftweb/host/internal";
-import { openDatabase } from "../src/index.js";
+import { defaultMaxBytes, openDatabase } from "../src/index.js";
 
 let service: StorageService | undefined;
 afterEach(async () => {
@@ -85,4 +85,18 @@ test("a database whose stored pages are older than its journal file opens consis
   const db3 = await openDatabase(sqlite3, file, { snapshotBytes: 0 });
   expect(db3.selectValue("select v from t")).toBe(1);
   await db3.close();
+});
+
+test("the default size limit is lower on phones, tablets and small devices", () => {
+  const MiB = 1024 * 1024;
+  const chrome = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  expect(defaultMaxBytes(undefined)).toBe(256 * MiB);
+  expect(defaultMaxBytes({ userAgent: chrome, deviceMemory: 8 })).toBe(256 * MiB);
+  expect(defaultMaxBytes({ userAgent: chrome, deviceMemory: 4 })).toBe(64 * MiB);
+  expect(defaultMaxBytes({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" })).toBe(64 * MiB);
+  // iPadOS: a Mac with a touch screen.
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  expect(defaultMaxBytes({ userAgent: mac, maxTouchPoints: 5 })).toBe(64 * MiB);
+  expect(defaultMaxBytes({ userAgent: mac, maxTouchPoints: 0 })).toBe(256 * MiB);
+  expect(defaultMaxBytes({ userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0" })).toBe(64 * MiB);
 });

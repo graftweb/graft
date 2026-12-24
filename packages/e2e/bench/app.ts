@@ -1,5 +1,6 @@
 // The app of the benchmarks: methods the bench host page drives (bench/bench.spec.ts).
 import { connect, transfer } from "@graftweb/app";
+import { readableFromPort } from "@graftweb/protocol";
 
 const app = await connect();
 const now = () => performance.now();
@@ -142,6 +143,38 @@ app.expose(
     await f.delete();
     const mbps = (ms: number) => Math.round(((mib * 1.048576) / ms) * 1000);
     return { mib, bytes, blobSize: blob.size, writeMs: Math.round(writeMs), readMs: Math.round(readMs), blobMs: Math.round(blobMs * 10) / 10, writeMBps: mbps(writeMs), readMBps: mbps(readMs) };
+  },
+  opts,
+);
+// Fan-out: k subscriptions of this document to bench.fan, each counting what it gets.
+let fanCount = 0;
+let fanOffs: Array<() => void> = [];
+app.expose(
+  "bench.fanSubscribe",
+  async (k: number) => {
+    for (const off of fanOffs) off();
+    fanOffs = [];
+    fanCount = 0;
+    const subs = Array.from({ length: k }, () => app.on("bench.fan", () => void fanCount++, { from: "host" }));
+    await Promise.all(subs.map((s) => s.subscribed));
+    fanOffs = subs;
+  },
+  opts,
+);
+app.expose("bench.fanCount", () => fanCount, opts);
+// A PortStream read with a given window (docs/design/02 §8.1): the host writes into the other end.
+app.expose(
+  "bench.portRead",
+  async (port: MessagePort, window: number) => {
+    const t = now();
+    let bytes = 0;
+    const reader = readableFromPort(port, { window }).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += (value as Uint8Array).byteLength;
+    }
+    return { bytes, ms: Math.round(now() - t) };
   },
   opts,
 );
