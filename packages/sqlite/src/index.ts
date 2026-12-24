@@ -379,7 +379,8 @@ function installVfs(sqlite3: Sqlite3): VfsState {
   return st;
 }
 
-interface NavigatorLike {
+/** The parts of `navigator` that defaultMaxBytes reads. */
+export interface NavigatorLike {
   userAgent?: string;
   maxTouchPoints?: number;
   deviceMemory?: number;
