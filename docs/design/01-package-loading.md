@@ -583,7 +583,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 1. **公共运行域**：Graft 项目提供公共运行域；企业部署建议自托管同样的静态文件（3.3、3.5）。
 2. **站点方案**：默认独立站点 + 每 App 子域、不入 PSL（3.3 方案 A）；入 PSL 是未来可选的加强项（方案 B），同站 Cookie 信道与共享进程作为已知风险保留说明（6.4）。
 3. **App 自带 Service Worker**：v1 不支持；v2 考虑以"SW 扩展脚本"支持（9.2）。
-4. **lazy 资源 / 按需拉取**：v1 全量推送（典型包很小）；v2 加入，用于大媒体与开发挂载（11）。
+4. **lazy 资源 / 按需拉取**：v1 全量推送（典型包很小）；v2 加入，用于大媒体与开发挂载（11），设计见提案 [06](06-lazy-resources.md)。
 5. **CSP 硬约束**：默认在 Chromium 上启用 iframe 的 csp 属性（`policy.enforceCsp`，可关闭），其余浏览器为纵深防御（6.3）。
 6. **权限批准 UI**：SDK 提供无样式默认实现 + 策略回调（04）。
 7. **WebPod**：Graft 不依赖 WebPod；与它的流程只作为应用侧集成示例（10.3）；Host 不要求跨源隔离（9.4）。
