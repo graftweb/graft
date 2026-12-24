@@ -13,6 +13,7 @@ describe("runtime origin headers", () => {
     const page = headersFor("/x", { loader: true, frameAncestors: "https://erp.example" });
     expect(page["Content-Security-Policy"]).toBe("default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors https://erp.example");
     expect(page["Cross-Origin-Embedder-Policy"]).toBe("require-corp");
+    expect(page["Cache-Control"]).toBe("no-cache, no-transform");
   });
 });
 

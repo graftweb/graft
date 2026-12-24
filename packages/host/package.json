@@ -28,6 +28,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./storage": {
+      "types": "./dist/storage/public.d.ts",
+      "default": "./dist/storage/public.js"
+    },
     "./storage-worker": {
       "types": "./dist/storage/worker-entry.d.ts",
       "default": "./dist/storage/worker-entry.js"

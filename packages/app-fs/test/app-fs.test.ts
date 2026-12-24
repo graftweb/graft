@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { StorageSession } from "@graftweb/app/storage";
-import { memoryBackend } from "@graftweb/host";
+import { memoryBackend } from "@graftweb/host/storage";
 import { StorageService } from "@graftweb/host/internal";
 import { createFs, FsError } from "../src/index.js";
 

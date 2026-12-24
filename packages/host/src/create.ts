@@ -5,7 +5,10 @@ import { resolvePolicy, routerPolicy } from "./policy.js";
 import { createRegistry, type ContentStore } from "./registry/index.js";
 import { createRouter, type RouterOptions, type WindowLike } from "./rpc/index.js";
 import { facadeRegistry, graftRuntime, swRuntime, type RuntimeProvider } from "./runtime/index.js";
-import { createStorageService, type BackendSpec, type ManifestStorage, type StorageBackend, type StoragePolicy } from "./storage/index.js";
+import type { StorageBackend } from "./storage/backend.js";
+import type { BackendSpec } from "./storage/backends.js";
+// Not the storage index: it also exports the engine, which loads on first use.
+import { createStorageService, type ManifestStorage, type StoragePolicy } from "./storage/service.js";
 
 /**
  * Create a host (docs/design/04 §SDK.3.1): the router on this page's window, the storage, the
