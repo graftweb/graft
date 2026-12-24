@@ -1,4 +1,5 @@
-import { GraftError, type Contract, type EmitResult, type EventContext, type EventHandler, type Subscription, type Target } from "@graftweb/protocol";
+import { GraftError, type Contract, type EmitResult, type EventContext, type EventHandler, type MethodRef, type Subscription, type Target } from "@graftweb/protocol";
+import { checkedImpl } from "./checked.js";
 import type { AppEndpoint, CallScope, MethodImpl, Unsubscribe } from "./deps.js";
 import { makeRemote } from "./remote.js";
 
@@ -67,8 +68,8 @@ export function createStandaloneEndpoint(opts: { appId?: string; context?: Recor
     expose: ((name: string | Contract, fn: unknown): Unsubscribe => {
       if (typeof name !== "string") {
         const impl = fn as Record<string, MethodImpl>;
-        const names = Object.entries(name.methods as Record<string, { name: string }>).map(([k, ref]) => {
-          methods.set(ref.name, impl[k] as MethodImpl);
+        const names = Object.entries(name.methods as Record<string, MethodRef>).map(([k, ref]) => {
+          methods.set(ref.name, checkedImpl(ref, impl[k] as MethodImpl));
           return ref.name;
         });
         return () => names.forEach((n) => methods.delete(n));

@@ -440,7 +440,8 @@ export const Erp = defineContract("erp", {
 ```
 
 - 采用 **Standard Schema** 接口（zod 3.24+、valibot 1.0、arktype 已实现），Graft 不依赖任何 schema 库。
-- 校验位置：**被调用方**校验入参（防御不可信 App）、调用方可选校验返回值（`validateReturns: true`，开发期开启）。Host 暴露给不可信 App 的方法强烈建议带 schema。
+- 校验位置：**被调用方**以契约 expose 时校验入参（防御不可信 App），实现拿到的是 schema 的输出（可做转换）；**调用方**经契约 `remote(target, Contract)` 调用时校验返回值（契约声明了 `returns` 才校验；不经契约的 `call` 不校验）。失败为 `E_SERIALIZE`，`detail.issues` 为 `[{ at: "args[i]" | "result", message, path? }]`；异步 validate 同样支持。两侧各自防御对方，Host 暴露给不可信 App 的方法强烈建议带 schema。
+- 体积：App SDK 的校验代码是按需加载的独立 chunk（`@graftweb/protocol/standard-schema`），契约没有 schema 的 App 不会加载它。
 - schema 还可导出为 JSON Schema（库支持时），用于生成给 AI 的 API 描述（§SDK.7.2）。
 
 ### SDK.5.4 跨 App 的类型共享

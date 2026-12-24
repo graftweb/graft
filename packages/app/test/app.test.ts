@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { GraftError, type EventContext, type EventHandler, type Subscription } from "@graftweb/protocol";
+import { GraftError, defineContract, method, type EventContext, type EventHandler, type Subscription } from "@graftweb/protocol";
 import { GraftApp } from "../src/app.js";
 import { connectWith, resetConnection } from "../src/connect.js";
 import type { AppEndpoint, CreateAppStorage } from "../src/deps.js";
@@ -294,5 +294,15 @@ describe("standalone endpoint", () => {
     await expect(ep.emit("e.check", { id: 1 }, { await: true })).resolves.toMatchObject({ cancelled: false, payload: { id: 1, checked: true } });
     ep.on("e.veto", (_p, ev) => ev.cancel("no"));
     await expect(ep.emit("e.veto", {}, { await: true, cancelable: true })).resolves.toMatchObject({ cancelled: true, reason: "no" });
+  });
+
+  test("contract schemas check arguments and results", async () => {
+    const int = { "~standard": { version: 1 as const, vendor: "test", validate: (v: unknown) => (Number.isInteger(v) ? { value: v as number } : { issues: [{ message: "not an integer" }] }) } };
+    const X = defineContract("x", { methods: { half: method<(n: number) => number>({ args: [int], returns: int }) } });
+    const ep = createStandaloneEndpoint({ appId: "a" });
+    ep.expose(X, { half: (n: number) => n / 2 });
+    await expect(ep.remote("a", X).half(4)).resolves.toBe(2);
+    await expect(ep.remote("a", X).half(1.5)).rejects.toMatchObject({ code: "E_SERIALIZE", detail: { issues: [{ at: "args[0]" }] } });
+    await expect(ep.remote("a", X).half(3)).rejects.toMatchObject({ code: "E_SERIALIZE", detail: { issues: [{ at: "result" }] } });
   });
 });
