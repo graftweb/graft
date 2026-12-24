@@ -505,7 +505,7 @@ my-app/
 
 ```json
 {
-  "$schema": "https://graft.dev/schema/graft.v1.json",
+  "$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json",
   "graft": 1,
   "id": "com.acme.overdue-board",
   "name": "逾期应收看板",

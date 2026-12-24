@@ -2,7 +2,9 @@ import { NAME_PATTERN as NAME } from "../names.js";
 import { compileRewriteSource, globToRegExpSource, rewriteParams } from "./routes.js";
 import type { CompiledHeaderRule, GraftManifest, ManifestIssue, ResolvedManifest } from "./types.js";
 
-export const MANIFEST_SCHEMA_URL = "https://graft.dev/schema/graft.v1.json";
+export const MANIFEST_SCHEMA_URL = "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json";
+/** Former $schema URLs: still accepted, with a warning; graft.dev is not Graft's domain. */
+export const LEGACY_MANIFEST_SCHEMA_URLS = ["https://graft.dev/schema/graft.v1.json"];
 export const MANIFEST_FILE = "/graft.json";
 
 /** appId: [a-z0-9.-], 3–128 characters, starting and ending with a letter or digit, no "--" (kept for derived ids). */
@@ -73,6 +75,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
   }
   if (typeof m.version !== "string" || !SEMVER.test(m.version)) err("version", "version", "version must be a semantic version such as 1.0.0");
 
+  if (typeof m.$schema === "string" && LEGACY_MANIFEST_SCHEMA_URLS.includes(m.$schema)) {
+    warn("$schema", "schema-url", "$schema is a former URL of the manifest schema, on a domain Graft does not control",
+      'Use "$schema": "' + MANIFEST_SCHEMA_URL + '"');
+  }
   for (const k of Object.keys(m)) if (!KNOWN.has(k)) warn(k, "unknown-field", 'Unknown field "' + k + '" is kept but ignored');
 
   const str = (path: string, v: unknown): string | undefined => {

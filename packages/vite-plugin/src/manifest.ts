@@ -1,7 +1,7 @@
 /** Finding, generating and checking the app's graft.json. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateManifest, type ManifestIssue } from "@graftweb/protocol";
+import { MANIFEST_SCHEMA_URL, validateManifest, type ManifestIssue } from "@graftweb/protocol";
 
 export interface ResolvedAppManifest {
   manifest: Record<string, unknown>;
@@ -45,7 +45,7 @@ export function resolveManifest(root: string, publicDir: string | false, overrid
   } else {
     const pkg = readJson(join(root, "package.json")) ?? {};
     manifest = {
-      $schema: "https://graft.dev/schema/graft.v1.json",
+      $schema: MANIFEST_SCHEMA_URL,
       graft: 1,
       id: appIdFromPackageName(typeof pkg.name === "string" ? pkg.name : "app"),
       version: typeof pkg.version === "string" ? pkg.version : "0.0.0",

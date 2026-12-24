@@ -1,7 +1,7 @@
 export type * from "./types.js";
 export { manifestSchema } from "./schema.js";
 export {
-  ALLOWED_HEADERS, APP_ID, CSP_DIRECTIVES, MANIFEST_FILE, MANIFEST_SCHEMA_URL, parseSize, validateManifest,
+  ALLOWED_HEADERS, APP_ID, CSP_DIRECTIVES, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_FILE, MANIFEST_SCHEMA_URL, parseSize, validateManifest,
 } from "./validate.js";
 export type { ValidateOptions, ValidateResult } from "./validate.js";
 export { compileRewriteSource, decodePathname, globToRegExpSource, resolveRoute } from "./routes.js";

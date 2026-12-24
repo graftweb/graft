@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { decodePathname, globToRegExpSource, resolveRoute, validateManifest } from "../src/manifest/index.js";
+import {
+  decodePathname, globToRegExpSource, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, manifestSchema, resolveRoute, validateManifest,
+} from "../src/manifest/index.js";
 import type { CompiledRoutes } from "../src/manifest/index.js";
 
 const ok = (input: unknown, files?: string[]) => {
@@ -42,6 +44,16 @@ describe("validateManifest", () => {
     expect(r.ok).toBe(true);
     expect(r.issues[0]).toMatchObject({ severity: "warning", code: "unknown-field" });
     if (r.ok) expect(r.manifest.extra).toEqual({ future: { x: 1 } });
+  });
+
+  test("$schema: the current URL is the schema's $id; former URLs are accepted with a warning", () => {
+    expect(manifestSchema.$id).toBe(MANIFEST_SCHEMA_URL);
+    expect(validateManifest({ $schema: MANIFEST_SCHEMA_URL, graft: 1, id: "com.acme", version: "1.0.0" }).issues).toEqual([]);
+    for (const url of LEGACY_MANIFEST_SCHEMA_URLS) {
+      const r = validateManifest({ $schema: url, graft: 1, id: "com.acme", version: "1.0.0" });
+      expect(r.ok).toBe(true);
+      expect(r.issues).toEqual([expect.objectContaining({ severity: "warning", path: "$schema", code: "schema-url" })]);
+    }
   });
 
   test("headers: only allowed ones are kept", () => {
