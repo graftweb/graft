@@ -633,7 +633,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 ## 14. 对其他章节的接口假设
 
-- **02 通信**：文档发起 hello（role: "loader" | "app"），Host 按 e.source + e.origin 校验并以精确 targetOrigin 回 port；Channel 与 PortStream（chunk ≤ 1 MiB、transfer、信用窗口 4）；loader 使用保留方法组 graft.boot.*（begin / blobs / ready / error，只对 role:"loader" 的 Channel 开放）；生命周期事件 graft.lifecycle.suspend（可等待、不可取消）/ resume（fire-and-forget）/ update（可等待、可取消），总是定向投递给目标实例（host.emit 的 { to }）；v2 的 channel.requestPort 用于把附加 port 交给 SW。App SDK 校验 welcome：e.source===window.parent（新标签页模式为 window.opener）且 e.origin ∈ env.json 的 hostOrigins，浏览器支持 location.ancestorOrigins 时还须 e.origin === ancestorOrigins[0]（与 02 §3.1 一致）；App 的 hello 携带 env.json 中的 contentHash（5.5）。
+- **02 通信**：文档发起 hello（role: "loader" | "app"），Host 按 e.source + e.origin 校验并以精确 targetOrigin 回 port；Channel 与 PortStream（chunk ≤ 1 MiB、transfer、信用窗口 4）；loader 使用保留方法组 graft.boot.*（begin / blobs / ready / error，只对 role:"loader" 的 Channel 开放）；生命周期事件 graft.lifecycle.suspend（可等待、不可取消）/ resume（fire-and-forget）/ update（可等待、可取消），总是定向投递给目标实例（host.emit 的 { to }）；v2 的 channel.requestPort 用于把附加 port 交给 SW。App SDK 校验 welcome：e.source===window.parent（新标签页模式为 window.opener）且 e.origin ∈ env.json 的 hostOrigins，浏览器给出 location.ancestorOrigins[0]（且不是遮蔽后的 "null"）时还须 e.origin === ancestorOrigins[0]（与 02 §3.1 一致）；App 的 hello 携带 env.json 中的 contentHash（5.5）。
 - **03 存储**：host.storage.system("packages") → ContentStore：put(data, {sha256?}) → {sha256, size, existed}、get(sha256) → Blob、has(keys[]) → boolean[]、delete(keys[])、getJSON / setJSON(key) 存包索引与注册表；引用计数与 GC 由包仓库（本章 8.3）维护。清单顶层 storage 字段语义归 03，access 取 "r" | "rw"。运行域内不放 App 数据。Tauri 后端需能被 Rust 协议处理器直接读取 blob。
 - **04 SDK**：API 形态以 04 为准，本章内部步骤与之对应如下：
 

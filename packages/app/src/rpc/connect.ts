@@ -72,7 +72,10 @@ async function originCheck(options: ConnectOptions): Promise<{ check: (origin: s
     return { check: (o) => allowed.has(o) || allowed.has("*") };
   }
   const env = await readEnv();
-  const ancestor = typeof location !== "undefined" ? (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0] : undefined;
+  // "null" is a masked origin, not the host's: Firefox masks ancestorOrigins under the referrerpolicy="no-referrer"
+  // the host puts on its iframes. Nothing to compare then; env.json's hostOrigins still decide.
+  const listed = typeof location !== "undefined" ? (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0] : undefined;
+  const ancestor = listed === "null" ? undefined : listed;
   const hosts = env?.hostOrigins;
   const out: { check: (origin: string) => boolean; contentHash?: string } = {
     check: (o) => {
