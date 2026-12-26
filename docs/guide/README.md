@@ -11,6 +11,7 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | [Security model](security.md) | know what an app can and cannot do, and who decides |
 | [Storage](storage.md) | keep an app's files, share files between apps |
 | [The runtime origin](runtime-origin.md) | deploy where apps run, or use the public one |
+| [Operating a runtime origin](runtime-operations.md) | run one in production: checks, deploys and rollbacks, monitoring, Safe Browsing, incidents |
 | [When the browser blocks it](runtime-unsupported.md) | check that apps can run, and open them in a tab where the browser blocks frames |
 | [React and `<graft-app>`](react.md) | use the React bindings or the custom element |
 | [Vue and Svelte](vue-svelte.md) | use the Vue or Svelte bindings |

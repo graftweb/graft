@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { headersFor } from "../deploy/headers.mjs";
+import { COMMON, headersFor, RULES } from "../deploy/headers.mjs";
 // @ts-expect-error: plain ES modules of the deployment, without types
 import worker from "../deploy/cloudflare/worker.js";
 
@@ -14,6 +15,32 @@ describe("runtime origin headers", () => {
     expect(page["Content-Security-Policy"]).toBe("default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors https://erp.example");
     expect(page["Cross-Origin-Embedder-Policy"]).toBe("require-corp");
     expect(page["Cache-Control"]).toBe("no-cache, no-transform");
+  });
+});
+
+describe("nginx.conf.example", () => {
+  // location → the headers it adds; nginx uses an outer level's add_header only where a location has none.
+  const conf = readFileSync(new URL("../deploy/nginx.conf.example", import.meta.url), "utf8").replace(/#.*$/gm, "");
+  const locations = new Map<string, Set<string>>();
+  for (const m of conf.matchAll(/location\s+([^{]+?)\s*\{([^}]*)\}/g)) {
+    locations.set(m[1]!.trim(), new Set([...m[2]!.matchAll(/add_header\s+(\S+)/g)].map((h) => h[1]!.toLowerCase())));
+  }
+  const names = (h: Record<string, string>) => Object.keys(h).filter((k) => k !== "Content-Type").map((k) => k.toLowerCase());
+
+  test("every location adds the headers of every response", () => {
+    expect(locations.size).toBeGreaterThan(5);
+    for (const [loc, set] of locations) for (const h of names(COMMON)) expect([loc, set.has(h)]).toEqual([loc, true]);
+  });
+
+  test("the path rules and the loader page have their headers", () => {
+    const at = (loc: string) => locations.get(loc) ?? new Set<string>();
+    const rule = (glob: string) => names(RULES.find(([p]) => p === glob)![1]);
+    for (const h of rule("/__graft/sw.js")) expect(at("= /__graft/sw.js").has(h)).toBe(true);
+    for (const h of rule("/__graft/init-*.js")) expect(at("^~ /__graft/init-").has(h)).toBe(true);
+    for (const h of rule("/__graft/sdk/chunks/*")) expect(at("^~ /__graft/sdk/chunks/").has(h)).toBe(true);
+    for (const loc of ["/", "= /__graft/init", "= /__graft/init.html"]) {
+      for (const h of names(headersFor("/x", { loader: true }))) expect([loc, at(loc).has(h)]).toEqual([loc, true]);
+    }
   });
 });
 

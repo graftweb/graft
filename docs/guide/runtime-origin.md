@@ -30,6 +30,8 @@ It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at th
 4. **Every unknown path answers with the loader page** (status 200). On Cloudflare Pages do not add a `_redirects` rule for it: Pages applies redirects before its files, so a `/*` rewrite would hide them; the root `index.html` does it.
 5. **`/__graft/runtime.json`** lists the host origins allowed to embed apps (`{ "hosts": ["https://erp.example.com"] }`; `"*"` for a public runtime origin), and the loader page's `frame-ancestors` says the same.
 
+To run it in production (checks before going live, deploying and rolling back, monitoring, Safe Browsing, what to do in an incident), see [Operating a runtime origin](runtime-operations.md).
+
 ### On Cloudflare Workers
 
 For a repository of its own (Workers Builds, a "Deploy to Cloudflare" button), start from [graftweb/graftrun](https://github.com/graftweb/graftrun), the repository of the public runtime origin: it depends on `@graftweb/runtime` for the site and the Worker, so upgrading is a version bump; its README lists the zone settings (wildcard DNS record, ECH off, no HTML rewriting).

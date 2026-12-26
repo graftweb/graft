@@ -1,10 +1,18 @@
-# Runtime origin for Graft apps: one wildcard name, the same files on every subdomain (docs/design/01 §3.5).
-# frame-ancestors lists the host origins that may embed apps; keep it equal to __graft/runtime.json "hosts".
+# Runtime origin for Graft apps: one wildcard name, the same files on every subdomain (docs/design/01 §3.5), with the
+# headers of deploy/headers.mjs. frame-ancestors lists the host origins that may embed apps; keep it equal to
+# __graft/runtime.json "hosts". Check a deployment with deploy/cloudflare/smoke.mjs <domain>.
+#
+# nginx applies the add_header directives of an outer level only to a location that has none of its own, so every
+# location below repeats the four headers every response carries.
 server {
   listen 443 ssl;
   server_name *.graftrun.example;
   root /srv/graft-runtime;
+  # A wildcard certificate for *.graftrun.example.
+  ssl_certificate /etc/ssl/graftrun.example/fullchain.pem;
+  ssl_certificate_key /etc/ssl/graftrun.example/privkey.pem;
 
+  # Responses nginx makes itself (a 404, a 405) carry them too.
   add_header Cross-Origin-Resource-Policy cross-origin always;
   add_header Origin-Agent-Cluster "?1" always;
   add_header X-Content-Type-Options nosniff always;
@@ -14,35 +22,83 @@ server {
     add_header Service-Worker-Allowed / always;
     add_header Cache-Control no-cache always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
   }
   location ^~ /__graft/init- {
     add_header Cache-Control "public, max-age=31536000, immutable" always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
   }
   # The app SDK for apps without a build step; its chunks are content-hashed.
-  location ^~ /__graft/sdk/ {
+  location = /__graft/sdk/app.js {
     add_header Cache-Control no-cache always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
-    try_files $uri =404;
-    location ^~ /__graft/sdk/chunks/ {
-      add_header Cache-Control "public, max-age=31536000, immutable" always;
-      add_header Cross-Origin-Resource-Policy cross-origin always;
-      try_files $uri =404;
-    }
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+  }
+  location ^~ /__graft/sdk/chunks/ {
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
   }
   location = /__graft/early.js {
     add_header Cache-Control no-cache always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
   }
   location = /__graft/runtime.json {
     add_header Cache-Control no-cache always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
   }
-  # Every other path, /__graft/init included, answers with the loader page.
+  # /__graft/init answers with the loader page; any other path under /__graft/ is a file or a 404.
+  location = /__graft/init {
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors *" always;
+    add_header Cross-Origin-Embedder-Policy require-corp always;
+    add_header Cache-Control "no-cache, no-transform" always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    try_files /__graft/init.html =404;
+  }
+  location = /__graft/init.html {
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors *" always;
+    add_header Cross-Origin-Embedder-Policy require-corp always;
+    add_header Cache-Control "no-cache, no-transform" always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    try_files /__graft/init.html =404;
+  }
+  location ^~ /__graft/ {
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    try_files $uri =404;
+  }
+  # Every other path answers with the loader page (status 200).
   location / {
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors *" always;
     add_header Cross-Origin-Embedder-Policy require-corp always;
     add_header Cache-Control "no-cache, no-transform" always;
     add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
     try_files /__graft/init.html =404;
   }
 }
