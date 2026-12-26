@@ -316,6 +316,20 @@ describe("instance lifecycle", () => {
     expect(resumed).toMatchObject({ payload: { snapshot: { tab: 2 } }, opts: { to: inst.id } });
   });
 
+  test("a call before ready is aborted by its signal, and an already aborted signal fails at once", async () => {
+    const { host, router } = await setup([app("a")]);
+    const inst = host.mount("a", "box");
+    const ac = new AbortController();
+    const pending = inst.with({ signal: ac.signal }).call("x.y");
+    await settle();
+    ac.abort();
+    await expect(pending).rejects.toMatchObject({ code: "E_ABORTED" });
+    await expect(inst.with({ signal: ac.signal }).call("x.y")).rejects.toMatchObject({ code: "E_ABORTED" });
+    router.boot(inst.id);
+    await inst.ready;
+    expect(router.calls).toHaveLength(0);
+  });
+
   test("a call to a hibernated instance wakes it", async () => {
     const { host, router } = await setup([app("a")]);
     const inst = host.mount("a", "box");

@@ -246,6 +246,11 @@ export class Endpoint {
     this.fail(new GraftError("E_DISCONNECTED", "channel closed"));
   }
 
+  /** What a request made after the channel closed fails with at once (it would otherwise wait for its timeout). */
+  private gone(): GraftError | undefined {
+    return this.stateValue === "disconnected" ? new GraftError("E_DISCONNECTED", "the channel to the host is closed") : undefined;
+  }
+
   private fail(error: GraftError): void {
     this.setState("disconnected");
     this.readyReject(error);
@@ -350,6 +355,8 @@ export class Endpoint {
     const id = msg.id!;
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError(signal));
+      const closed = this.gone();
+      if (closed) return reject(closed);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const done = () => {
         this.pending.delete(id);
@@ -467,6 +474,8 @@ export class Endpoint {
     const purpose = typeof opts === "string" ? opts : opts.purpose;
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
+      const closed = this.gone();
+      if (closed) return reject(closed);
       this.pending.set(id, { resolve: (v) => resolve(v as MessagePort), reject });
       this.link.send({ t: "port", id, purpose });
     });
@@ -491,6 +500,11 @@ export class Endpoint {
     this.subs.set(sid, sub);
     const id = this.nextId++;
     const subscribed = new Promise<void>((resolve, reject) => {
+      const closed = this.gone();
+      if (closed) {
+        this.subs.delete(sid);
+        return reject(closed);
+      }
       this.pending.set(id, {
         resolve: () => resolve(),
         reject: (e) => {

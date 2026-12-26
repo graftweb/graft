@@ -494,6 +494,18 @@ describe("documents and ports", () => {
     expect(states).toEqual(["disconnected"]);
   });
 
+  test("after a disconnect, new calls, ports and subscriptions fail at once", async () => {
+    h = harness();
+    const doc = await h.instance("com.acme.crm", "b1").open();
+    h.router.detach("b1");
+    await sleep(5);
+    const t0 = Date.now();
+    await expect(doc.call("host", "erp.any")).rejects.toMatchObject({ code: "E_DISCONNECTED" });
+    await expect(doc.requestPort("bulk")).rejects.toMatchObject({ code: "E_DISCONNECTED" });
+    await expect(doc.on("orders.created", () => {}, { from: "host" }).subscribed).rejects.toMatchObject({ code: "E_DISCONNECTED" });
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
   test("an additional port carries the same identity", async () => {
     h = harness();
     let seen: Source | undefined;
