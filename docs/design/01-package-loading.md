@@ -517,11 +517,11 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（packages/host-tauri/tauri-plugin/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
 
-**macOS（已验证）/ iOS（未验证）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，与 Linux 一致。graft-examples 的 tauri 示例（tauri/run.sh）在 macOS 真机（arm64）与 GitHub Actions 的 macos-15 运行器上全部检查通过；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+**macOS 与 iOS（已验证）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，与 Linux 一致。graft-examples 的 tauri 示例（tauri/run.sh）在 macOS 真机（arm64）与 GitHub Actions 的 macos-15 运行器上全部检查通过；iOS 26.0 模拟器上多次启动全部检查通过，App 的源为 graft://<key>，Host 存储（计数）跨启动保留。自定义 scheme 页面上 App 自己的 localStorage 与 IndexedDB 可用，但 WKWebView 不为自定义 scheme 的源保留网站数据：macOS 与 iOS 上每次启动都从空开始（示例报告的 appIndexedDB 恒为 1；Android 上逐次递增）。App 的数据本来就放在 Host 存储里（03 §3.1），不受影响；只依赖运行域存储的 App 在这里每次启动都会丢数据。iOS 上应用不能自行退出，示例在报告后关闭窗口时 tao 会 panic，属于退出路径，不是失败。
 
-**Windows（WebView2，已验证）与 Android（已实现，未验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
+**Windows（WebView2，已验证）与 Android（模拟器已验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
 
-验收标准同上表。Windows：graft-examples 的 tauri 示例（tauri/run.sh）在 GitHub Actions 的 windows-2025 运行器（WebView2）上运行两次，全部检查通过，App 的源为 http://graft.<key>.localhost。Android 需要模拟器或真机，步骤见该示例的 README。若 Android WebView 上某项不成立，依次退回：
+验收标准同上表。Windows：graft-examples 的 tauri 示例（tauri/run.sh）在 GitHub Actions 的 windows-2025 运行器（WebView2）上运行两次，全部检查通过，App 的源为 http://graft.<key>.localhost。Android：同一示例在 Android 15 模拟器（arm64，系统 WebView 124）上两次运行全部检查通过，App 的源为 http://graft.<key>.localhost，步骤见该示例的 README。前提是插件接受 JSON 字节数组：Android WebView 拿不到请求体，Tauri 在 Android 上改走 postMessage IPC，`Uint8Array` 参数到 Rust 侧成了 JSON 数字数组（`InvokeBody::Json`），只接受 `InvokeBody::Raw` 的 0.2.0 插件因此拒绝写入包与对象（"expected raw bytes"），每个 App 一启动就崩溃。数字数组约为原始字节的 3–4 倍，大包在 Android 上安装更慢；需要时可改为 base64。下面的退路保留备用，若 Android WebView 上某项不成立，依次退回：
 
 1. 本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
 2. Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
@@ -597,7 +597,7 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
 2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用；Chromium"阻止第三方 Cookie"与 Firefox 的受限情形已验证，见 13.1；Safari 27.3 的默认设置与"阻止所有 Cookie"已在真机上验证，iOS/iPadOS 26 的同样两种设置在模拟器中验证，见 13.1；ITP 的清除无法跨天观察（WebDriver 会话不保留网站数据），只模拟了它清除后的状态（13.1、03 §3.9）；iOS 上带真实点击的新标签页尚未验证。
 3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
-4. **Tauri 每 App 独立源**：Linux 已验证（10.2.1）；macOS/iOS、Windows/Android 的验证计划见 10.2.1。
+4. **Tauri 每 App 独立源**：Linux、macOS、Windows 已验证，iOS 与 Android 在模拟器上验证（10.2.1）；真机未测。
 
 ### 13.1 实测
 
