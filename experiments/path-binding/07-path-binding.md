@@ -160,7 +160,7 @@ binding.release();
 | redirect 防重入 | shim 自己的 replaceState 也会触发 `navigate` 事件（Chromium、Firefox），用标志放过 | 实测 |
 | 整页导航（MPA、`location.replace` 重做的导航） | 离开前在 iframe 的 sessionStorage 写"本次加载来自 push"标记，新文档启动时报告 push；pop 到另一文档时 `location.replace`，并把最新遍历目标写进 sessionStorage，正在加载的文档会继续导航到它 | Chromium 中卸载前 postMessage 的消息会丢；连续后退时 pop 会送到正在卸载的文档 |
 | 漏网的真实条目 | 受信任的 popstate / hashchange（浏览器自己遍历了 iframe 条目）→ 发 `replace { real: true }`，Host URL 跟随；没有 Navigation API 时还用联合 `history.length` 与虚拟值的差检测 | 兜底 |
-| 无交互的 push | push 消息带 `user: navigator.userActivation.isActive`（诊断用）；Host 按自己的 `hasBeenActive` 决定（§9.5） | Safari 跳过无交互条目 |
+| 无交互的 push | push 消息带 `user`：自上一次 push / pop 以来 App 文档内是否有可信用户输入（pointerdown、keydown、touchstart、click；shim 为滚动已记录输入时间）；Host 结合自己自上一个条目以来的交互判断（§9.5） | Safari 跳过无交互条目 |
 
 shim 修改的全局：`History` 实例的 pushState / replaceState / back / forward / go / length，`navigation.navigate/back/forward`，`NavigationPrecommitController.prototype.redirect`；直接调用 `History.prototype.pushState.call(history, …)` 的代码会绕过（所测路由器都不这样做）。
 
@@ -186,6 +186,11 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 - Host 在 iframe 插入文档**之前**设置 name（新建 iframe 时由 `dom.createFrame` 写入）；之后每当当前条目变化（push、replace、pop、sync）都更新 iframe 的 name 属性。name 属性的变化同步到 iframe 的浏览上下文名称，所以任何新文档（App 自己 reload、多页导航、崩溃后重载、Host 以 `location.replace` 换路由）启动时读到的都是当前条目。
 - shim 读种子后：`seed.route` 与当前 location 相同且 `history.state === null` 时，replaceState(seed.state)，路由器初始化时读到它为该条目写过的 state（刷新、深链接到旧条目）。去掉种子时 Solid 刷新后的阻止离开失败，其余路由器会重新播种。
+- **App 自己写 `window.name`**（少数库用它跨页传数据）会覆盖种子。对策：
+  - shim 在文档启动时读取种子一次并缓存，之后只用缓存与 Host 的 `sync`，不再读 name；
+  - shim 把 `window.name` 换成虚拟属性（Window 上的常规属性是实例自有、可配置的访问器）：App 读写的是 shim 保存的值（跨文档时存在 iframe 的 sessionStorage），浏览上下文的真实名称不被改动（需实测三引擎都允许重定义）；
+  - Host 每次更新 name 时整体重写，不依赖 App 没有改动它；
+  - 仍然读不到种子时（重定义不可用，且 App 在上一个文档里改了 name），shim 先不激活；Host 在该 iframe 每次 `load` 后补发一次带完整种子的 `sync`，shim 收到后激活。激活前的 push 会产生真实 iframe 条目，由 §5.3 的"漏网条目"兜底；按 state 缺失处理并诊断（`seed-missing`）。
 
 ### 6.3 安全
 
@@ -212,7 +217,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 | 方向 | t | 字段 | 含义 |
 |---|---|---|---|
 | App → Host | `ready` | route, state, mode, v, ack? | 文档启动（shim 已激活）。Host 回 `sync`；与当前条目不符且有待确认的 pop 时重发 pop（§7.4） |
-| App → Host | `push` | route, state, scroll?, user?, arrived?, ack | App 新建条目（arrived：整页导航后由新文档报告） |
+| App → Host | `push` | route, state, scroll?, user, arrived?, ack | App 新建条目（user：自上一次 push / pop 以来 App 内有无可信用户输入；arrived：整页导航后由新文档报告，user 取离开前文档记录的值） |
 | App → Host | `replace` | route, state, real?, ack | 改写当前条目（real：漏网条目被浏览器遍历后的跟随） |
 | App → Host | `go` | delta, ack | App 请求遍历（已合并） |
 | Host → App | `pop` | route, state, scroll?, i, length, seq, cause | 当前条目变了：cause `"traverse"`（后退/前进）或 `"host"`（Host 自己导航到 base 下的新 URL，条目已由 Host 建好） |
@@ -356,11 +361,13 @@ Host 服务器（或 Host 自己的 SPA 回退）对 `base/**` 都返回 Host �
 
 ### 9.5 无用户交互的 push
 
-Safari 的后退按钮跳过"没有用户交互时由脚本添加的条目"（Host 与 iframe 都一样），iframe 内的点击算作整页交互：iframe 内点击后 Host 在 1 s、6 s 后的 pushState 都不被跳过。所以：
+Safari 的后退按钮跳过"没有用户交互时由脚本添加的条目"（Host 与 iframe 都一样）；iframe 内的点击算作整页交互：iframe 内点击后，Host 在 1 s、6 s 后的 pushState 都不被跳过。这更接近"自上一个条目以来是否有用户交互"，而不是页面是否曾经有过交互：`navigator.userActivation.hasBeenActive` 是粘性的，页面有过一次交互后永远为 true，之后定时器、守卫重定向之类的无交互 push 仍会建出被跳过的条目。所以：
 
-- Host 在 `navigator.userActivation.hasBeenActive` 为 false 时（页面还没有任何用户交互，例如加载时的重定向）把 push 降为 replace；
-- `ready` 与 `initial` 一律 replace（§3.3）；
-- Chromium 的 history manipulation intervention 规则类似，但自动化后退不经过它，需在真实 Chrome 中手动按后退按钮复核（§13）。
+- shim 在 push 中报告 `user`：自上一次 push / pop 以来，App 文档内是否有可信用户输入（`pointerdown`、`keydown`、`touchstart`、`click`，`isTrusted` 为 true）；整页导航后由新文档报告的 push 取离开前文档记录的值（随 sessionStorage 标记一起传）。
+- Host 记录自己自上一个条目以来是否有可信用户输入（Host 文档上同样的监听，包括 Host 自己的导航控件）。
+- 两者都没有时，push 降为 replace，并记诊断（`unattended-push`）。
+- `ready` 与启动后的第一次上报一律 replace（§3.3）。
+- **待复核**：真实 Safari / iOS Safari 与真实 Chrome / Edge 后退按钮（Chromium 的 history manipulation intervention）对"自上一条目以来"的具体判定（时间窗、哪些输入算数、iframe 内输入是否在 Chromium 中同样算作顶层交互）；自动化后退不经过这些逻辑，需人工按后退按钮验证（§13 第 4 条）。
 
 ### 9.6 就地换路由
 
@@ -455,6 +462,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 6. **滚动恢复是近似**：取最近一次用户输入时的位置；键盘与程序化导航取当前位置；路由器自管滚动时不插手。
 7. **Host 路由器的守卫**：Angular 默认配置会破坏历史（需 `"computed"`）；SvelteKit 在 Firefox 中取消后退不可靠；Next.js App Router 没有守卫；Navigation API 适配器在 WebKit 中不要用于阻止遍历。
 8. **CSP 的 meta 策略**拒绝注入且无 SDK 时只能镜像模式。
+10. **无交互 push 的判定**（§9.5）依据自动化实测推断，Safari 与 Chrome 的真实后退按钮规则需人工复核；判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。
 
 ## 14. 实施步骤
