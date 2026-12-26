@@ -10,7 +10,7 @@ const api = router<Env>()
   })
   .post("/notes", { scope: "notes.write", user: true }, async (request, env, ctx) => {
     const { text } = (await request.json()) as { text?: unknown };
-    if (typeof text !== "string" || !text.trim() || text.length > 10_000) throw new RootstockError("E_INVALID_REQUEST", "text must be a non-empty string of at most 10000 characters");
+    if (typeof text !== "string" || !text.trim() || text.length > 10_000) throw new RootstockError("E_REQUEST_INVALID", "text must be a non-empty string of at most 10000 characters");
     const row = await env.DB.prepare("INSERT INTO notes (user_id, text) VALUES (?, ?) RETURNING id").bind(ctx.principal.userId!, text).first<{ id: number }>();
     return Response.json(row, { status: 201 });
   });
