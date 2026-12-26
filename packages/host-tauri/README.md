@@ -29,7 +29,7 @@ Every app has an origin of its own: graft://<key> on macOS, iOS and Linux, whose
 authority; http://graft.<key>.localhost on Windows and Android, where Tauri serves custom schemes as
 http://<scheme>.localhost and hands the plugin every host that starts with "graft." (https with Tauri's
 useHttpsScheme; tauriRuntime({ origins }) to choose). Verified with the tauri example of
-https://github.com/graftweb/graft-examples on Linux (WebKitGTK), macOS (WKWebView) and Windows (WebView2); Android and
-iOS are not verified yet (docs/design/01 §10.2.1).
+https://github.com/graftweb/graft-examples on Linux (WebKitGTK), macOS (WKWebView), Windows (WebView2) and the Android
+emulator (system WebView); iOS is not verified yet (docs/design/01 §10.2.1).
 
 The crate tauri-plugin-graft is released with this package, at the same version.
