@@ -54,7 +54,7 @@
 
 - Apps use app.storage; the data lives here, in IndexedDB/OPFS of the host's origin, one domain per app ("app:<appId>") plus shared domains ("shared:<ns>/<name>").
 - `host.storage.domain(id).root()`, `domains()` (with ACLs and quotas), `usage()`, `estimate()`, `info()`, `watch(id, path, cb)`, `domain(id).getAcl()`.
-- `await host.storage.requestPersistence()` in a user gesture (Firefox, Safari), so that the browser keeps the data; `host.storage.on("lost", fn)` when it cleared it anyway.
+- `await host.storage.requestPersistence()` in a user gesture (Firefox, Safari), so that the browser keeps the data; `host.storage.on("lost", fn)` when it cleared it anyway (not after Safari's 7-day cap, which clears the localStorage note too: keep a record of the user's data on the host's server if it matters).
 - Backups: `host.storage.export(domainId)` streams a ZIP; `await host.storage.import(domainId, blob, { replace? })` writes one back.
 
 ## Apps written by AI

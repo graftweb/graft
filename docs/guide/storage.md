@@ -1,6 +1,6 @@
 # Storage
 
-Apps keep their files in the **host's** storage, not in their own origin: the runtime origin is a third-party frame whose storage the browser partitions and may clear, and the host could neither back it up nor share it. The host stores everything in IndexedDB and OPFS (or memory, or a backend of its own such as a Tauri directory).
+Apps keep their files in the **host's** storage, not in their own origin: the runtime origin is a third-party frame whose storage the browser partitions and may clear, and the host could neither back it up nor share it. Safari, and every WebKit webview (Tauri on macOS and iOS), keeps a third-party frame's localStorage and IndexedDB for the session only: they are empty the next time the browser or the app starts. The host stores everything in IndexedDB and OPFS (or memory, or a backend of its own such as a Tauri directory).
 
 ## Domains
 
@@ -57,7 +57,7 @@ Changes from other instances, tabs and apps arrive in batches. The React hook `u
 
 ## Quota and loss
 
-`app.storage.estimate()` gives the domain's use and quota and the origin's. Each app's own domain has a quota (the host's default, or what the manifest asked and the host granted); going over fails with `E_STORAGE_QUOTA`. A manifest's `storage.quota` is granted up to `policy.storageQuota.maxRequest`, which defaults to the app quota: an app gets more than the default only when the host raises `maxRequest` or calls `host.storage.domain(id).setQuota()`. The host calls `host.storage.requestPersistence()` (in a user gesture for Firefox and Safari) so the browser keeps its storage; `host.storage.on("lost", …)` tells it when the browser cleared it anyway.
+`app.storage.estimate()` gives the domain's use and quota and the origin's. Each app's own domain has a quota (the host's default, or what the manifest asked and the host granted); going over fails with `E_STORAGE_QUOTA`. A manifest's `storage.quota` is granted up to `policy.storageQuota.maxRequest`, which defaults to the app quota: an app gets more than the default only when the host raises `maxRequest` or calls `host.storage.domain(id).setQuota()`. The host calls `host.storage.requestPersistence()` (in a user gesture for Firefox and Safari) so the browser keeps its storage; `host.storage.on("lost", …)` tells it when the browser cleared it anyway, as long as the browser left localStorage, where the host keeps a note that it had data. Safari's 7-day cap on script-writable storage (a site used without an interaction for 7 days of browsing, unless it was added to the home screen) clears localStorage too, so that start looks like the first one and nothing is reported: a host whose users should not lose data keeps a record of it on its own server (the apps installed, the last export), offers export (`host.storage.export`), and suggests adding it to the home screen.
 
 ## The host's view
 

@@ -13,6 +13,7 @@ declare global {
 let service: StorageService | null = null;
 const sessions = new Map<string, StorageSession>();
 const changes: string[] = [];
+const lost: unknown[] = [];
 
 async function root(appId: string): Promise<Directory> {
   let s = sessions.get(appId);
@@ -33,6 +34,7 @@ const api = {
     if (mode === "worker") o.worker = new Worker("/storage-worker.js", { type: "module" });
     service = await StorageService.create(o);
     service.storage.watch("app:e2e.watch", "", (c: ChangeRecord[]) => changes.push(...c.map((r) => r.type + " " + r.path)), { recursive: true });
+    service.storage.on("lost", (d) => lost.push(d));
     return { kind: service.info.kind, caps: service.info.caps, degraded: service.info.degraded ?? null };
   },
   async writeText(appId: string, path: string, text: string) {
@@ -125,6 +127,43 @@ const api = {
     return true;
   },
   changes: () => changes.slice(),
+  /** What host.storage.on("lost") reported since start(). */
+  lost: () => lost.slice(),
+  /**
+   * Clears this origin's script-writable storage as a browser does on its own: Safari's 7-day cap (ITP) clears all of
+   * it, localStorage included; keepLocalStorage leaves localStorage, as eviction under storage pressure does. Call it on
+   * a page that has not started the service.
+   */
+  async clearSiteData(keepLocalStorage: boolean) {
+    const done: string[] = [];
+    for (const db of await indexedDB.databases()) {
+      await new Promise<void>((res, rej) => {
+        const q = indexedDB.deleteDatabase(db.name!);
+        q.onsuccess = () => res();
+        q.onerror = () => rej(q.error);
+        q.onblocked = () => rej(new Error("deleting " + db.name + " is blocked"));
+      });
+      done.push("idb " + db.name);
+    }
+    try {
+      const d = await navigator.storage.getDirectory();
+      const names: string[] = [];
+      for await (const name of (d as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+      for (const name of names) {
+        await d.removeEntry(name, { recursive: true });
+        done.push("opfs " + name);
+      }
+    } catch (e) {
+      done.push("opfs: " + (e as Error).name);
+    }
+    for (const k of await caches.keys()) await caches.delete(k);
+    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    if (!keepLocalStorage) {
+      localStorage.clear();
+      done.push("localStorage");
+    }
+    return done;
+  },
   async estimate(appId: string) {
     await root(appId);
     return sessions.get(appId)!.estimate();

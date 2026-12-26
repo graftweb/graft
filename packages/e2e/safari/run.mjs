@@ -7,7 +7,7 @@
 //   node packages/e2e/safari/run.mjs              every group
 //   node packages/e2e/safari/run.mjs --only third-party,loading --label block-all-cookies
 //
-// Options: --only <groups> (env, loading, storage, sqlite, bench, third-party), --label <name> (results file name),
+// Options: --only <groups> (env, loading, storage, sqlite, bench, third-party, itp), --label <name> (results file name),
 // --driver <url> (a safaridriver already running; by default the script starts /usr/bin/safaridriver itself),
 // --port <n> (first of the ports the test servers use, default 4460). See README.md for the manual settings.
 // To try the script with another browser's W3C driver: --driver-cmd <path> --capabilities '<alwaysMatch JSON>'.
@@ -22,7 +22,7 @@ const opt = (name, def) => {
   const i = argv.indexOf("--" + name);
   return i < 0 ? def : argv[i + 1];
 };
-const GROUPS = ["env", "loading", "storage", "sqlite", "bench", "third-party"];
+const GROUPS = ["env", "loading", "storage", "sqlite", "bench", "third-party", "itp"];
 const only = (opt("only", GROUPS.join(",")) || "").split(",").filter(Boolean);
 for (const g of only) if (!GROUPS.includes(g)) throw new Error("unknown group " + g + "; groups: " + GROUPS.join(", "));
 const label = opt("label", "default");
@@ -580,6 +580,35 @@ const groups = {
     }
   },
 
+  // Safari clears a site's script-writable storage after 7 days of use without an interaction with it (ITP); WebDriver
+  // sessions keep no website data, so the clearing is simulated: the page deletes its IndexedDB, OPFS, caches and
+  // service workers, and localStorage too unless the step keeps it (eviction under storage pressure keeps it).
+  async itp(s) {
+    const base = await server();
+    const open = async () => {
+      await s.go(base + "/storage.html");
+      await s.ready("storage ready");
+      return s.exec(() => window.graftStorage.start("page", "auto"));
+    };
+    const ns = "e2e.safari.itp." + run;
+    for (const [name, keep] of [["evicted, localStorage kept: reported as lost", true], ["cleared as the 7-day cap does, localStorage too: not reported", false]]) {
+      await step(name, async () => {
+        await open();
+        await s.exec((a) => window.graftStorage.writeText(a, "notes/a.txt", "hello"), ns);
+        await open();
+        await s.go(base + "/storage.html");
+        await s.ready("storage ready");
+        const cleared = await s.exec((k) => window.graftStorage.clearSiteData(k), keep);
+        await open();
+        const read = await s.exec((a) => window.graftStorage.readText(a, "notes/a.txt").then(() => "found", (e) => e.code), ns);
+        const lost = await s.exec(() => window.graftStorage.lost());
+        check(read === "E_STORAGE_NOT_FOUND", "the file gone", read);
+        check(lost.length === (keep ? 1 : 0), keep ? "one lost report" : "no lost report", lost);
+        return { cleared, lost };
+      });
+    }
+  },
+
   async "third-party"(s) {
     const base = await server();
     await s.go(base + "/full?tabMode=all");
@@ -604,13 +633,19 @@ const groups = {
     });
     await step("an app in a tab (host.openTab from a click)", async () => {
       const before = await s.handles();
-      await s.exec((a) => fullTest.armTab(a), APP);
+      await s.exec((a) => {
+        fullTest.armTab(a);
+        window.__tabClicked = false;
+        document.querySelector("#open-tab").addEventListener("click", () => (window.__tabClicked = true));
+      }, APP);
       await s.click(await s.find("#open-tab"));
       let r = null;
       for (let i = 0; i < 100 && !r; i++) {
         await sleep(100);
         r = await s.exec(() => (fullTest.tab() ? fullTest.tab() : null));
       }
+      // safaridriver's clicks on the iOS Simulator reach no page when the Simulator app is not running.
+      if (!r && !(await s.exec(() => window.__tabClicked))) throw new Error("the click never reached the page (WebDriver on the iOS Simulator without the Simulator app?)");
       check(r, "host.openTab settled");
       const out = { tab: r };
       if (r.state === "ready") {

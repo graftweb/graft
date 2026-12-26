@@ -26,6 +26,24 @@ test("on the page: IndexedDB backend, files persist across reloads", async ({ pa
   expect(await page.evaluate(() => window.graftStorage.readText("e2e.page", "notes/a.txt"))).toBe("hello");
 });
 
+// The browser clears the host's storage on its own (docs/design/03 §3.9): the note in localStorage tells a loss from
+// a first start only while localStorage survives. Safari's 7-day cap on script-writable storage clears it too.
+for (const [name, keepLocalStorage] of [["evicted, localStorage kept: reported as lost", true], ["cleared as Safari's 7-day cap does, localStorage too: not reported", false]] as const) {
+  test("storage the browser cleared: " + name, async ({ page }) => {
+    await open(page, "page");
+    await page.evaluate(() => window.graftStorage.writeText("e2e.lost", "notes/a.txt", "hello"));
+    await open(page, "page");
+    expect(await page.evaluate(() => window.graftStorage.lost())).toEqual([]);
+    await page.goto("/storage.html");
+    await expect(page).toHaveTitle("storage ready");
+    await page.evaluate((k) => window.graftStorage.clearSiteData(k), keepLocalStorage);
+    await open(page, "page");
+    const read = await page.evaluate(() => window.graftStorage.readText("e2e.lost", "notes/a.txt").then(() => "found", (e: { code?: string }) => e.code));
+    expect(read).toBe("E_STORAGE_NOT_FOUND");
+    expect((await page.evaluate(() => window.graftStorage.lost())).length).toBe(keepLocalStorage ? 1 : 0);
+  });
+}
+
 test("in the storage worker: OPFS contents, streams, blobs and random access", async ({ page, browserName }) => {
   const info = await open(page, "worker");
   expect(info.degraded).toBeNull();

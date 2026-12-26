@@ -34,7 +34,7 @@ export async function assembleHost(options: CreateHostOptions, env: { window: Wi
     if ((e as { name?: unknown } | null)?.name !== "SecurityError") throw e;
     throw new GraftError("E_RUNTIME_UNSUPPORTED", "the browser refuses this page its storage: " + (e as Error).message, {
       detail: { reason: "storage-blocked", where: "host" },
-      hint: 'The browser blocks website storage for this site, as Safari does with "Block all cookies" (Settings → Privacy). Ask the user to allow it; opening apps in a tab does not help.',
+      hint: 'The browser blocks website storage for this site, as Safari does with "Block all cookies" (Safari Settings → Privacy on macOS, Settings → Apps → Safari on iOS). Ask the user to allow it; opening apps in a tab does not help.',
       cause: e,
     });
   }

@@ -517,11 +517,11 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 
 协议处理器拿不到"是否导航请求"，以 Accept 含 text/html 视为导航（SPA 回退只对导航生效）。Rust 侧路由（packages/host-tauri/tauri-plugin/src/routes.rs）与 SW 跑同一组向量：packages/protocol/test/route-vectors.json 及其编译结果 route-vectors.compiled.json（protocol 的测试保证后者与 TS 编译结果一致）。
 
-**macOS（已验证）/ iOS（未验证）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，与 Linux 一致。graft-examples 的 tauri 示例（tauri/run.sh）在 macOS 真机（arm64）与 GitHub Actions 的 macos-15 运行器上全部检查通过；iOS 另需确认自定义 scheme 页面的 localStorage/IndexedDB 是否可用（不可用时 App 只用 Host 存储，本来就是推荐做法）。
+**macOS 与 iOS（已验证）**：WKWebView 的自定义 scheme 由 setURLSchemeHandler 注册，源同样为 scheme + host，与 Linux 一致。graft-examples 的 tauri 示例（tauri/run.sh）在 macOS 真机（arm64）与 GitHub Actions 的 macos-15 运行器上全部检查通过；iOS 26.0 模拟器上多次启动全部检查通过，App 的源为 graft://<key>，Host 存储（计数）跨启动保留。App 页面上 App 自己的 localStorage 与 IndexedDB 可用，但只活一次启动：macOS 与 iOS 上每次启动都从空开始（示例报告的 appIndexedDB 恒为 1；Android 上逐次递增）。这不是自定义 scheme 的问题，而是 WebKit 对跨站 iframe 的存储策略：同样的探测在 iOS Safari 的 http 页面里得到同样结果（第三方 iframe 的 localStorage 与 IndexedDB 在 Safari 退出后清空，Cache Storage 与 OPFS 保留；首方全部保留，见 13.1）。WKWebView 没有公开的设置能改变它，App 的 iframe 也不可能成为首方；App 的数据本来就放在 Host 存储里（03 §3.1），不受影响，只依赖运行域 localStorage/IndexedDB 的 App 每次启动都会丢数据。iOS 上应用不能自行退出，示例在报告后关闭窗口时 tao 会 panic，属于退出路径，不是失败。
 
-**Windows（WebView2，已验证）与 Android（已实现，未验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
+**Windows（WebView2，已验证）与 Android（模拟器已验证）**：Tauri 在这两个平台把自定义协议映射为 http(s)://<scheme>.localhost/…（wry 的 custom_protocol_workaround）。wry 注册的拦截范围其实是前缀：WebView2 的 WebResourceRequested 过滤器为 `http(s)://graft.*`，Android 的 shouldInterceptRequest 判断 URL 是否以 `http(s)://graft.` 开头；命中后把这段前缀换回 `graft://` 交给协议处理器。因此不必改 Tauri/wry：App 放在 **http(s)://graft.<key>.localhost/**，请求以 graft://<key>.localhost/… 到达插件，插件去掉 `.localhost` 取 key。每个 key 是独立的源（也是独立的站点：`*.localhost` 各子域互为不同站点，Chromium 视为安全上下文），与 Web 版的 `*.localhost` 开发运行域同构。tauriRuntime 按平台选择源的形式（`origins: "scheme" | "localhost"`，默认 Windows/Android 用后者；Host 页面为 https 时，即 Tauri 的 useHttpsScheme，用 https）。
 
-验收标准同上表。Windows：graft-examples 的 tauri 示例（tauri/run.sh）在 GitHub Actions 的 windows-2025 运行器（WebView2）上运行两次，全部检查通过，App 的源为 http://graft.<key>.localhost。Android 需要模拟器或真机，步骤见该示例的 README。若 Android WebView 上某项不成立，依次退回：
+验收标准同上表。Windows：graft-examples 的 tauri 示例（tauri/run.sh）在 GitHub Actions 的 windows-2025 运行器（WebView2）上运行两次，全部检查通过，App 的源为 http://graft.<key>.localhost。Android：同一示例在 Android 15 模拟器（arm64，系统 WebView 124）上两次运行全部检查通过，App 的源为 http://graft.<key>.localhost，步骤见该示例的 README。前提是插件接受 JSON 字节数组：Android WebView 拿不到请求体，Tauri 在 Android 上改走 postMessage IPC，`Uint8Array` 参数到 Rust 侧成了 JSON 数字数组（`InvokeBody::Json`），只接受 `InvokeBody::Raw` 的 0.2.0 插件因此拒绝写入包与对象（"expected raw bytes"），每个 App 一启动就崩溃。数字数组约为原始字节的 3–4 倍，大包在 Android 上安装更慢；需要时可改为 base64。下面的退路保留备用，若 Android WebView 上某项不成立，依次退回：
 
 1. 本地回环 HTTP 服务器：每个 App 一个端口（http://127.0.0.1:<port>），端口随机，响应只接受带启动时随机令牌的请求，或校验 Host 与 Origin，防止本机其他进程读取包。
 2. Windows 上使用 SW 模式（WebView2 支持第三方 iframe 中的 SW），运行域为远程或本地 HTTPS。
@@ -595,9 +595,9 @@ WebView：Windows 为 WebView2（Chromium），macOS/iOS 为 WKWebView，Linux �
 待技术验证：
 
 1. **resultingClientId 的跨引擎行为**：已验证，见 13.1。
-2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用；Chromium"阻止第三方 Cookie"与 Firefox 的受限情形已验证，见 13.1；Safari 27.3 的默认设置与"阻止所有 Cookie"已在真机上验证，见 13.1；ITP 的清除尚未验证（WebDriver 会话不保留网站数据，无法跨天观察）。
+2. **第三方 iframe 中的 SW**：默认设置下三引擎均可用；Chromium"阻止第三方 Cookie"与 Firefox 的受限情形已验证，见 13.1；Safari 27.3 的默认设置与"阻止所有 Cookie"已在真机上验证，iOS/iPadOS 26 的同样两种设置在模拟器中验证，见 13.1；ITP 的清除无法跨天观察（WebDriver 会话不保留网站数据），只模拟了它清除后的状态（13.1、03 §3.9）；iOS 上带真实点击的新标签页尚未验证。
 3. **Cache Storage 写入成本**：已测，见 13.1；pack + Blob.slice 在各引擎的内存行为尚未测。
-4. **Tauri 每 App 独立源**：Linux 已验证（10.2.1）；macOS/iOS、Windows/Android 的验证计划见 10.2.1。
+4. **Tauri 每 App 独立源**：Linux、macOS、Windows 已验证，iOS 与 Android 在模拟器上验证（10.2.1）；真机未测。
 
 ### 13.1 实测
 
@@ -658,6 +658,15 @@ Playwright 默认给 Chromium 加 --disable-features=ThirdPartyStoragePartitioni
 - 加载：冷启动经加载器到深链接 229 ms、直达 23 ms（运行脚本侧测得，含 WebDriver 往返）；缓存与 SW 被清、只注销 SW 两种情形都原地自愈，约 50 ms 回到原路由；版本、源隔离、SPA 回退、404、Range 与其他引擎一致。启动基准见 04 §SDK.8.8，存储与 SQLite 见 03 §3.11、§3.5.3。
 
 "阻止所有 Cookie"（Safari 设置 → 隐私）下，受影响的首先是 Host 页面自己：首方的 localStorage 抛 SecurityError（"The operation is insecure"），navigator.storage.estimate() 抛 TypeError，createHost 失败，Host 起不来（测得的是浏览器原样的 SecurityError；现在 createHost 把它报为 E_RUNTIME_UNSUPPORTED，storage-blocked，where 为 "host"）。运行域本身在 iframe 中仍能工作（用只含加载器与路由的测试 Host 页，不经 createHost）：冷启动（首次注册 SW、写缓存）、直达、路由、版本、源隔离通过，页面受控，只是 iframe 中 estimate() 抛 TypeError；但注销 SW 后重新加载时，加载器失败，报 E_RUNTIME_UNSUPPORTED（storage-blocked，"The operation is insecure"），iframe 停在加载器页。新标签页没能测到（Host 起不来）；该设置对首方同样生效，所以 Host 能做的只是提示用户关闭它（9.1）。
+
+**iOS / iPadOS Safari（模拟器）**：同一脚本经 safaridriver 驱动 iOS 模拟器中的 Safari（`safari:useSimulator`，步骤见 packages/e2e/safari/README.md）：Xcode 27.2，iOS 26.0 运行时（Safari 26.0），iPhone 17 Pro 与 iPad Pro 13 英寸（M4），宿主为 Apple Silicon 的 Mac；模拟器与 Mac 共用网络，Host 与运行域同上，本机回环。时延只反映模拟器中的浏览器开销，不代表真机。
+
+- 默认设置下 25 项中 24 项通过（iPhone 与 iPad 相同）：环境、加载（冷启动、直达、SPA 回退、404、Range、两种自愈、版本、源隔离）、存储（页面 IndexedDB、Worker 中 OPFS 即 WebObjectBackend、两个标签页）、SQLite（含崩溃注入）、基准、checkRuntime 与 frame 中的 App。冷启动经加载器到深链接 439 ms（iPad 844 ms，含 WebDriver 往返），直达 18 ms（iPad 69 ms），自愈 27–29 ms（iPad 246–376 ms）回到原路由。
+- 配额与第三方：Host 页面 39322 MiB，App 的第三方 iframe 3932 MiB，同样是 1/10；iframe 中 Cookie 被拦，localStorage、Cache Storage 与 SW 可用；`persisted()` 为 false，没有 `navigator.deviceMemory`；*.localhost 可解析，是安全上下文。跨 Safari 重启（不经 WebDriver：`simctl openurl` 打开、终止 Safari 后再打开，共 5 次）：首方页面的 localStorage、IndexedDB、Cache Storage、OPFS 都保留；第三方 iframe 的 Cache Storage 与 OPFS 保留，localStorage 与 IndexedDB 每次都是空的（WebKit 只让跨站 iframe 的这两者活一个会话）——运行域的包缓存（Cache Storage）与 SW 不受影响，App 自己存在运行域 localStorage/IndexedDB 的数据在 Safari 退出后就没了（03 §3.1）。iPadOS 的 Safari 默认报告桌面 UA（Macintosh），sqlite 的 `defaultMaxBytes()` 靠 `maxTouchPoints` 把它算作平板（03 §3.5.3）。
+- 未通过的一项是新标签页：没有运行 Simulator 应用时，safaridriver 的点击（元素点击与指针动作）到不了页面；脚本合成的 click 没有用户激活，`window.open` 返回 null，`host.openTab` 立即以 `E_RUNTIME_UNSUPPORTED`（`popup-blocked`）失败，这一路径本身符合预期。带真实点击的标签页需要在真机或 Simulator 应用中手动验证。
+- iOS 18.6 运行时：Xcode 27 的 safaridriver 能建会话，之后每个命令都返回 no such window，不能驱动。改用自驱动页面（`simctl openurl` 打开，结果 POST 回本机）在 iPhone 16 Pro 与 iPad mini（A17 Pro）上跑存储 Worker 一组：冷启动 234 / 322 ms，3000 × 1 KiB 写入 2757 / 431 个/秒，100 MiB 流式写 / 读 576 / 1104 · 481 / 519 MB/s，SQLite 1 万行与 4 次终止实例的崩溃注入通过（iPad mini 一次的小文件写入明显偏低，模拟器负载所致的可能性大，只作参考）。
+- "阻止所有 Cookie"（iOS：设置 → App → Safari；在模拟器中是托管设置 `safariAcceptCookies` = 0）：与 macOS 相同，Host 页面的 localStorage 抛 SecurityError、IndexedDB 拒绝打开；`createHost` 以 `E_RUNTIME_UNSUPPORTED` 失败，`detail` 为 `{ where: "host", reason: "storage-blocked" }`，`cause` 为浏览器的 SecurityError，`storage: "memory"` 时也一样（这是该错误在 Safari 中的首次实测）。只含加载器的测试 Host 页上，运行域冷启动、直达与路由照常，注销 SW 后重新加载时加载器报 `storage-blocked`，与 macOS 一致。
+- ITP 的模拟（run.mjs 的 itp 组；三引擎另有 e2e）：页面删除自己的 IndexedDB、OPFS、缓存与 SW 后重新 `createHost`：保留 localStorage 时 `host.storage.on("lost")` 报告丢失；连 localStorage 一并删除（Safari 的 7 天上限即如此）时标记随数据消失，不报告（03 §3.9）。
 
 **已知问题**：Playwright 1.49 自带的 Linux WebKit 在 examples 场景（App 使用 Host 存储）中偶发渲染进程崩溃（page 的 crash 事件，整页失效，不是 Graft 的错误路径）：一次 8 轮循环中出现 1 次，之后 24 轮 examples 与 48 轮全栈用例均未复现，Chromium 与 Firefox 从未出现。e2e 对 webkit 项目重试一次以区分崩溃与失败。真实 Safari 27.3 上的 safaridriver 套件（含 App 经 Host 存储读写、SQLite 与崩溃注入）没有出现崩溃，但它不含 examples 场景。
 

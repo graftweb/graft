@@ -19,7 +19,7 @@
 
 - 不提供完整 POSIX 语义（权限位、uid、符号链接、硬链接、xattr）。需要这些的场景（WebPod 的 `/workspace`）用 WebPod 自己的 inode store；Graft 只要求“目录 + 文件 + 少量元数据”。
 - 不做多设备同步/协作合并（可由自定义后端实现，见 §3.13 D7）。
-- 不阻止 App 使用自己运行域里的 localStorage/IDB（无法阻止），只在文档与模板中明确其不可靠（第三方分区、Safari ITP 清除、Host 无法备份/共享）。
+- 不阻止 App 使用自己运行域里的 localStorage/IDB（无法阻止），只在文档与模板中明确其不可靠（第三方分区、Safari ITP 清除、Host 无法备份/共享）。实测更严：WebKit（Safari 与 WKWebView，含 Tauri 的 macOS/iOS）让跨站 iframe 的 localStorage 与 IndexedDB 只活一个会话，浏览器或应用退出后即清空（Cache Storage 与 OPFS 保留，01 §13.1、§10.2.1）。
 
 ## 3.2 总体架构
 
@@ -380,8 +380,8 @@ storage.persistent;         // 后端是否持久（Memory 回退时为 false）
     - 检测：有 `navigator.deviceMemory`（Chromium，含 Android；值被截到 0.25–8）时按 ≤ 4 判定，与 Host 的 `maxLiveInstances` 小设备规则一致（04 §SDK.8.1）；否则看 `navigator.userAgentData.mobile` 与 UA（Android、iPhone、iPad、Mobile；iPadOS 报告为 Mac，以 `maxTouchPoints > 1` 区分）。在桌面上建的较大的库在手机上打开会得到上面的错误，App 可传入更大的 `maxBytes`。
   - **持久化滞后**：打开时 ≤ `snapshotBytes`（默认 16 MiB）的库在每次 sync 后整文件原子写入（多个提交合并为一次写，日志不落盘）；更大的库按页写：每个文件两次 sync 之间的写与截断成为一个有序操作（相邻脏页合并为 ≤ 64 KiB 的写，经 rw 句柄写入并 `flush`），回滚日志整文件写在它保护的页之前、删除在之后，所以落盘的总是 SQLite 请求序列的一个前缀，等价于在那一刻断电，由 SQLite 自己的日志恢复。两种方式下，已提交事务落盘的滞后都 ≤ `flushMs`（默认 50 ms）加写入时间；`await db.flush()` 等待落盘。某次写失败后不再写后续操作（否则不再是前缀），下一次 sync 向 SQLite 报 `SQLITE_IOERR`。
   - 并发：非只读打开持有 rw 句柄，跨标签页独占（另一标签页 `E_STORAGE_BUSY`）；`{ readOnly: true }` 打开快照。
-  - 实测（e2e，Storage Worker，1 万行事务插入，重载页面后查询）：sqlite-wasm 初始化 30–50 ms；整写模式打开 13–24 ms、插入 90–130 ms、flush 13–29 ms、之后 100 个单行事务各 0.1–0.4 ms 且关闭（全部落盘）19–56 ms；按页模式插入 50–77 ms，100 个单行事务的后写在关闭时需 0.7–1.3 s（每个事务约 7–13 ms：日志、页、删除日志三次存储往返）；重载后打开 12–37 ms、查询 1.4–26 ms（Chromium / Firefox / WebKit）。真实 Safari 27.3（macOS，Apple Silicon，经 safaridriver，01 §13.1）：初始化 21 ms；整写 / 按页模式打开 7 / 4 ms、插入 27 / 18 ms，按页模式关闭 225 ms；重载后打开 6–9 ms、查询 1–3 ms。
-  - 崩溃注入（e2e `tests/sqlite.spec.ts`，三引擎，存储引擎在 Storage Worker 与 Host 页面上各测一遍）：App 连续提交事务（每个 500 行插入 + 改写散布全文件的页 + 更新计数行），每隔几个提交 `flush`；测试在每轮不同的时刻交替终止实例与关闭标签页（存储引擎随之终止，写入停在任意位置），重开后检查 `pragma integrity_check`、每个事务全有或全无且无空缺、计数行等于最后一个事务、所有已 flush 的事务都在。每种组合 8 次崩溃全部通过；按页模式下 8 次中有 3–8 次停在提交中途（留下热日志，SQLite 打开时回滚），整写模式日志从不落盘。真实 Safari 27.3 上同一检查（Storage Worker，每种模式 4 次崩溃）通过：按页模式 4 次都停在提交中途并回滚，整写模式 0 次。
+  - 实测（e2e，Storage Worker，1 万行事务插入，重载页面后查询）：sqlite-wasm 初始化 30–50 ms；整写模式打开 13–24 ms、插入 90–130 ms、flush 13–29 ms、之后 100 个单行事务各 0.1–0.4 ms 且关闭（全部落盘）19–56 ms；按页模式插入 50–77 ms，100 个单行事务的后写在关闭时需 0.7–1.3 s（每个事务约 7–13 ms：日志、页、删除日志三次存储往返）；重载后打开 12–37 ms、查询 1.4–26 ms（Chromium / Firefox / WebKit）。真实 Safari 27.3（macOS，Apple Silicon，经 safaridriver，01 §13.1）：初始化 21 ms；整写 / 按页模式打开 7 / 4 ms、插入 27 / 18 ms，按页模式关闭 225 ms；重载后打开 6–9 ms、查询 1–3 ms。iOS 26 的 Safari（模拟器，01 §13.1）：初始化 25 ms（iPad 106 ms）；整写 / 按页模式插入 47 / 23 ms，按页模式关闭 258 ms；重载后查询 2–7 ms。
+  - 崩溃注入（e2e `tests/sqlite.spec.ts`，三引擎，存储引擎在 Storage Worker 与 Host 页面上各测一遍）：App 连续提交事务（每个 500 行插入 + 改写散布全文件的页 + 更新计数行），每隔几个提交 `flush`；测试在每轮不同的时刻交替终止实例与关闭标签页（存储引擎随之终止，写入停在任意位置），重开后检查 `pragma integrity_check`、每个事务全有或全无且无空缺、计数行等于最后一个事务、所有已 flush 的事务都在。每种组合 8 次崩溃全部通过；按页模式下 8 次中有 3–8 次停在提交中途（留下热日志，SQLite 打开时回滚），整写模式日志从不落盘。真实 Safari 27.3 上同一检查（Storage Worker，每种模式 4 次崩溃）通过：按页模式 4 次都停在提交中途并回滚，整写模式 0 次；iOS 26 与 iOS 18.6 的 Safari（模拟器）同样通过。
 - 与 WebPod 的配合不属于 Graft 包，作为应用侧集成示例给出（§3.13 D6）。
 
 ## 3.6 协议（数据面端口）
@@ -489,13 +489,13 @@ type FsResponse =
 
 - **域配额**：来源优先级 Host 设置（`host.storage.domain(id).setQuota()`）> 清单 `storage.quota`（申请值，Host 裁决）> 默认值 `createHost({ policy: { storageQuota: { app: 100 * MiB, shared: 500 * MiB } } })`（与 04 同名）。清单申请值最多批准到 `storageQuota.maxRequest`，默认等于 `app`：App 不能自行要到比默认更多的空间，Host 放宽 `maxRequest` 才行。派生 appId（草稿）有独立私有域 `app:<appId>--draft-<n>`，默认配额同 app，不读写正式版私有域（避免草稿破坏生产数据；需要时 Host 可复制一份种子数据）。Host 可在安装时向用户展示申请值。
 - **记账**：域 usage 在提交事务内与内容变更一同更新（不会漂移）；usage = 内容字节（内联 + 对象）+ 每节点固定开销（256 B 估算）。流式写入按 `sizeHint` 预留，没有 hint 时每增长 4 MiB 预留一次，超出即 `ENOSPC(domain-quota)` 并中止流。
-- **源配额**：`navigator.storage.estimate()`；Host 在用户首次交互时调用 `navigator.storage.persist()`（Host SDK 提供 `host.storage.requestPersistence()`，因为 Chromium 根据站点参与度、Firefox 弹窗、Safari 各不相同）。`QuotaExceededError` 映射为 `ENOSPC(origin-quota)`。Safari 27.3 实测：Host 页面的源配额 78643 MiB，`persisted()` 默认 false；App 的第三方 iframe 只有其 1/10（01 §9.1）。
+- **源配额**：`navigator.storage.estimate()`；Host 在用户首次交互时调用 `navigator.storage.persist()`（Host SDK 提供 `host.storage.requestPersistence()`，因为 Chromium 根据站点参与度、Firefox 弹窗、Safari 各不相同）。`QuotaExceededError` 映射为 `ENOSPC(origin-quota)`。Safari 27.3 实测：Host 页面的源配额 78643 MiB，`persisted()` 默认 false；App 的第三方 iframe 只有其 1/10（01 §9.1）。iOS 26 与 18.6 的 Safari（模拟器）：Host 页面 39322 MiB，iframe 同样 1/10。
 - **WebKit 计费陷阱**（WebPod 项目实测）：SAH 写过的文件按容量（≥1 MiB，向上取 2 的幂）计费且页面存活期间截断/删除不返还；`createWritable` 按字节计费；iOS 18 无 `createWritable`。对策：
   1. ≤ 64 KiB 的文件内联进 IDB（不产生 OPFS 文件）；
   2. 整文件写优先 `createWritable`；
   3. 仅随机访问 `rw` 句柄使用 SAH；在 WebKit 上对 SAH 文件预先 `truncate(2^k - 1)` 以免跨入下一档（WebPod 项目的做法）；
   4. `estimate()` 的 domainUsage 报告**逻辑字节**，Host 调试面板另报告源的物理用量，以免误导。
-- **被浏览器清除的检测**：Host 在自己的 localStorage 写入 `graft-storage:seen` 标记（WebPod 项目的做法）；启动时若 IDB 为空而标记存在 → `host.storage.on("lost")`，提示用户/从备份恢复。
+- **被浏览器清除的检测**：Host 在自己的 localStorage 写入 `graft-storage:seen` 标记（WebPod 项目的做法）；启动时若 IDB 为空而标记存在 → `host.storage.on("lost")`，提示用户/从备份恢复。标记只在 localStorage 还在时有用：存储压力下的淘汰与只清 IDB/OPFS 的情形会报告；Safari 的 7 天上限清除**全部**脚本可写存储（IndexedDB、localStorage、OPFS、SW 与缓存，脚本写的 Cookie 也只能活 7 天），标记随数据一起消失，启动时与首次启动无法区分，不报告（e2e `storage.spec.ts` 与 run.mjs 的 itp 组固定了这两种结果）。客户端没有能熬过它的地方；需要知道"本该有数据"的 Host 要在自己的服务端记下（例如登录账号下记录已安装的 App 与最近一次导出），并引导用户把 Host 添加到主屏幕（豁免 7 天上限）、定期导出（§3.12）。
 
 ## 3.10 变更通知（watch）
 
@@ -558,6 +558,8 @@ type FsResponse =
 
 真实 Safari 27.3（macOS，Apple Silicon，经 safaridriver，01 §13.1；3000 个小文件）：Storage Worker 中 OPFS 可用（WebObjectBackend），页面为 IndexedDB。页面 / Worker：1 KiB 文件 32 个并发写入 3158 / 3492 个/秒，顺序写入 0.7 / 0.7 ms/个，读回全部 284 / 316 ms，列目录 19 / 20 ms；100 MiB 流式写 / 读 258 / 1978 · 462 / 2834 MB/s；100 MiB 文件 `blob()` 98 · 1 ms（OPFS 的 `File` 按引用传递，与 Firefox 相同）；Worker 中 16 MiB 写 / 读 45 / 14 ms。测试机不同（Apple Silicon 本机对 Linux x86-64），不宜与上表逐项比较；与 Playwright WebKit 的实质差别是 Worker 有 OPFS。
 
+iOS 26 的 Safari（模拟器，01 §13.1；iPhone 17 Pro，括号内为 iPad Pro 13 英寸）：Worker 中同样是 OPFS（WebObjectBackend），页面为 IndexedDB。页面 / Worker：1 KiB 文件 32 个并发写入 3226 / 3282（1523 / 1696）个/秒，顺序写入 0.7 / 0.7 ms/个，读回全部 291 / 302 ms，列目录 20 / 19 ms；100 MiB 流式写 / 读 169 / 1104 · 414 / 1362 MB/s（86 / 454 · 435 / 1192）；100 MiB 文件 `blob()` 267 · 2 ms；Worker 中 16 MiB 写 / 读 59 / 27 ms。iOS 18.6（iPhone 16 Pro，Worker）：小文件写入 2757 个/秒，100 MiB 流式写 / 读 576 / 1104 MB/s。模拟器跑在 Mac 上，数值偏乐观，真机（尤其内存与发热）需另测。
+
 **内存**
 
 - Storage Worker：基线 2–5 MB（JS 堆 + IDB 连接）；每个在途流 ≤ 窗口 × 块 = 4 MiB（两侧合计 ≤ 8 MiB）；默认每端口并发流 ≤ 8、句柄 ≤ 256、watch ≤ 64 → 单实例最坏 ~32–64 MiB，正常 < 1 MiB。
@@ -584,7 +586,7 @@ type FsResponse =
 | 风险 | 影响 | 对策 |
 |---|---|---|
 | 浏览器清除 Host 源存储（用户清站点数据、存储压力淘汰） | 全部 App 数据丢失 | `persist()`；丢失检测（§3.9）；Host 侧导出/备份 API（`host.storage.export(domain) → ReadableStream(zip)`）；自定义后端做远端同步 |
-| Safari 对第一方站点的 7 天脚本存储上限（低频使用的 Host，非主屏 Web App） | 全部 App 数据被清除 | 丢失检测（§3.9）+ 定期导出提示；Host 引导安装为 PWA/主屏 App（豁免）；或接入自定义同步后端（§3.13 D7）；Tauri 等原生壳不受影响 |
+| Safari 对第一方站点的 7 天脚本存储上限（低频使用的 Host，非主屏 Web App） | 全部 App 数据被清除；丢失检测的标记一并被清，不报告（§3.9） | 服务端记录"有数据" + 定期导出提示；Host 引导安装为 PWA/主屏 App（豁免）；或接入自定义同步后端（§3.13 D7）；Tauri 等原生壳不受影响 |
 | WebKit 存储调用永不返回 | Host 卡死 | 所有后端调用带超时（10–15 s），超时降级并报告 |
 | OPFS 偶发拒绝 SAH（Safari 负载下） | 打开失败 | 重试 250 ms × 20；绝不悄悄回退到空后端 |
 | 共享名抢注/窥探 | 数据泄露 | 声明 + 策略 + ACL；命名空间与 appId 前缀绑定 |
