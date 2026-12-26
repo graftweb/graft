@@ -83,7 +83,15 @@ async function scenario(name, a, rec) {
     if (!ok && process.env.WD_DEBUG) { await top(); console.log("     host log", JSON.stringify(await exec("return window.__hostLog.slice(-12)"))); console.log("     app log", JSON.stringify(await frameExec("return window.__rb.log.slice(-12)"))); }
     return ok;
   };
-  const click = (css) => inFrame(async () => { const e = await find(css); await wd("POST", "/element/" + e[ELEM] + "/click", {}); });
+  // safaridriver answers "no such window" to a click whose page pushes a top-level history entry at once (the host
+  // does, on the app's message); the click did happen.
+  const click = (css) => inFrame(async () => {
+    const e = await find(css);
+    await wd("POST", "/element/" + e[ELEM] + "/click", {}).catch(async (err) => {
+      if (!/no such window/.test(err.message)) throw err;
+      await sleep(300);
+    });
+  });
   const frameExec = (s) => inFrame(() => exec(s));
   // By default the host page's history.back()/forward(): safaridriver's Back waits for a page load, and a traversal
   // that loads nothing can leave the session stuck (Safari then has to be quit). --ui-back uses WebDriver Back/Forward,
@@ -129,18 +137,26 @@ async function scenario(name, a, rec) {
   }
   if (!a.mpa) {
     await click("#to-long"); await waitWhere("/long");
-    await frameExec("window.scrollTo(0, 1500)"); await sleep(200);
-    await click("#long-to-a"); await waitWhere("/a");
+    // The link sits at the bottom of the long page; bring it into the frame's view first (safaridriver does not scroll
+    // inside frames), which leaves the frame scrolled well past 1000.
+    const before = await frameExec("window.scrollTo(0, 1500); document.getElementById('long-to-a').scrollIntoView({ block: 'center' }); return [window.scrollY, document.documentElement.scrollHeight, innerHeight, location.pathname]");
+    await sleep(200);
+    await click("#long-to-a");
+    const left = (await waitWhere("/a")) === "/a";
     await sleep(300);
     await back(); await waitWhere("/long"); await sleep(600);
     const y = await frameExec("return window.scrollY");
-    rec.push({ step: "scroll restored", ok: y > 1000, got: y, info: true });
-    console.log("   ", y > 1000 ? "ok  " : "FAIL", "scroll restored", y);
+    const ok = left && (await where()) === "/long" && y > 1000;
+    rec.push({ step: "scroll restored", ok, got: y, before, left, info: true });
+    console.log("   ", ok ? "ok  " : "FAIL", "scroll restored", JSON.stringify({ y, before, left }));
   }
   if (a.hash && name === "hash") {
     const l1 = await len();
-    await click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: l1 });
-    await back(); await check("back from location.hash", { where: "/long", host: P("/long") });
+    const from = await where();
+    const fromHost = await hostSub();
+    const hasForward = from === "/long"; // the scroll step left /a as a forward entry
+    await click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: hasForward ? l1 : l1 + 1 });
+    await back(); await check("back from location.hash", { where: from, host: fromHost });
   }
   return frameExec("return window.__rb ? window.__rb.log.slice(-40) : null").catch(() => null);
 }
