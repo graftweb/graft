@@ -102,8 +102,16 @@ export interface RouterLimits {
   inflight: number;
   /** Subscriptions of one channel. */
   subscriptions: number;
-  /** Messages per second from one channel. */
+  /** Messages per second from one instance: its document and every additional port together. */
   messageRate: number;
+  /** Methods one channel may register. */
+  methods: number;
+  /** Events one channel may declare. */
+  events: number;
+  /** Additional ports (app.requestPort) one document may hold. */
+  ports: number;
+  /** Window messages (hello, diag) per second from one instance's window. */
+  windowRate: number;
   /** Malformed messages before the channel is closed. */
   violations: number;
   /** Diagnostic items accepted per diag message. */
@@ -293,7 +301,18 @@ export interface RouterStats {
   channelList: ChannelStats[];
 }
 
-const DEFAULT_LIMITS: RouterLimits = { inflight: 1024, subscriptions: 1000, messageRate: 5000, violations: 100, diagItems: 50, messageBytes: 64 * 2 ** 20 };
+const DEFAULT_LIMITS: RouterLimits = {
+  inflight: 1024,
+  subscriptions: 1000,
+  messageRate: 5000,
+  methods: 1000,
+  events: 1000,
+  ports: 64,
+  windowRate: 50,
+  violations: 100,
+  diagItems: 50,
+  messageBytes: 64 * 2 ** 20,
+};
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_SUBSCRIBER_TIMEOUT_MS = 3_000;
 const DEFAULT_WAIT_PROVIDER_MS = 10_000;
@@ -312,6 +331,12 @@ interface Instance {
   aux: Set<Channel>;
   frame: FrameLike | undefined;
   onLoad: (() => void) | undefined;
+  /** The second the message rate is counted in, and the messages of all its channels in it. */
+  rateWindow: number;
+  rateCount: number;
+  /** The same for window messages (hello, diag). */
+  windowSecond: number;
+  windowCount: number;
 }
 
 interface Outgoing {
@@ -363,8 +388,6 @@ class Channel {
   pingAt = 0;
   unresponsive = false;
   violations = 0;
-  rateWindow = 0;
-  rateCount = 0;
   synced = false;
   closed = false;
   /** The app called ready(). */
@@ -494,6 +517,10 @@ export class Router {
       aux: new Set(),
       frame: opts.frame,
       onLoad: undefined,
+      rateWindow: 0,
+      rateCount: 0,
+      windowSecond: 0,
+      windowCount: 0,
     };
     if (opts.frame) {
       inst.onLoad = () => this.probe(inst);
@@ -556,6 +583,16 @@ export class Router {
   private windowMessage(event: MessageEvent): void {
     const inst = event.source ? (this.byWindow.get(event.source) ?? this.reinserted(event.source)) : undefined;
     if (!inst || event.origin !== inst.origin) return;
+    // Each hello makes a channel and replaces the current one: a window that floods them is ignored for the second.
+    const second = Math.floor(Date.now() / 1000);
+    if (second !== inst.windowSecond) {
+      inst.windowSecond = second;
+      inst.windowCount = 0;
+    }
+    if (++inst.windowCount > this.limits.windowRate) {
+      if (inst.windowCount === this.limits.windowRate + 1) this.logger.warn?.(`instance ${inst.id}: more than ${this.limits.windowRate} window messages in a second; ignoring the rest of it`);
+      return;
+    }
     if (isHelloMessage(event.data)) this.hello(inst, event);
     else if (isDiagMessage(event.data)) {
       const items = event.data.items.slice(0, this.limits.diagItems).map(toDiagEntry).filter((x): x is DiagEntry => !!x);
@@ -581,7 +618,7 @@ export class Router {
   private hello(inst: Instance, event: MessageEvent): void {
     const hello = event.data as HelloMessage;
     const live = inst.main;
-    if (hello.role === "loader" && live && !live.closed && live.role === "app" && live.appReady) {
+    if (hello.role === "loader" && live && !live.closed && live.role === "app") {
       // A loader comes with a new document. An app document that is still there asking to be
       // a loader would get the loader's methods (graft.boot.*): refuse it while it answers.
       void this.alive(live, this.options.loaderGateMs ?? 250).then((alive) => {
@@ -731,13 +768,15 @@ export class Router {
       this.rxCount = 0;
     }
     this.rxCount++;
-    if (second !== ch.rateWindow) {
-      ch.rateWindow = second;
-      ch.rateCount = 0;
+    // Counted per instance: additional ports must not multiply the rate.
+    const inst = ch.inst;
+    if (second !== inst.rateWindow) {
+      inst.rateWindow = second;
+      inst.rateCount = 0;
     }
     const count = (raw as { t?: unknown; ms?: unknown } | null)?.t === "batch" && Array.isArray((raw as { ms: unknown[] }).ms) ? (raw as { ms: unknown[] }).ms.length : 1;
-    ch.rateCount += count;
-    if (ch.rateCount > this.limits.messageRate) {
+    inst.rateCount += count;
+    if (inst.rateCount > this.limits.messageRate) {
       const id = (raw as { id?: unknown } | null)?.id;
       const t = (raw as { t?: unknown } | null)?.t;
       if (typeof id === "number" && (t === "call" || t === "sub" || t === "emit" || t === "port")) {
@@ -872,6 +911,10 @@ export class Router {
     } catch {
       return this.violation(ch, { t: "reg", m: name });
     }
+    if (!ch.methods.has(name) && ch.methods.size >= this.limits.methods) {
+      this.logger.warn?.(`instance ${ch.inst.id} registered more than ${this.limits.methods} methods; '${name}' is ignored`);
+      return this.violation(ch, { t: "reg", m: name });
+    }
     ch.methods.set(name, meta);
     this.notifyWaiters(ch.inst.appId);
   }
@@ -881,6 +924,10 @@ export class Router {
     try {
       assertName(name, "event name");
     } catch {
+      return this.violation(ch, { t: "decl", ev: name });
+    }
+    if (!ch.events.has(name) && ch.events.size >= this.limits.events) {
+      this.logger.warn?.(`instance ${ch.inst.id} declared more than ${this.limits.events} events; '${name}' is ignored`);
       return this.violation(ch, { t: "decl", ev: name });
     }
     ch.events.set(name, meta);
@@ -902,6 +949,14 @@ export class Router {
       return;
     }
     const inst = ch.inst;
+    if (inst.aux.size >= this.limits.ports) {
+      // A port whose end went away without a bye (a terminated worker) stays open here: make room by closing the one
+      // that has been quiet longest, so that the document's ports stay bounded.
+      let oldest: Channel | undefined;
+      for (const a of inst.aux) if (!oldest || a.lastRx < oldest.lastRx) oldest = a;
+      this.logger.warn?.(`instance ${inst.id} holds ${this.limits.ports} additional ports; closing the one quiet longest`);
+      this.closeChannel(oldest!, "too many ports");
+    }
     const aux = new Channel(inst, "app", ch.docSeq, true);
     const mc = new MessageChannel();
     aux.link = new Link(mc.port1, (m) => this.receive(aux, m));
