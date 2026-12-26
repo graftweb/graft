@@ -188,7 +188,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 - shim 读种子后：`seed.route` 与当前 location 相同且 `history.state === null` 时，replaceState(seed.state)，路由器初始化时读到它为该条目写过的 state（刷新、深链接到旧条目）。去掉种子时 Solid 刷新后的阻止离开失败，其余路由器会重新播种。
 - **App 自己写 `window.name`**（少数库用它跨页传数据）会覆盖种子。对策：
   - shim 在文档启动时读取种子一次并缓存，之后只用缓存与 Host 的 `sync`，不再读 name；
-  - shim 把 `window.name` 换成虚拟属性（Window 上的常规属性是实例自有、可配置的访问器）：App 读写的是 shim 保存的值（跨文档时存在 iframe 的 sessionStorage），浏览上下文的真实名称不被改动（需实测三引擎都允许重定义）；
+  - shim 把 `window.name` 换成虚拟属性（Window 上的常规属性是实例自有、可配置的访问器）：App 读写的是 shim 保存的值（跨文档时存在 iframe 的 sessionStorage），浏览上下文的真实名称不被改动（已实测：Chromium、Firefox、WebKit 中 `window.name` 都是实例自有、可配置的访问器，重定义后 App 写入只改虚拟值，下一个文档读到的仍是 Host 写的种子）；
   - Host 每次更新 name 时整体重写，不依赖 App 没有改动它；
   - 仍然读不到种子时（重定义不可用，且 App 在上一个文档里改了 name），shim 先不激活；Host 在该 iframe 每次 `load` 后补发一次带完整种子的 `sync`，shim 收到后激活。激活前的 push 会产生真实 iframe 条目，由 §5.3 的"漏网条目"兜底；按 state 缺失处理并诊断（`seed-missing`）。
 
