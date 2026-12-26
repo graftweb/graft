@@ -1,0 +1,16 @@
+{
+  "name": "lab-sveltekit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "serve": "vite preview --port 5106 --strictPort"
+  },
+  "devDependencies": {
+    "@sveltejs/kit": "latest",
+    "svelte": "latest",
+    "@sveltejs/vite-plugin-svelte": "latest",
+    "vite": "8.4.6",
+    "@sveltejs/adapter-node": "latest"
+  }
+}
