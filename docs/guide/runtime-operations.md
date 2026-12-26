@@ -7,7 +7,7 @@ the reference for its workflows.
 
 Every app of every host that uses a runtime origin loads from it. When it is down, misconfigured or flagged by a
 browser, no app opens: instances crash with `E_RUNTIME_UNREACHABLE` (the loader page failed), or with `E_CRASHED`
-after `policy.readyTimeoutMs` when no page loads at all, or the browser shows a warning in place of the app. Apps' data is not there:
+after `policy.readyTimeoutMs` when no page loads at all (the host loads a silent frame again once, after a third of it), or the browser shows a warning in place of the app. Apps' data is not there:
 Graft storage lives in the host's origin, and the runtime origin holds only the packages the host pushed into each
 app origin's cache (pushed again when missing) and whatever an app keeps in its own origin.
 

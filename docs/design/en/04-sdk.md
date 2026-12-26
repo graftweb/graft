@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:3c9d51f1e939 -->
+<!-- source: ../04-sdk.md sha256:501d268be502 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -67,7 +67,7 @@ const host = await createHost({
     defaultMethodAccess: "host-only", // app methods without allow: callable by the host only (the recommended default)
     maxLiveInstances: 8,              // above it, hibernate by LRU (§SDK.8.4)
     callTimeoutMs: 30_000,
-    readyTimeoutMs: 15_000,
+    readyTimeoutMs: 15_000,           // a frame whose document says nothing for a third of it (no hello from the loader or the app) is loaded again, once, within the same time limit (while a deployment of the runtime origin spreads, a page and the script it names can come from different versions)
     watchdog: { timeoutMs: 10_000, action: "report" }, // the watchdog (§SDK.8.4): no answer to a ping within timeoutMs = unresponsive (0 turns it off); action "terminate" also terminates
     tabMode: "off",                   // which apps host.openTab may open: "off" (default) | appId[] | "all"; an app in a tab has no sandbox (01 §10.4)
     sharedStorage: "acl",             // shared storage domain authorization (03): "declared" | "acl" (default) | (req) => boolean | "r" | "rw" | Promise<…>; anything not declared in the manifest's storage.shared is always refused

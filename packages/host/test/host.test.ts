@@ -296,6 +296,43 @@ describe("instance lifecycle", () => {
     expect(router.detached).toContain(inst.id);
   });
 
+  test("a frame that says nothing is loaded again once, within the same ready timeout", async () => {
+    vi.useFakeTimers();
+    const { host, router, dom } = await setup([app("a")], { readyTimeoutMs: 3000 });
+    const inst = host.mount("a", "box");
+    await vi.advanceTimersByTimeAsync(0);
+    const first = dom.frames[0];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(dom.frames).toHaveLength(1);
+    expect(dom.frames[0]).not.toBe(first);
+    expect(inst.frame).toBe(dom.frames[0]);
+    expect(dom.frames[0]!.container).toBe("box");
+    expect(router.detached).toEqual([inst.id]);
+    expect(router.attached.get(inst.id)?.window).toBe(dom.frames[0]!.contentWindow);
+    // Once only: a second silent frame stays until the ready timeout, which the retry did not extend.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(dom.frames).toHaveLength(1);
+    const failed = expect(inst.ready).rejects.toMatchObject({ code: "E_CRASHED" });
+    await vi.advanceTimersByTimeAsync(501);
+    await failed;
+  });
+
+  test("a frame whose loader or app said hello is not loaded again", async () => {
+    vi.useFakeTimers();
+    for (const role of ["loader", "app"] as const) {
+      const { host, router, dom } = await setup([app("a")], { readyTimeoutMs: 3000 });
+      const inst = host.mount("a", "box");
+      await vi.advanceTimersByTimeAsync(0);
+      const first = dom.frames[0];
+      router.channel(inst.id, { type: "connected", instanceId: inst.id, role, docSeq: 1 });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(dom.frames).toEqual([first]);
+      expect(router.detached).toEqual([]);
+      router.boot(inst.id);
+      await expect(inst.ready).resolves.toBeUndefined();
+    }
+  });
+
   test("hibernate saves the snapshot from onSuspend and resume hands it back", async () => {
     const { host, router, dom } = await setup([app("a")]);
     router.answers.set("graft.lifecycle.suspend", () => ({ cancelled: false, payload: { snapshot: { tab: 2 } }, errors: [] }));

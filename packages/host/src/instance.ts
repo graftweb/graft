@@ -9,6 +9,7 @@ import {
   type EmitResult,
   type EventHandler,
   type FrameLike,
+  type FramePlan,
   type InstalledApp,
   type InstanceId,
   type JsonValue,
@@ -91,6 +92,11 @@ export interface InstanceInit {
 }
 
 const TAB_POLL_MS = 1_000;
+/**
+ * A frame whose document has not said hello after this share of readyTimeoutMs is loaded again, once per boot. While a
+ * deployment of the runtime origin spreads, its page and the script it names can come from different versions.
+ */
+const HELLO_RETRY_SHARE = 1 / 3;
 
 function hasLoadEvents(frame: FrameLike): frame is FrameLike & LoadEvents {
   return typeof (frame as Partial<LoadEvents>).addEventListener === "function";
@@ -138,6 +144,7 @@ export class AppInstance {
   #boot = new Deferred();
   #waiters = new Set<{ resolve: () => void; reject: (e: unknown) => void }>();
   #readyTimer: ReturnType<typeof setTimeout> | undefined;
+  #helloTimer: ReturnType<typeof setTimeout> | undefined;
   #offChannel: Unsubscribe | undefined;
   #snapshot: JsonValue | undefined;
   #bootStart = 0;
@@ -283,25 +290,49 @@ export class AppInstance {
       }
       const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route });
       if (gen !== this.#generation) return;
-      const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? app.name });
-      this.#frame = frame;
-      this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
-      // An iframe has a contentWindow only once it is in the document; its hello comes later, in another task.
-      this.#env.dom.place(frame, container);
-      this.#env.router.attach({
-        instanceId: this.id,
-        appId: this.appId,
-        version: this.#version,
-        window: frame.contentWindow,
-        origin: plan.origin,
-        ...(hasLoadEvents(frame) ? { frame } : {}),
-        context: () => this.#env.context(this),
-      });
-      this.#attached = true;
-      this.#mark("frameCreated");
+      this.#mountFrame(plan, app.name, container);
       this.#armReadyTimer();
+      clearTimeout(this.#helloTimer);
+      this.#helloTimer = setTimeout(() => {
+        if (gen !== this.#generation || this.#state !== "loading" || this.#timings.loaderConnected !== undefined || this.#timings.appConnected !== undefined) return;
+        this.#env.logger.warn("graft: instance " + this.id + " heard nothing from its frame; loading it again");
+        this.#unmountFrame("retry");
+        this.#mountFrame(plan, app.name, container);
+      }, this.#env.policy.readyTimeoutMs * HELLO_RETRY_SHARE);
     } catch (e) {
       if (gen === this.#generation) this.#crash(e instanceof GraftError ? e : new GraftError("E_RUNTIME_UNREACHABLE", String(e), { cause: e }));
+    }
+  }
+
+  #mountFrame(plan: FramePlan, name: string, container: unknown | null): void {
+    const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? name });
+    this.#frame = frame;
+    this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
+    // An iframe has a contentWindow only once it is in the document; its hello comes later, in another task.
+    this.#env.dom.place(frame, container);
+    this.#env.router.attach({
+      instanceId: this.id,
+      appId: this.appId,
+      version: this.#version,
+      window: frame.contentWindow,
+      origin: plan.origin,
+      ...(hasLoadEvents(frame) ? { frame } : {}),
+      context: () => this.#env.context(this),
+    });
+    this.#attached = true;
+    this.#mark("frameCreated");
+  }
+
+  #unmountFrame(reason: string): void {
+    this.#offChannel?.();
+    this.#offChannel = undefined;
+    if (this.#attached) {
+      this.#attached = false;
+      this.#env.router.detach(this.id, reason);
+    }
+    if (this.#frame) {
+      this.#env.dom.remove(this.#frame);
+      this.#frame = null;
     }
   }
 
@@ -584,21 +615,14 @@ export class AppInstance {
   #teardown(reason: string): void {
     this.#unresponsive = false;
     clearTimeout(this.#readyTimer);
-    this.#offChannel?.();
-    this.#offChannel = undefined;
-    if (this.#attached) {
-      this.#attached = false;
-      this.#env.router.detach(this.id, reason);
-    }
-    if (this.#frame) {
-      this.#env.dom.remove(this.#frame);
-      this.#frame = null;
-    }
+    clearTimeout(this.#helloTimer);
+    this.#unmountFrame(reason);
   }
 
   #crash(err: GraftError): void {
     if (!this.live) return;
     clearTimeout(this.#readyTimer);
+    clearTimeout(this.#helloTimer);
     this.#offChannel?.();
     this.#offChannel = undefined;
     if (this.#attached) {
