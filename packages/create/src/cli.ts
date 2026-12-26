@@ -29,7 +29,9 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
         ? "npm run pack      # writes the .graft"
         : r.template === "host"
           ? "npm run dev       # the host, and the runtime origin its apps run on"
-          : "npm run dev       # the app in a simulated host: /__graft/dev\n  npm run build     # writes the .graft";
+          : r.template === "fullstack"
+            ? "npm run dev       # rootstock dev and the app in a simulated host: /__graft/dev\n  npm test          # the backend's unit tests\n  npm run build     # writes the .graft and the .rootstock"
+            : "npm run dev       # the app in a simulated host: /__graft/dev\n  npm run build     # writes the .graft";
     out(`  cd ${rel}\n  npm install\n  ${next}`);
     return 0;
   } catch (e) {

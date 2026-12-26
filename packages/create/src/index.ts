@@ -4,7 +4,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const VERSION = "0.0.0";
-export const TEMPLATES = ["vite-ts", "react", "vue", "svelte", "vanilla", "host"] as const;
+/** The Rootstock packages the fullstack template depends on. */
+export const ROOTSTOCK_VERSION = "0.2.0";
+export const TEMPLATES = ["vite-ts", "react", "vue", "svelte", "vanilla", "host", "fullstack"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 export interface ScaffoldOptions {
@@ -49,7 +51,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<{ dir: string;
   await mkdir(dir, { recursive: true });
   const from = join(templatesDir(), template);
   await cp(from, dir, { recursive: true });
-  const vars: Record<string, string> = { name, id, title: name, graftVersion: VERSION };
+  const vars: Record<string, string> = { name, id, title: name, graftVersion: VERSION, rootstockVersion: ROOTSTOCK_VERSION };
   const written: string[] = [];
   for await (const file of files(dir)) {
     const text = await readFile(file, "utf8");
