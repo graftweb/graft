@@ -28,7 +28,7 @@ The app never holds a credential. It calls `rootstock.fetch` on its host; the ho
 
 The two halves are deployed separately, to the same app id.
 
-- **The backend**: `npm run build`, then `npx rootstock deploy server --url <gateway> --key <admin key>` (or `--tenant` with `--private-key`). It uploads the `.rootstock`, applies the migrations, runs the smoke check and switches over. A host that manages its apps' backends itself uploads the same file with `admin.putPackage` and `admin.deploy` of `@graftweb/rootstock-host`.
+- **The backend**: `npx rootstock deploy server --url <gateway> --key <admin key>` (or `--tenant` with `--private-key`) builds it from `server/` (the same digest as `npm run build`'s), uploads it, applies the migrations, runs the smoke check and switches over; `npx rootstock deploy {{id}}-0.1.0.rootstock …` deploys the built file instead. A host that manages its apps' backends itself uploads the same file with `admin.putPackage` and `admin.deploy` of `@graftweb/rootstock-host`.
 - **The front end**: the host installs `{{id}}-0.1.0.graft` (`host.apps.install` of `@graftweb/host`). Its `rootstock.fetch` must reach the gateway the backend was deployed to.
 - **A Rootstock of your own**: `npx rootstock serve` runs one on workerd, and `npx rootstock deploy-cloudflare --url <public URL>` deploys one to Cloudflare (it needs `wrangler`, logged in). See Rootstock's [operations guide](https://github.com/graftweb/rootstock/blob/main/docs/guide/operations.md).
 
