@@ -27,6 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const children = [];
 process.on("exit", () => { for (const c of children) c.kill(); });
 process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
 
 async function waitFor(url, ms) {
   const end = Date.now() + ms;
@@ -39,8 +40,10 @@ async function waitFor(url, ms) {
 
 const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
 let base;
-async function wd(method, path, body) {
-  const r = await fetch(base + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function wd(method, path, body, timeoutMs = 60000) {
+  const r = await fetch(base + path, {
+    method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+  });
   const j = await r.json();
   if (j.value && j.value.error) throw new Error(j.value.error + ": " + j.value.message);
   return j.value;
@@ -60,7 +63,12 @@ async function inFrame(fn) { try { await toFrame(); return await fn(); } finally
 // ---------------------------------------------------------------- the helpers of history.spec.ts
 
 let obs = {};
-const note = (k, v) => { obs[k] = v; };
+let repeated = new Set();
+/** Records an observation; a key noted again collects its values in a list. */
+const note = (k, v) => {
+  if (!(k in obs)) obs[k] = v;
+  else { obs[k] = [...(repeated.has(k) ? obs[k] : [obs[k]]), v]; repeated.add(k); }
+};
 const settle = (ms = 400) => sleep(ms);
 const path = (u) => { const x = new URL(u); return x.pathname + x.search + x.hash; };
 const url = async () => path(await wd("GET", S("/url")));
@@ -98,8 +106,9 @@ const topBack = (n = 1) => () => exec("history.go(-arguments[0])", [n]).catch(()
 const inApp = (src, args = []) => () => inFrame(() => exec(src, args)).catch((e) => "error: " + e.message);
 const inHost = (src, args = []) => () => exec(src, args);
 const click = (sel) => () => inFrame(async () => { const el = await wd("POST", S("/element"), { using: "css selector", value: sel }); await wd("POST", S("/element/" + el[ELEMENT] + "/click"), {}); });
-const browserBack = () => wd("POST", S("/back"), {}).catch((e) => e.message);
-const browserForward = () => wd("POST", S("/forward"), {}).catch((e) => e.message);
+// safaridriver's Back and Forward wait for a page load: one that only traverses the frame's entries never answers.
+const browserBack = () => wd("POST", S("/back"), {}, 4000).catch((e) => e.message);
+const browserForward = () => wd("POST", S("/forward"), {}, 4000).catch((e) => e.message);
 
 // ---------------------------------------------------------------- the experiments (the same names as history.spec.ts)
 
@@ -245,6 +254,26 @@ test("q5 host-owned history with page.goBack()/goForward()", async () => {
   note("goBack, goBack, goForward", [await step(browserBack, 800), await step(browserBack, 800), await step(browserForward, 800)]);
 });
 
+// Safari's Back skips entries that script added without a user gesture: which of these count as with one?
+const hostClick = async () => { const el = await wd("POST", S("/element"), { using: "css selector", value: "#hpush" }); await wd("POST", S("/element/" + el[ELEMENT] + "/click"), {}); };
+const gesture = {
+  "script pushState in the host (no gesture)": inHost("history.pushState({ host: 'script' }, '', '/h/script' + location.search)"),
+  "click in the host, host pushState": hostClick,
+  "script pushState in the frame (no gesture)": inApp("history.pushState({ g: 0 }, '', '/a/script')"),
+  "click in the frame, frame pushState": click("#push"),
+  "click in the frame, host pushState at once": click("#ask"),
+  "click in the frame, host pushState after 1 s": async () => { await exec("window.askDelay = 1000"); await click("#ask")(); await sleep(1200); },
+  "click in the frame, host pushState after 6 s": async () => { await exec("window.askDelay = 6000"); await click("#ask")(); await sleep(6200); },
+};
+for (const [name, run] of Object.entries(gesture)) {
+  test("q8 browser Back after: " + name, async () => {
+    await open();
+    note("after", await step(run, 700));
+    note("browser Back", await step(browserBack, 900));
+    note("browser Back", await step(browserBack, 900));
+  });
+}
+
 test("q6 Navigation API in the frame: availability and entries()", async () => {
   await open();
   note("host has navigation", await exec("return 'navigation' in window"));
@@ -342,6 +371,7 @@ for (const [name, fn] of tests) {
   // A session per experiment: a new tab with a history of its own, as Playwright's page is.
   session = (await wd("POST", "/session", { capabilities: { alwaysMatch: caps } })).sessionId;
   obs = {};
+  repeated = new Set();
   let status = "passed", error;
   try { await fn(); } catch (e) { status = "failed"; error = String(e.message ?? e).split("\n")[0]; failed++; }
   await wd("DELETE", S("")).catch(() => undefined);

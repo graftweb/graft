@@ -12,8 +12,13 @@ const results = fileURLToPath(new URL("./results/", import.meta.url));
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Ev = Record<string, any>;
 let obs: Record<string, unknown> = {};
-const note = (k: string, v: unknown) => { obs[k] = v; };
-test.beforeEach(() => { obs = {}; });
+let repeated = new Set<string>();
+/** Records an observation; a key noted again collects its values in a list. */
+const note = (k: string, v: unknown) => {
+  if (!(k in obs)) obs[k] = v;
+  else { obs[k] = [...(repeated.has(k) ? (obs[k] as unknown[]) : [obs[k]]), v]; repeated.add(k); }
+};
+test.beforeEach(() => { obs = {}; repeated = new Set(); });
 test.afterEach(({}, info) => {
   mkdirSync(results, { recursive: true });
   appendFileSync(results + info.project.name + ".jsonl", JSON.stringify({ test: info.title, status: info.status, error: info.error?.message?.split("\n")[0], obs }) + "\n");
@@ -190,6 +195,24 @@ test("q4 removing the frame, mounting a new one, then back", async ({ page }) =>
   note("top back() x3", backs);
 });
 
+for (const how of ["appendChild", "moveBefore"]) {
+  test("q4 moving the frame with frame entries: " + how, async ({ page }) => {
+    await open(page);
+    await step(page, inApp(page, () => history.pushState({ n: 1 }, "", "/a/p1")));
+    note("moveBefore supported", await page.evaluate(() => "moveBefore" in Element.prototype));
+    const m = await step(page, inHost(page, (h) => {
+      const box = document.createElement("div");
+      document.body.prepend(box);
+      const f = document.getElementById("app")!;
+      if (h === "moveBefore" && "moveBefore" in box) (box as any).moveBefore(f, null);
+      else box.appendChild(f);
+    }, how), 900);
+    note("after the move", m);
+    note("top back()", await step(page, topBack(page), 700));
+    note("top back()", await step(page, topBack(page), 700));
+  });
+}
+
 /** Host pushState + app replaceState; on the host's popstate, the host sends the route and the app replaceStates and dispatches a PopStateEvent. */
 async function hostOwned(page: Page) {
   await page.evaluate(() => {
@@ -238,6 +261,24 @@ test("q5 host-owned history with page.goBack()/goForward()", async ({ page }) =>
   out.push(await step(page, () => page.goForward({ timeout: 3000 }).catch((e) => e.message.split("\n")[0]), 600));
   note("goBack, goBack, goForward", out);
 });
+
+// Safari's Back skips entries that script added without a user gesture (safari.mjs q8); Playwright's goBack does
+// not go through the browser's Back button logic, so here these only check that the steps work.
+const gesture: Record<string, (page: Page) => () => Promise<unknown>> = {
+  "script pushState in the host (no gesture)": (p) => inHost(p, () => history.pushState({ host: "script" }, "", "/h/script" + location.search)),
+  "click in the host, host pushState": (p) => () => p.click("#hpush"),
+  "script pushState in the frame (no gesture)": (p) => inApp(p, () => history.pushState({ g: 0 }, "", "/a/script")),
+  "click in the frame, frame pushState": (p) => () => app(p)!.click("#push"),
+  "click in the frame, host pushState at once": (p) => () => app(p)!.click("#ask"),
+};
+for (const [name, run] of Object.entries(gesture)) {
+  test("q8 browser Back after: " + name, async ({ page }) => {
+    await open(page);
+    note("after", await step(page, run(page), 700));
+    note("browser Back", await step(page, () => page.goBack({ timeout: 3000 }).catch((e) => e.message.split("\n")[0]), 900));
+    note("browser Back", await step(page, () => page.goBack({ timeout: 3000 }).catch((e) => e.message.split("\n")[0]), 900));
+  });
+}
 
 test("q6 Navigation API in the frame: availability and entries()", async ({ page }) => {
   await open(page);

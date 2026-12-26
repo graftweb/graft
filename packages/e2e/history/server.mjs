@@ -31,6 +31,18 @@ function hostMain(A) {
   };
   window.unmount = () => document.getElementById("app")?.remove();
   window.post = (m) => document.getElementById("app").contentWindow.postMessage(m, A);
+  // Host-owned history on a user gesture in the app: the app asks (an "ask" message from its #ask button), the host
+  // pushState()s after window.askDelay ms and the app replaceState()s.
+  window.askDelay = 0;
+  addEventListener("message", (e) => {
+    if (e.origin !== A || e.data?.t !== "ask") return;
+    setTimeout(() => {
+      history.pushState({ route: e.data.route }, "", "/h/asked" + location.search);
+      log({ t: "host-pushed" });
+      window.post({ type: "route", route: e.data.route, state: null });
+    }, window.askDelay);
+  });
+  document.getElementById("hpush").onclick = () => { history.pushState({ host: "gesture" }, "", "/h/gesture" + location.search); log({ t: "host-pushed" }); };
   window.hostLoads = Number(sessionStorage.getItem("hostLoads") ?? "0") + 1;
   sessionStorage.setItem("hostLoads", String(window.hostLoads));
   const q = new URLSearchParams(location.search);
@@ -50,6 +62,9 @@ function appMain() {
     parent.postMessage(m, "*");
   };
   window.send = send;
+  // A user gesture in the app: #push pushState()s in the frame; #ask asks the host to push (hostMain).
+  document.getElementById("push").onclick = () => { history.pushState({ g: 1 }, "", "/a/gesture"); send({ t: "pushed" }); };
+  document.getElementById("ask").onclick = () => send({ t: "ask", route: "/a/asked" });
   if (location.pathname === "/__graft/init") {
     send({ t: "init" });
     const to = new URLSearchParams(location.search).get("to") ?? "/";
@@ -105,7 +120,8 @@ const page = (title, body, script) =>
   '<!doctype html><meta charset="utf-8"><title>' + title + "</title><body>" + body + "<script>" + script + "</script></body>";
 const appBody =
   '<p>app</p><a id="hash" href="#x">#x</a> <a id="link" href="/a/linked">/a/linked</a> ' +
-  '<form id="form" action="/a/form" method="get"><input name="q" value="1"><button id="submit">submit</button></form>';
+  '<form id="form" action="/a/form" method="get"><input name="q" value="1"><button id="submit">submit</button></form>' +
+  '<button id="push">pushState</button> <button id="ask">ask the host</button>';
 
 createServer((req, res) => {
   const url = new URL(req.url, "http://x");
@@ -119,5 +135,5 @@ createServer((req, res) => {
   }
   if ((req.headers.host ?? "").startsWith("127.0.0.1")) return html(page("app", appBody, "(" + appMain + ")()"));
   if (url.pathname === "/start" || url.pathname === "/elsewhere") return html(page(url.pathname.slice(1), "<p>" + url.pathname + "</p>", ""));
-  return html(page("host", "<h1>host</h1>", "(" + hostMain + ")(" + JSON.stringify(A) + ")"));
+  return html(page("host", '<h1>host</h1><button id="hpush">pushState</button>', "(" + hostMain + ")(" + JSON.stringify(A) + ")"));
 }).listen(port, () => console.log("history experiments: host " + H + ", app " + A));
