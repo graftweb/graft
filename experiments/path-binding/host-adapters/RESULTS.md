@@ -52,4 +52,4 @@ react-router 8.5.5、vue-router 5.7.7 以同一适配器复测，三引擎结果
 | sveltekit | `sveltekit/src/routes/products/adapter.js`：kitAdapter；`+layout.svelte` |
 | angular | `angular/src/app/adapter.ts`：angularAdapter；`app.routes.ts`、`app.config.ts` |
 
-`tests/navapi.spec.mjs` 单独复现 WebKit 中 Navigation API 取消遍历后的失步。原始结果在 `tests/results/*.json`（不入库），`node tests/summary.mjs [过滤]` 打印摘要。
+`tests/navapi.spec.mjs` 单独复现 WebKit 中 Navigation API 取消遍历后的失步。真实 Safari 27.3（macOS 27.3，safaridriver，push 由带用户手势的点击产生）中同样复现：traverse 的 navigate 事件可取消，`preventDefault()` 后 URL 与 `navigation.currentEntry.index` 不变，但解除阻止后的下一次后退（浏览器后退或 `history.back()`）越过目标条目，落到更早的条目；不阻止时后退正常。在被阻止的遍历上调用 WebDriver Back 会让 safaridriver 一直等待（会话挂住）。原始结果在 `tests/results/*.json`（不入库），`node tests/summary.mjs [过滤]` 打印摘要。
