@@ -12,7 +12,7 @@ import { allowFor, sandboxFor } from "@graftweb/host";
 import { buildCsp, embeddedCsp, requestedGrant } from "@graftweb/host/internal";
 import { formatIssues } from "@graftweb/pack";
 import { packDirectory } from "@graftweb/pack/node";
-import { validateManifest } from "@graftweb/protocol";
+import { validateManifest } from "@graftweb/protocol/manifest";
 import { isDocumentType } from "@graftweb/runtime/node";
 import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";

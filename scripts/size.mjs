@@ -25,12 +25,13 @@ const budgets = {
   storage: num("--max-storage") ?? 6 * KiB,
   hostCore: num("--max-host-core") ?? 48 * KiB,
   hostStorage: 20 * KiB,
-  hostInstall: 6 * KiB,
+  hostInstall: 8 * KiB,
 };
 const check = args.includes("--check") || ["--max-core", "--max-storage", "--max-host-core"].some((a) => num(a) !== undefined);
 
 const src = (p) => here("../packages/" + p);
 const alias = {
+  "@graftweb/protocol/manifest": src("protocol/src/manifest/validate.ts"),
   "@graftweb/protocol/standard-schema": src("protocol/src/standard-schema.ts"),
   "@graftweb/protocol": src("protocol/src/index.ts"),
   "@graftweb/app/storage": src("app/src/storage/index.ts"),

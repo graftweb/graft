@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
-import {
-  decodePathname, globToRegExpSource, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, manifestSchema, resolveRoute, validateManifest,
-} from "../src/manifest/index.js";
+import { decodePathname, globToRegExpSource, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, resolveRoute } from "../src/manifest/index.js";
+import { manifestSchema, validateManifest } from "../src/manifest/validate.js";
 import type { CompiledRoutes } from "../src/manifest/index.js";
 
 const ok = (input: unknown, files?: string[]) => {

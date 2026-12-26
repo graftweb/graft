@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { resolveRoute, validateManifest } from "../src/manifest/index.js";
+import { resolveRoute } from "../src/manifest/index.js";
+import { validateManifest } from "../src/manifest/validate.js";
 import type { CompiledRoutes, RouteResult } from "../src/manifest/index.js";
 import vectors from "./route-vectors.json";
 import compiledVectors from "./route-vectors.compiled.json";

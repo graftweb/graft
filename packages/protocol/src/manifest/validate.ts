@@ -1,26 +1,17 @@
 import { NAME_PATTERN as NAME } from "../names.js";
+import { ALLOWED_HEADERS, APP_ID, CSP_DIRECTIVES, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, parseSize } from "./constants.js";
 import { compileRewriteSource, globToRegExpSource, rewriteParams } from "./routes.js";
 import type { CompiledHeaderRule, GraftManifest, ManifestIssue, ResolvedManifest } from "./types.js";
 
-export const MANIFEST_SCHEMA_URL = "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json";
-/** Former $schema URLs: still accepted, with a warning; graft.dev is not Graft's domain. */
-export const LEGACY_MANIFEST_SCHEMA_URLS = ["https://graft.dev/schema/graft.v1.json"];
-export const MANIFEST_FILE = "/graft.json";
+// The @graftweb/protocol/manifest entry: validation stays out of the package entry, so that bundlers which split by
+// file (esbuild) keep it out of every chunk that imports the entry (docs/design/04 §SDK.2).
+export { manifestSchema } from "./schema.js";
 
-/** appId: [a-z0-9.-], 3–128 characters, starting and ending with a letter or digit, no "--" (kept for derived ids). */
-export const APP_ID = /^[a-z0-9](?:[a-z0-9.-]{1,126})[a-z0-9]$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const USE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*(\.\*)?$/i;
 /** Shared storage domain names: "<namespace>/<name>" (docs/design/03 §3.3.2). */
 const SHARED_NAME = /^[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9._-]*$/i;
 const FEATURE = /^[a-z][a-z0-9-]*$/;
-
-/** Headers an app may set on its files; security headers are Graft's (docs/design/01 §2.4). */
-export const ALLOWED_HEADERS = ["content-type", "cache-control", "content-language", "content-disposition", "link", "x-robots-tag"];
-/** CSP directives an app may ask to widen; the host decides what it grants. */
-export const CSP_DIRECTIVES = [
-  "connect-src", "img-src", "media-src", "font-src", "style-src", "script-src", "worker-src", "frame-src", "manifest-src", "object-src",
-];
 
 const KNOWN = new Set([
   "$schema", "graft", "id", "version", "name", "description", "icon", "entry", "routes", "headers", "csp", "permissions", "storage",
@@ -37,19 +28,6 @@ export type ValidateResult =
   | { ok: false; issues: ManifestIssue[] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** Parses a size such as 200MB, "1.5 GiB" or a number of bytes. */
-export function parseSize(v: string | number): number | null {
-  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|kib|mb|mib|gb|gib|tb|tib)?\s*$/i.exec(v);
-  if (!m) return null;
-  const n = Number(m[1]);
-  const unit = (m[2] ?? "b").toLowerCase();
-  const mul: Record<string, number> = {
-    b: 1, kb: 1e3, kib: 1024, mb: 1e6, mib: 1024 ** 2, gb: 1e9, gib: 1024 ** 3, tb: 1e12, tib: 1024 ** 4,
-  };
-  return Math.floor(n * mul[unit]!);
-}
 
 /** Validates a parsed graft.json, fills in defaults and compiles its rules (docs/design/01 §2.4). */
 export function validateManifest(input: unknown, opts: ValidateOptions = {}): ValidateResult {

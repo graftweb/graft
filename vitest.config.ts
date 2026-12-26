@@ -15,6 +15,7 @@ export default defineConfig({
       { find: /^@graftweb\/pack\/hash$/, replacement: path("pack/src/hash.ts") },
       { find: /^@graftweb\/runtime\/node$/, replacement: path("runtime/src/node.ts") },
       { find: /^@graftweb\/app\/storage$/, replacement: path("app/src/storage/index.ts") },
+      { find: /^@graftweb\/protocol\/manifest$/, replacement: path("protocol/src/manifest/validate.ts") },
       { find: /^@graftweb\/protocol\/standard-schema$/, replacement: path("protocol/src/standard-schema.ts") },
       { find: /^@graftweb\/protocol$/, replacement: src("protocol") },
       { find: /^@graftweb\/app$/, replacement: src("app") },
