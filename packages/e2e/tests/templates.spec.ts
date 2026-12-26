@@ -76,7 +76,8 @@ test.describe("host template", () => {
   });
 });
 
-// The Rootstock packages come from a built checkout (ROOTSTOCK_DIR) until the release the template depends on.
+// The Rootstock packages come from a built checkout (ROOTSTOCK_DIR) of the release the template depends on, so that
+// the Graft packages they import are the workspace's.
 const rootstockDir = process.env.ROOTSTOCK_DIR;
 const ROOTSTOCK_PACKAGES = { worker: "rootstock", cli: "rootstock-cli", graft: "rootstock-graft", host: "rootstock-host", protocol: "rootstock-protocol", server: "rootstock-server" };
 

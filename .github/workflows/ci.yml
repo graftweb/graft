@@ -39,11 +39,12 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: packages/e2e
-      # The fullstack template's test runs rootstock dev from Rootstock's main branch, until the release of the
-      # Rootstock packages the template depends on.
+      # The fullstack template's test runs rootstock dev from a built checkout of the Rootstock release the template
+      # depends on, so that its Graft packages are the workspace's.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: graftweb/rootstock
+          ref: v0.2.0
           path: .rootstock
           persist-credentials: false
       - run: npm ci && npm run build
