@@ -1,0 +1,15 @@
+import fs from "node:fs";
+const load = (t) => { try { return JSON.parse(fs.readFileSync("results-" + t + ".json")); } catch { return {}; } };
+const sets = { final: load("final"), base: load("base3"), baseng: load("base-ng"), nonav: load("nonav"), noseed: load("ab-noseed"), nolength: load("ab-nolength"), nogo: load("ab-nogo") };
+const base = { ...sets.base, ...sets.baseng };
+const cell = (r) => { if (!r) return "–"; const bad = r.rec.filter((x) => !x.ok); return bad.length ? "❌ " + bad.map((x) => x.step).join("、") : "✅ " + r.rec.length; };
+const apps = Object.keys(sets.final);
+const E = ["chromium", "firefox", "webkit"];
+let md = "| 路由 | 绑定 Chromium | 绑定 Firefox | 绑定 WebKit | 原生（无 Host）C / F / W |\n|---|---|---|---|---|\n";
+for (const a of apps) md += "| " + a + " | " + E.map((e) => cell(sets.final[a]?.[e])).join(" | ") + " | " + E.map((e) => cell(base[a]?.[e])).join(" / ") + " |\n";
+md += "\n\n| 路由 | 无 Navigation API（回退路径）C / F / W |\n|---|---|\n";
+for (const a of apps) md += "| " + a + " | " + E.map((e) => cell(sets.nonav[a]?.[e])).join(" / ") + " |\n";
+md += "\n\n| 路由 | 去掉同步 state 种子（C） | 去掉虚拟 history.length（C） | 不转发 back/go（C / F / W） |\n|---|---|---|---|\n";
+for (const a of apps) md += "| " + a + " | " + cell(sets.noseed[a]?.chromium) + " | " + cell(sets.nolength[a]?.chromium) + " | " + E.map((e) => cell(sets.nogo[a]?.[e])).join(" / ") + " |\n";
+fs.writeFileSync("matrix.md", md);
+console.log(md);

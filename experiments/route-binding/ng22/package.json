@@ -1,0 +1,1 @@
+{"name":"ng22","private":true,"type":"module","dependencies":{"@angular/common":"^22.3.4","@angular/compiler":"^22.3.4","@angular/core":"^22.3.4","@angular/platform-browser":"^22.3.4","@angular/router":"^22.3.4","rxjs":"^7.8.2","vite":"^6.4.6","zone.js":"^0.16.4"}}

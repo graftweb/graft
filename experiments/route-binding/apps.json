@@ -1,0 +1,96 @@
+{
+ "rr6": {
+  "port": 5201,
+  "dir": "apps/dist/rr6",
+  "guard": true
+ },
+ "rr7": {
+  "port": 5202,
+  "dir": "apps/dist/rr7",
+  "guard": true
+ },
+ "rr7-decl": {
+  "port": 5203,
+  "dir": "apps/dist/rr7-decl"
+ },
+ "rr8": {
+  "port": 5204,
+  "dir": "apps/dist/rr8",
+  "guard": true
+ },
+ "tanstack": {
+  "port": 5205,
+  "dir": "apps/dist/tanstack",
+  "guard": true
+ },
+ "vue": {
+  "port": 5206,
+  "dir": "apps/dist/vue",
+  "guard": true
+ },
+ "vue-hash": {
+  "port": 5207,
+  "dir": "apps/dist/vue-hash",
+  "guard": true,
+  "hash": true
+ },
+ "solid": {
+  "port": 5208,
+  "dir": "apps/dist/solid",
+  "guard": true
+ },
+ "preact-iso": {
+  "port": 5209,
+  "dir": "apps/dist/preact-iso"
+ },
+ "wouter-preact": {
+  "port": 5210,
+  "dir": "apps/dist/wouter-preact"
+ },
+ "angular": {
+  "port": 5211,
+  "dir": "apps/dist/angular",
+  "guard": true
+ },
+ "hash": {
+  "port": 5212,
+  "dir": "apps/dist/hash",
+  "hash": true
+ },
+ "mpa": {
+  "port": 5213,
+  "dir": "apps/dist/mpa",
+  "mpa": true
+ },
+ "sveltekit": {
+  "port": 5214,
+  "dir": "sveltekit/build",
+  "guard": true,
+  "fallback": "200.html"
+ },
+ "next": {
+  "port": 5215,
+  "dir": "next/out",
+  "fallback": "index.html"
+ },
+ "nuxt": {
+  "port": 5216,
+  "dir": "nuxt/.output/public",
+  "guard": true,
+  "fallback": "200.html"
+ },
+ "preact-iso-navapi": {
+  "port": 5217,
+  "dir": "apps/dist/preact-iso-navapi"
+ },
+ "angular22": {
+  "port": 5218,
+  "dir": "ng22/dist/ng22",
+  "guard": true
+ },
+ "angular22-navapi": {
+  "port": 5219,
+  "dir": "ng22/dist/ng22-navapi",
+  "guard": true
+ }
+}

@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>rb host</title>
+<style>body{margin:0;font:14px system-ui}header{padding:6px;background:#eee}iframe{border:0;width:100%;height:600px}</style>
+<header>host: <span id="hurl"></span> · len <span id="hlen"></span> · <a id="away" href="/elsewhere">away</a></header>
+<div id="slot"></div>
+<script>
+/* Route binding prototype, Host side (mock). Path /h/<app>/<sub route> binds <app>; the host owns the history. */
+const ports = JSON.parse(document.querySelector("meta[name=rb-ports]")?.content || "{}");
+const [, , app] = location.pathname.split("/");
+const base = "/h/" + app;
+const appOrigin = "http://127.0.0.1:" + ports[app];
+const sub = () => (location.pathname.slice(base.length) || "/") + location.search + location.hash;
+const rb = () => (history.state && history.state.rb) || null;
+const show = () => { hurl.textContent = location.pathname + location.search + location.hash; hlen.textContent = history.length; };
+const events = (window.__hostLog = []);
+const frame = document.createElement("iframe");
+const params = new URLSearchParams(location.search);
+frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+const idx = () => (rb() && typeof rb().i === "number" ? rb().i : history.length - 1);
+// Lab only: localStorage "rb-ablate" turns single shim features off ("noseed", "nolength", "nogo", comma separated).
+const ablate = (localStorage.getItem("rb-ablate") || "").split(",").filter(Boolean);
+frame.name = params.has("noshim") ? "" : JSON.stringify({ rb: { route: sub(), state: rb() && !ablate.includes("noseed") ? rb().state : null, i: idx(), length: history.length, ablate } });
+frame.src = appOrigin + sub();
+slot.appendChild(frame);
+const post = (m) => frame.contentWindow.postMessage({ rb: 1, ...m }, appOrigin);
+const entry = (route, state, extra) => ({ rb: { route, state: state === undefined ? null : state, ...extra } });
+const syncApp = () => post({ t: "sync", i: idx(), length: history.length });
+addEventListener("message", (e) => {
+  if (e.source !== frame.contentWindow || e.origin !== appOrigin) return;
+  const m = e.data;
+  if (!m || m.rb !== 1) return;
+  events.push(m.t + " " + (m.route ?? m.delta));
+  if (m.t === "push") {
+    if (m.from) history.replaceState({ rb: { ...(rb() || entry(sub(), null).rb), scroll: m.from } }, "");
+    history.pushState(entry(m.route, m.state, { i: history.length }), "", base + m.route);
+    history.replaceState({ rb: { ...rb(), i: history.length - 1 } }, "");
+    syncApp();
+  } else if (m.t === "ready" && pendingPop && m.route !== pendingPop.route && !pendingPop.retried) {
+    // A document that started loading before the latest traversal (MPA, rapid back): the host entry wins.
+    pendingPop.retried = true;
+    syncApp();
+    post({ t: "pop", ...pendingPop.msg });
+    return show();
+  } else if (m.t === "replace" || m.t === "ready") {
+    if (m.t === "ready") pendingPop = null;
+    const keep = rb() && rb().route === m.route ? rb() : {};
+    if (m.t === "ready") syncApp();
+    if (m.t === "ready" && m.route === sub() && rb()) return show();
+    history.replaceState(entry(m.route, m.state, { i: idx(), ...(keep.scroll ? { scroll: keep.scroll } : {}) }), "", base + m.route);
+  } else if (m.t === "go") {
+    history.go(m.delta);
+  }
+  show();
+});
+let pendingPop = null;
+addEventListener("popstate", () => {
+  const r = rb();
+  const route = r ? r.route : sub();
+  events.push("popstate " + route);
+  const msg = { t: "pop", route, state: r ? r.state : null, scroll: r && r.scroll, i: idx(), length: history.length };
+  pendingPop = { route, msg };
+  post(msg);
+  show();
+});
+show();
+</script>
