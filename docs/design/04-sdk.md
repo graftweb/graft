@@ -64,7 +64,7 @@ const host = await createHost({
     defaultMethodAccess: "host-only", // 未声明 allow 的 App 方法：仅 Host 可调（推荐默认）
     maxLiveInstances: 8,              // 超出时按 LRU 休眠（§SDK.8.4）
     callTimeoutMs: 30_000,
-    readyTimeoutMs: 15_000,
+    readyTimeoutMs: 15_000,           // 框架里的文档在其 1/3 内一声不响（加载器与 App 都没有 hello）时，重新加载框架一次，不延长期限（运行域部署切换期间，页面与它引用的脚本可能来自不同版本）
     watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
     tabMode: "off",                   // host.openTab 允许哪些 App："off"（默认）| appId[] | "all"；标签页里的 App 没有 sandbox（01 §10.4）
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
