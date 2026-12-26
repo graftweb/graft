@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { decodePathname, globToRegExpSource, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, parseSize, resolveRoute } from "../src/manifest/index.js";
-import { manifestSchema, validateManifest } from "../src/manifest/validate.js";
+import { compiledPatternProblem, manifestSchema, patternProblem, validateManifest } from "../src/manifest/validate.js";
+import { compileRewriteSource } from "../src/manifest/routes.js";
+import compiledVectors from "./route-vectors.compiled.json";
 import type { CompiledRoutes } from "../src/manifest/index.js";
 
 const ok = (input: unknown, files?: string[]) => {
@@ -99,6 +101,42 @@ describe("validateManifest", () => {
   test("rewrite destinations must use defined params", () => {
     expect(codes({ graft: 1, id: "com.acme", version: "1.0.0", routes: { rewrites: [{ source: "/a/:x", destination: "/b/:y" }] } }))
       .toContain("routes.rewrites.0.destination:param");
+  });
+});
+
+describe("path pattern limits", () => {
+  const base = { graft: 1, id: "com.acme", version: "1.0.0" };
+  const accepted = ["/assets/**", "/**/*.js", "/**/*.min.*", "/**/a*b*c", "/a**b", "/x/?/*.d"];
+  const rejected = ["/*a*a*b", "/**a**a**b", "/**/**/**b", "/" + "a".repeat(256)];
+
+  test("globs and rewrite sources that could backtrack for long are rejected", () => {
+    for (const g of accepted) expect(codes({ ...base, routes: { exclude: [g] }, headers: [{ source: g, headers: {} }] })).toEqual([]);
+    for (const g of rejected) {
+      expect(codes({ ...base, routes: { exclude: [g] } })).toContain("routes.exclude.0:pattern-limit");
+      expect(codes({ ...base, headers: [{ source: g, headers: {} }] })).toContain("headers.0.source:pattern-limit");
+    }
+    expect(codes({ ...base, routes: { rewrites: [{ source: "/docs/:rest*", destination: "/d.html" }, { source: "/:a+/:b+/:c+", destination: "/x" }] } }))
+      .toEqual(["routes.rewrites.1.source:pattern-limit"]);
+    const many = Array.from({ length: 65 }, (_, i) => ({ source: "/f" + i, headers: {} }));
+    expect(codes({ ...base, headers: many })).toEqual(["headers:pattern-limit"]);
+  });
+
+  test("the compiled check agrees with the source check", () => {
+    for (const g of [...accepted, ...rejected.slice(0, 3)]) expect(compiledPatternProblem(globToRegExpSource(g))).toBe(patternProblem(g));
+    for (const s of ["/docs/:rest*", "/u/:id", "/:a+/:b+/:c+", "/**/:x+"]) expect(compiledPatternProblem(compileRewriteSource(s))).toBe(patternProblem(s));
+    expect(compiledPatternProblem("^(a+)+$")).toBe("not a compiled path pattern");
+    const compiled = (compiledVectors as Array<{ compiled: CompiledRoutes }>).flatMap((v) => [...v.compiled.exclude, ...v.compiled.rewrites.map((r) => r.source)]);
+    expect(compiled.length).toBeGreaterThan(0);
+    for (const s of compiled) expect(compiledPatternProblem(s)).toBeNull();
+  });
+
+  test("what is accepted matches a long path that does not match quickly", () => {
+    const paths = ["a", "a/", "aa/", "ab/"].flatMap((u) => { const s = "/" + u.repeat(Math.ceil(1020 / u.length)).slice(0, 1020); return [s, s + "/", s + "c"]; });
+    const worst = ["/**a**/*b", "/**/**a*b", "/**a/**a/*a", "/*a*/a**b"];
+    for (const g of worst) expect(patternProblem(g)).toBeNull();
+    const t = performance.now();
+    for (const g of worst) { const re = new RegExp(globToRegExpSource(g)); for (const p of paths) re.test(p); }
+    expect(performance.now() - t).toBeLessThan(500);
   });
 });
 

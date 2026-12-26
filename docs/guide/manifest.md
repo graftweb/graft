@@ -47,6 +47,8 @@ A manifest **asks**; the host **decides**. Permissions, CSP additions, shared st
 
 The app is served at the root of its origin, so absolute paths (`/assets/app.js`) work.
 
+Path patterns (`routes.exclude`, rewrite sources, header sources) become regular expressions, so they are bounded: each is at most 256 characters, with at most 2 wildcards in one segment, 3 in all, and 2 that cross segments (`**`, `:name*`, `:name+`). Each list has at most 64 rules. A pattern over these limits fails validation with `pattern-limit`. Write several simple patterns instead of one complex one.
+
 ## Capabilities
 
 | Field | | Default |

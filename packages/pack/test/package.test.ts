@@ -76,6 +76,12 @@ describe("importPackage", () => {
     expect(r.index.createdAt).toBe("1970-01-01T00:00:00.000Z");
   });
 
+  test("path patterns that could hang the install are refused", async () => {
+    const r = await importPackage({ files: { "graft.json": manifest({ headers: [{ source: "/*a*a*a*a*a*a*b", headers: { "Content-Type": "text/plain" } }] }), ["a".repeat(200)]: "x" } });
+    expect(r.ok).toBe(false);
+    expect(r.issues.map((i) => i.code)).toContain("pattern-limit");
+  });
+
   test("the content hash depends on content only", async () => {
     const files = { "graft.json": manifest(), "index.html": "a" };
     const a = await importPackage({ files }, { now: () => new Date(0) });
