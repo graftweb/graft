@@ -80,10 +80,11 @@ async function scenario(page, name, a, rec) {
     rec.push({ step: "scroll restored", ok: y > 1000, got: y, info: true });
   }
   if (a.hash && name === "hash") {
+    // A fresh push first, so that no forward entry is left and the length grows by one.
+    await click("#to-b"); await settle("/b");
     const l1 = await len();
-    // At /long with one forward entry: a push drops it, so the length stays the same.
-    await click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: l1 });
-    await page.goBack(); await check("back from location.hash", { where: "/long", host: P("/long") });
+    await click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: l1 + 1 });
+    await page.goBack(); await check("back from location.hash", { where: "/b", host: P("/b") });
   }
   const log = await appFrame(page).evaluate(() => window.__rb && window.__rb.log.slice(-40)).catch(() => null);
   return log;

@@ -136,27 +136,32 @@ async function scenario(name, a, rec) {
     await check("in-app go(-2)", { where: start, host: startHost });
   }
   if (!a.mpa) {
-    await click("#to-long"); await waitWhere("/long");
+    // Routers finish a navigation (scroll to top included) a little after rendering it.
+    await click("#to-long"); await waitWhere("/long"); await sleep(500);
     // The link sits at the bottom of the long page; bring it into the frame's view first (safaridriver does not scroll
     // inside frames), which leaves the frame scrolled well past 1000.
+    // safaridriver's click does not reach a link scrolled into view inside the frame, so this one is a script click
+    // (it still counts as the input that starts the navigation for the shim; back is history.back(), which skips
+    // nothing).
     const before = await frameExec("window.scrollTo(0, 1500); document.getElementById('long-to-a').scrollIntoView({ block: 'center' }); return [window.scrollY, document.documentElement.scrollHeight, innerHeight, location.pathname]");
     await sleep(200);
-    await click("#long-to-a");
+    const atClick = await frameExec("var y = window.scrollY; document.getElementById('long-to-a').click(); return y");
+    if (process.env.WD_DEBUG) console.log("     scrollY at click", atClick);
     const left = (await waitWhere("/a")) === "/a";
     await sleep(300);
     await back(); await waitWhere("/long"); await sleep(600);
+    if (process.env.WD_DEBUG) { await top(); console.log("     host entry", await exec("return JSON.stringify(history.state)")); console.log("     app log", JSON.stringify(await frameExec("return window.__rb.log.slice(-6)"))); }
     const y = await frameExec("return window.scrollY");
     const ok = left && (await where()) === "/long" && y > 1000;
     rec.push({ step: "scroll restored", ok, got: y, before, left, info: true });
     console.log("   ", ok ? "ok  " : "FAIL", "scroll restored", JSON.stringify({ y, before, left }));
   }
   if (a.hash && name === "hash") {
+    // A fresh push first, so that no forward entry is left and the length grows by one.
+    await click("#to-b"); await settle("/b");
     const l1 = await len();
-    const from = await where();
-    const fromHost = await hostSub();
-    const hasForward = from === "/long"; // the scroll step left /a as a forward entry
-    await click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: hasForward ? l1 : l1 + 1 });
-    await back(); await check("back from location.hash", { where: from, host: fromHost });
+    await click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: l1 + 1 });
+    await back(); await check("back from location.hash", { where: "/b", host: P("/b") });
   }
   return frameExec("return window.__rb ? window.__rb.log.slice(-40) : null").catch(() => null);
 }
