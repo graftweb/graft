@@ -1,4 +1,4 @@
-<!-- source: ../01-package-loading.md sha256:2b29f7f8e4f4 -->
+<!-- source: ../01-package-loading.md sha256:f11843f195f9 -->
 > English translation of [01-package-loading.md](../01-package-loading.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 01 · App packages, loading and the runtime origin
@@ -195,6 +195,7 @@ Plain static hosting is enough (Cloudflare Pages / Netlify / Nginx / S3+CDN):
 - /__graft/sw.js: Service-Worker-Allowed: / (so that a script outside the root directory can register the root scope). Where the hosting platform cannot set response headers, put it at /graft-sw.js instead (reserving one more root path name).
 - Fallback (catch-all): any path without a matching file returns the loader page (200). Cloudflare Pages and Workers static assets use index.html at the site root (both return it for unmatched paths); Netlify uses a rewrite in netlify.toml (existing files take precedence); do not write a /* rewrite in _redirects on Cloudflare Pages — Pages applies redirects before looking for files, and would hide every file.
 - The Graft build produces this whole directory (including _headers, index.html, netlify.toml and an nginx.conf example), and every deployment's response headers come from the same table, packages/runtime/deploy/headers.mjs; the dev server plugin provides a local runtime origin (9.3).
+- A release's site also carries the previous release's own hashed files (init-<hash>.js and sdk/chunks/*, previous in site.json; packages/runtime/previous.json pins its version and integrity): during a deployment and after it, the files that old loader pages and old app SDKs ask for still exist on the new version. Each version on Cloudflare Workers serves only its own static assets, so without this they would get 404.
 - The public runtime origin graftrun.top is deployed on Cloudflare Workers: static assets + a tiny Worker (mapping the catch-all and setting response headers, packages/runtime/deploy/cloudflare), with a proxied wildcard DNS record and a *.graftrun.top route.
 
 frame-ancestors is sent twice: by the static server on the loader page, and by the SW on every app HTML response (taken from env.hostOrigins).

@@ -3,6 +3,7 @@ import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { carryPrevious } from "./carry.mjs";
 import { COMMON, RULES, loaderHeaders } from "./deploy/headers.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -70,6 +71,12 @@ await writeFile(out + "netlify.toml", [
 await writeFile(out + ".assetsignore", ["_headers", "netlify.toml", "nginx.conf.example", ""].join("\n"));
 await writeFile(out + "nginx.conf.example", (await readFile(here("./deploy/nginx.conf.example"), "utf8")).replace("__LOADER__", loaderName));
 
+// The hashed files of the release before (GRAFT_RUNTIME_PREVIOUS: the root of its @graftweb/runtime package, set by
+// scripts/release/build-assets.sh). While a deployment replaces that release, and after it, pages and SDKs of the old
+// one still ask for their loader and chunks; Cloudflare Workers serve only the assets of their own version.
+const previous = process.env.GRAFT_RUNTIME_PREVIOUS ? await carryPrevious(process.env.GRAFT_RUNTIME_PREVIOUS, out) : undefined;
+
 const sizes = { loader: loader.length, sw: sw.length, early: early.length, sdk: sdk.length };
-await writeFile(here("./dist/site.json"), JSON.stringify({ loader: "/__graft/" + loaderName, sizes, sdkChunks }, null, 2) + "\n");
+await writeFile(here("./dist/site.json"), JSON.stringify({ loader: "/__graft/" + loaderName, sizes, sdkChunks, ...(previous ? { previous } : {}) }, null, 2) + "\n");
 console.log("runtime site:", JSON.stringify(sizes));
+

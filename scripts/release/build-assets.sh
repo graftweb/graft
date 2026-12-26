@@ -11,6 +11,9 @@ cd "$root"
 
 node scripts/release/version.mjs "$version"
 npm install --no-audit --no-fund
+# The runtime origin's site also carries the hashed files of the release before (packages/runtime/previous.json).
+GRAFT_RUNTIME_PREVIOUS="$(node scripts/release/previous-runtime.mjs "$version" "$(mktemp -d)")"
+export GRAFT_RUNTIME_PREVIOUS
 npm run build
 npm run typecheck
 npm test
