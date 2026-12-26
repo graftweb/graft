@@ -6,6 +6,7 @@
 //   node safari.mjs --apps rr7,vue --ablate nonav     # the shim's fallback path (no Navigation API)
 //   node safari.mjs --label ios-26 --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
 //   node safari.mjs --driver-cmd /path/to/chromedriver --capabilities '{"browserName":"chrome"}'
+//   node safari.mjs --ui-back                         # WebDriver Back/Forward (Safari's own button) instead of history.back()
 //
 // Starts server.mjs itself unless --no-server. Writes results-<label>.json next to this file.
 import { spawn } from "node:child_process";
@@ -19,6 +20,7 @@ const flag = (name) => argv.includes("--" + name);
 const apps = JSON.parse(fs.readFileSync(here("./apps.json"), "utf8"));
 const only = opt("apps", "rr7,vue,sveltekit,solid,angular,next,hash,mpa").split(",");
 const label = opt("label", "safari");
+const uiBack = flag("ui-back");
 const ablate = opt("ablate", "");
 const caps = JSON.parse(opt("capabilities", '{"browserName":"safari"}'));
 const driverCmd = opt("driver-cmd", "/usr/bin/safaridriver");
@@ -42,6 +44,7 @@ let sid;
 async function wd(method, path, body) {
   const r = await fetch(driverUrl + "/session" + (sid ? "/" + sid : "") + path, {
     method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(method + " " + path + ": " + (j.value?.error || r.status) + " " + (j.value?.message || "").split("\n")[0]);
@@ -82,8 +85,11 @@ async function scenario(name, a, rec) {
   };
   const click = (css) => inFrame(async () => { const e = await find(css); await wd("POST", "/element/" + e[ELEM] + "/click", {}); });
   const frameExec = (s) => inFrame(() => exec(s));
-  const back = async () => { await top(); await wd("POST", "/back", {}); };
-  const forward = async () => { await top(); await wd("POST", "/forward", {}); };
+  // By default the host page's history.back()/forward(): safaridriver's Back waits for a page load, and a traversal
+  // that loads nothing can leave the session stuck (Safari then has to be quit). --ui-back uses WebDriver Back/Forward,
+  // which is Safari's own back button (it skips entries added without user interaction).
+  const back = async () => { await top(); if (uiBack) await wd("POST", "/back", {}); else await exec("history.back()"); };
+  const forward = async () => { await top(); if (uiBack) await wd("POST", "/forward", {}); else await exec("history.forward()"); };
 
   await wd("POST", "/url", { url: HOST + "/elsewhere" });
   await exec("localStorage.setItem('rb-ablate', arguments[0])", ablate);
@@ -155,8 +161,8 @@ const created = await fetch(driverUrl + "/session", { method: "POST", headers: {
 if (!created.value?.sessionId) throw new Error("no session: " + JSON.stringify(created.value).slice(0, 300));
 sid = created.value.sessionId;
 const browser = created.value.capabilities?.browserName + " " + created.value.capabilities?.browserVersion;
-console.log(browser, "· ablate:", ablate || "none");
-const results = { browser, ablate, apps: {} };
+console.log(browser, "· ablate:", ablate || "none", "· back:", uiBack ? "WebDriver Back" : "history.back()");
+const results = { browser, ablate, back: uiBack ? "webdriver" : "script", apps: {} };
 let failed = 0;
 for (const name of only) {
   console.log("==", name);
