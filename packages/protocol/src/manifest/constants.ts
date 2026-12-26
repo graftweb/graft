@@ -17,7 +17,8 @@ export const CSP_DIRECTIVES = [
 /** Parses a size such as 200MB, "1.5 GiB" or a number of bytes. */
 export function parseSize(v: string | number): number | null {
   if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|kib|mb|mib|gb|gib|tb|tib)?\s*$/i.exec(v);
+  // Trimmed first: \s* at both ends of the pattern backtracks polynomially on long runs of spaces.
+  const m = /^(\d+(?:\.\d+)?)\s*(b|kb|kib|mb|mib|gb|gib|tb|tib)?$/i.exec(v.trim());
   if (!m) return null;
   const n = Number(m[1]);
   const unit = (m[2] ?? "b").toLowerCase();

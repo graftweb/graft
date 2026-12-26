@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { decodePathname, globToRegExpSource, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, resolveRoute } from "../src/manifest/index.js";
+import { decodePathname, globToRegExpSource, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, parseSize, resolveRoute } from "../src/manifest/index.js";
 import { manifestSchema, validateManifest } from "../src/manifest/validate.js";
 import type { CompiledRoutes } from "../src/manifest/index.js";
 
@@ -9,6 +9,22 @@ const ok = (input: unknown, files?: string[]) => {
   return r.manifest;
 };
 const codes = (input: unknown, files?: string[]) => validateManifest(input, files ? { files } : {}).issues.map((i) => i.path + ":" + i.code);
+
+describe("parseSize", () => {
+  test("numbers, units and spaces", () => {
+    expect(parseSize(1024)).toBe(1024);
+    expect(parseSize("200MB")).toBe(200e6);
+    expect(parseSize(" 1.5 GiB ")).toBe(1.5 * 1024 ** 3);
+    expect(parseSize("12 parsecs")).toBeNull();
+    expect(parseSize(-1)).toBeNull();
+  });
+  test("a long run of spaces is rejected at once", () => {
+    const t = performance.now();
+    expect(parseSize("0" + " ".repeat(100_000) + "x")).toBeNull();
+    expect(parseSize(" ".repeat(100_000) + "1" + " ".repeat(100_000))).toBe(1);
+    expect(performance.now() - t).toBeLessThan(200);
+  });
+});
 
 describe("validateManifest", () => {
   test("minimal manifest gets every default", () => {
