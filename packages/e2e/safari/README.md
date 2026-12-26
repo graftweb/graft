@@ -12,6 +12,7 @@ the results as JSON to `results/<label>.json`.
 | sqlite | 10 000 rows in whole and page writes, reload, query; crash injection: terminate the instance and close the tab while transactions commit, then integrity and durability checks |
 | bench | startup timings (`instance.timings`) and the storage benchmark (3000 × 1 KiB files, 100 MiB stream), engine on the page and in the worker |
 | third-party | `host.checkRuntime()`, an app in a frame (cookie, localStorage, Cache Storage, quota, service worker) and in a tab (`host.openTab` from a click) |
+| itp | the host's storage cleared as the browser does on its own, simulated (WebDriver sessions keep no website data, so days without interaction cannot pass): with localStorage kept, `host.storage.on("lost")` reports it; with localStorage cleared too, as Safari's 7-day cap on script-writable storage does, nothing is left to tell |
 
 ## Run
 
@@ -52,6 +53,28 @@ with `PORT=4470 node packages/e2e/server.mjs`, open `http://localhost:4470/full?
 `await fullTest.checkRuntime()` in the Web Inspector console (Develop > Show Web Inspector).
 
 Send back the files in `results/`.
+
+## iOS and iPadOS in the Simulator
+
+safaridriver drives Safari in a booted iOS Simulator (Xcode, iOS 26 runtime; with Xcode 27's safaridriver the iOS 18
+runtime opens a session but then answers "no such window" to every command):
+
+```sh
+xcrun simctl boot <udid>                       # xcrun simctl list devices available
+xcrun simctl spawn <udid> defaults write com.apple.WebInspector RemoteAutomationEnabled -bool YES
+node packages/e2e/safari/run.mjs --label ios-26 \
+  --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
+```
+
+The Simulator shares the Mac's network, so `localhost` and `*.localhost` reach the test servers. Without the Simulator
+app running, WebDriver's clicks never reach the page, so the tab step of third-party fails ("the click never reached the
+page"); a click synthesized by a script has no user activation, and `host.openTab` then fails at once with
+`E_RUNTIME_UNSUPPORTED` (`popup-blocked`). Check tabs by hand on a device or in the Simulator app.
+
+"Block All Cookies" (Settings > Apps > Safari) is a managed setting there; with the Simulator shut down, set
+`safariAcceptCookies` to `0` (block all; the default is `1.5`) under `restrictedValue` in both
+`data/Library/UserConfigurationProfiles/UserSettings.plist` and `EffectiveUserSettings.plist` of the device's directory
+(`~/Library/Developer/CoreSimulator/Devices/<udid>/`), boot it again and run the groups under a label of their own.
 
 ## Other drivers
 
