@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { request } from "node:http";
 import { join } from "node:path";
@@ -19,7 +19,8 @@ afterEach(async () => {
 });
 
 async function project(files: Record<string, string>): Promise<string> {
-  dir = await mkdtemp(join(tmpdir(), "graft-vite-"));
+  // The real path: on macOS the temporary directory is a symlink (/var → /private/var), and vite resolves it.
+  dir = await realpath(await mkdtemp(join(tmpdir(), "graft-vite-")));
   for (const [p, c] of Object.entries(files)) {
     await mkdir(join(dir, p, ".."), { recursive: true });
     await writeFile(join(dir, p), c);
