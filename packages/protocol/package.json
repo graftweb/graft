@@ -26,6 +26,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./manifest": {
+      "types": "./dist/manifest/validate.d.ts",
+      "default": "./dist/manifest/validate.js"
+    },
     "./standard-schema": {
       "types": "./dist/standard-schema.d.ts",
       "default": "./dist/standard-schema.js"

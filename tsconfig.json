@@ -7,6 +7,9 @@
       "@graftweb/protocol": [
         "packages/protocol/src/index.ts"
       ],
+      "@graftweb/protocol/manifest": [
+        "packages/protocol/src/manifest/validate.ts"
+      ],
       "@graftweb/protocol/*": [
         "packages/protocol/src/*"
       ],
