@@ -537,6 +537,61 @@ describe("documents and ports", () => {
     await expect(loader.call("host", "graft.boot.status")).resolves.toBe("boot");
   });
 
+  test("an app document that is not ready yet cannot become a loader either", async () => {
+    h = harness({ loaderGateMs: 30 });
+    h.router.expose("graft.boot.status", () => "boot", { loader: true });
+    const inst = h.instance("com.acme.crm", "b1");
+    await inst.open();
+    await expect(inst.open({ role: "loader" })).rejects.toMatchObject({ code: "E_ACCESS_DENIED" });
+  });
+
+  test("methods, events and additional ports of a document are bounded", async () => {
+    h = harness({ limits: { methods: 2, events: 1, ports: 2 } });
+    const inst = h.instance("com.acme.crm", "b1");
+    const doc = await inst.open();
+    for (const m of ["crm.a", "crm.b", "crm.c"]) doc.expose(m, () => m);
+    doc.declareEvent("crm.one");
+    doc.declareEvent("crm.two");
+    await sleep(5);
+    expect(h.router.stats().channelList[0]).toMatchObject({ methods: 2 });
+    await expect(h.router.call("com.acme.crm", "crm.b")).resolves.toBe("crm.b");
+    await expect(h.router.call("com.acme.crm", "crm.c", [], { waitForProviderMs: 20 })).rejects.toMatchObject({ code: "E_NOT_FOUND_METHOD" });
+    // A third port closes the one quiet longest.
+    const first = await inst.aux(doc);
+    await sleep(2);
+    const second = await inst.aux(doc);
+    second.expose("crm.inWorker", () => "second");
+    await sleep(2);
+    const third = await inst.aux(doc);
+    third.expose("crm.third", () => "third");
+    await sleep(5);
+    expect(h.router.stats().channelList.filter((c) => c.aux)).toHaveLength(2);
+    expect(first.state).toBe("disconnected");
+    await expect(h.router.call("com.acme.crm", "crm.third")).resolves.toBe("third");
+  });
+
+  test("the message rate counts a document and its additional ports together", async () => {
+    h = harness({ limits: { messageRate: 20 } });
+    h.router.expose("erp.n", () => 1);
+    const inst = h.instance("com.acme.crm", "b1");
+    const doc = await inst.open();
+    const worker = await inst.aux(doc);
+    await sleep(1100);
+    const results = await Promise.allSettled([...Array.from({ length: 15 }, () => doc.call("host", "erp.n")), ...Array.from({ length: 15 }, () => worker.call("host", "erp.n"))]);
+    const refused = results.filter((r) => r.status === "rejected" && (r.reason as { code?: string }).code === "E_BACKPRESSURE");
+    expect(refused.length).toBeGreaterThan(0);
+  });
+
+  test("window messages of an instance are bounded per second", async () => {
+    h = harness({ limits: { windowRate: 3 } });
+    const items: unknown[] = [];
+    h.router.onChannel("*", (e) => { if (e.type === "diag") items.push(...e.items); });
+    const inst = h.instance("com.acme.crm", "b1");
+    for (let i = 0; i < 6; i++) inst.post({ graft: "diag", items: [{ message: "boom " + i }] });
+    await sleep(5);
+    expect(items).toHaveLength(3);
+  });
+
   test("diag messages from a known window are reported, others ignored", async () => {
     h = harness();
     const items: unknown[] = [];

@@ -18,6 +18,8 @@ Known limits of the default deployment (independent site, a subdomain per app, n
 
 The host binds an instance id to an app id when it creates the iframe, from its own registry. A document proves which instance it is by the window and origin its `hello` comes from; the port it gets back is its identity from then on. The router writes `ctx.caller` and `ev.source` on everything it forwards. An app cannot claim to be another app.
 
+The loader page (which installs the package and reports load failures through `graft.boot.*`) runs on the app's own origin, so it is not a boundary against the app: same-origin script can reach it. The host only refuses a loader `hello` from a window whose app document is still there, so that a running app does not get the loader's methods by asking; nothing an app could do through them goes beyond its own instance.
+
 ## Access
 
 | | Default without `allow` |
@@ -58,6 +60,6 @@ An app in a tab of its own (`host.openTab`, for browsers that block the runtime 
 
 ## Inputs
 
-The caller's identity is trustworthy; its arguments are not. Validate every argument of a host method — contracts take schema validators for this. Limits per instance (calls in flight, subscriptions, message size and rate) keep one app from flooding the host.
+The caller's identity is trustworthy; its arguments are not. Validate every argument of a host method — contracts take schema validators for this. Limits per instance keep one app from flooding the host: calls in flight (1 024 per channel), subscriptions (1 000), methods and events a document registers (1 000 each), additional ports (`app.requestPort`, 64 per document: a new one closes the one quiet longest), messages per second across the document and its ports together (5 000; over it, calls fail with `E_BACKPRESSURE`), window messages such as `hello` per second (50), and message size.
 
 A message an app sends is at most `policy.maxMessageBytes` (64 MiB) by its estimated clone size: the bytes of the buffers it copies, two bytes per string character, a few per other value. Buffers sent with `transfer()` and Blobs do not count. A call, subscription or awaited event over the limit fails with `E_MESSAGE_TOO_LARGE` (`detail: { size, limit }`); so does the call or event a too large result or answer was for; a fire-and-forget event over it is dropped. The host checks after the browser delivered the message, so the limit keeps it from going further — to a host method or another app — but not from being received. Send large data with `transfer()` or as a stream.
