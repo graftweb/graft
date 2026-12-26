@@ -28,7 +28,7 @@ Two files:
 </script>
 ```
 
-Pack it with `npx -p @graftweb/pack graft pack . -o todo.graft`, check it with `npx -p @graftweb/pack graft check .`, or give the host the files directly (`host.apps.install({ files })`). `npm create @graftweb my-app -- --template vanilla` creates this layout.
+Pack it with `npx -p @graftweb/pack graft pack . -o todo.graft`, check it with `npx -p @graftweb/pack graft check .`, or give the host the files directly (`host.apps.install({ files })`). `npm create @graftweb my-app -- --template vanilla` creates this layout. To run it, mount it in a host: the `host` template (`npm create @graftweb my-host -- --template host`) installs whatever is in its `app/` directory, and its dev server is the runtime origin that serves `/__graft/sdk/app.js`.
 
 ## With Vite
 
