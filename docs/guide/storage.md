@@ -57,7 +57,7 @@ Changes from other instances, tabs and apps arrive in batches. The React hook `u
 
 ## Quota and loss
 
-`app.storage.estimate()` gives the domain's use and quota and the origin's. Each app's own domain has a quota (the host's default, or what the manifest asked and the host granted); going over fails with `E_STORAGE_QUOTA`. The host calls `host.storage.requestPersistence()` (in a user gesture for Firefox and Safari) so the browser keeps its storage; `host.storage.on("lost", …)` tells it when the browser cleared it anyway.
+`app.storage.estimate()` gives the domain's use and quota and the origin's. Each app's own domain has a quota (the host's default, or what the manifest asked and the host granted); going over fails with `E_STORAGE_QUOTA`. A manifest's `storage.quota` is granted up to `policy.storageQuota.maxRequest`, which defaults to the app quota: an app gets more than the default only when the host raises `maxRequest` or calls `host.storage.domain(id).setQuota()`. The host calls `host.storage.requestPersistence()` (in a user gesture for Firefox and Safari) so the browser keeps its storage; `host.storage.on("lost", …)` tells it when the browser cleared it anyway.
 
 ## The host's view
 

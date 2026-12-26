@@ -23,7 +23,8 @@ export interface HostPolicy {
   /** Second mount of an app whose manifest says instances.multiple: false. */
   singleInstance?: "reuse" | "reject";
   sharedStorage?: SharedStoragePolicy;
-  storageQuota?: { app?: number; shared?: number };
+  /** Default quotas, and the most a manifest's storage.quota is granted (maxRequest, default: app) (docs/design/03 §3.9). */
+  storageQuota?: { app?: number; shared?: number; maxRequest?: number };
   /** Largest message an app document may send, by its estimated clone size; transferred buffers do not count (docs/design/02 §7.4). */
   maxMessageBytes?: number;
   /**
@@ -75,7 +76,11 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
     suspendTimeoutMs: policy.suspendTimeoutMs ?? 3_000,
     singleInstance: policy.singleInstance ?? "reuse",
     sharedStorage: policy.sharedStorage ?? "acl",
-    storageQuota: { app: policy.storageQuota?.app ?? 100 * MiB, shared: policy.storageQuota?.shared ?? 500 * MiB },
+    storageQuota: {
+      app: policy.storageQuota?.app ?? 100 * MiB,
+      shared: policy.storageQuota?.shared ?? 500 * MiB,
+      maxRequest: policy.storageQuota?.maxRequest ?? policy.storageQuota?.app ?? 100 * MiB,
+    },
     maxMessageBytes: policy.maxMessageBytes ?? 64 * MiB,
     enforceCsp: policy.enforceCsp ?? true,
     watchdog: { timeoutMs: policy.watchdog?.timeoutMs ?? 10_000, action: policy.watchdog?.action ?? "report" },

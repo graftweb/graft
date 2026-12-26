@@ -56,7 +56,7 @@ export interface StorageQuotaPolicy {
   app?: number;
   /** Default quota of a shared domain. */
   shared?: number;
-  /** The most a manifest may ask for. */
+  /** The most a manifest's storage.quota is granted; default: the app quota, so an app gets more only with the host's consent. */
   maxRequest?: number;
 }
 
@@ -305,7 +305,8 @@ export class StorageService {
     if (isNew) {
       const requested = parseQuota(app.storage?.quota);
       const q = this.#o.policy?.storageQuota ?? {};
-      await this.engine.setQuota(own, requested === undefined ? (q.app ?? 100 * MiB) : Math.min(requested, q.maxRequest ?? 1024 * MiB));
+      const base = q.app ?? 100 * MiB;
+      await this.engine.setQuota(own, requested === undefined ? base : Math.min(requested, q.maxRequest ?? base));
     }
     const grants: Record<string, Access> = { [own]: "rw" };
     for (const decl of app.storage?.shared ?? []) {

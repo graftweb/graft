@@ -44,7 +44,7 @@ createHost({
     canCall: (caller, target, method) => true,
     canSubscribe: (subscriber, source, event) => true,
     sharedStorage: "acl",                      // "declared" | "acl" | (request) => boolean | "r" | "rw"
-    storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 },
+    storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20, maxRequest: 100 * 2 ** 20 }, // maxRequest: the most a manifest's storage.quota gets (default: app)
     onDemand: (appId) => true,                 // may the host start an app because it was called?
     maxTimeoutMs: 120_000,
     maxMessageBytes: 64 * 2 ** 20,             // largest message an app may send (E_MESSAGE_TOO_LARGE)
