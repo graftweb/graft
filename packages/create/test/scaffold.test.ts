@@ -6,12 +6,13 @@ import { afterEach, describe, expect, test } from "vitest";
 import { build } from "vite";
 import { checkPackage } from "@graftweb/pack";
 import { checkPath } from "@graftweb/pack/node";
+import { validateManifest } from "@graftweb/protocol/manifest";
 import react from "@vitejs/plugin-react";
 import vue from "@vitejs/plugin-vue";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import graft, { graftRuntime } from "../../vite-plugin/src/index.js";
 import { main } from "../src/cli.js";
-import { VERSION, appIdFor, scaffold } from "../src/index.js";
+import { ROOTSTOCK_VERSION, VERSION, appIdFor, scaffold } from "../src/index.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -76,6 +77,26 @@ describe("@graftweb/create", () => {
     const html = await readFile(join(dir, "dist", "index.html"), "utf8");
     expect(html).toMatch(/<script type="module"[^>]+src="\/assets\/index-[^"]+\.js"/);
   }, 60_000);
+
+  test("the fullstack template: a front end and a backend with one id", async () => {
+    const dir = join(await temp(), "notes");
+    const r = await scaffold({ dir, template: "fullstack", id: "com.acme.notes" });
+    expect(r.files).toEqual(
+      expect.arrayContaining(["graft.dev.ts", "public/graft.json", "src/main.ts", "vite.config.ts", "server/rootstock.json", "server/src/worker.ts", "server/rootstock-env.d.ts", "server/migrations/0001_init.sql", "server/test/worker.test.ts", "server/tsconfig.json", ".gitignore"]),
+    );
+    const front = JSON.parse(await readFile(join(dir, "public", "graft.json"), "utf8"));
+    const back = JSON.parse(await readFile(join(dir, "server", "rootstock.json"), "utf8"));
+    expect([front.id, front.version]).toEqual([back.id, back.version]);
+    expect(front.uses.methods).toContain("rootstock.fetch");
+    expect(validateManifest(front).ok).toBe(true);
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+    expect(pkg.dependencies["@graftweb/app"]).toBe("^" + VERSION);
+    expect(pkg.dependencies["@graftweb/rootstock-graft"]).toBe("^" + ROOTSTOCK_VERSION);
+    expect(pkg.devDependencies["@graftweb/rootstock-cli"]).toBe("^" + ROOTSTOCK_VERSION);
+    expect(pkg.scripts.typecheck).toBe("tsc && tsc -p server");
+    expect(await readFile(join(dir, "server", "rootstock-env.d.ts"), "utf8")).toContain("com.acme.notes's worker");
+    expect(JSON.stringify(Object.values(pkg))).not.toMatch(/\{\{/);
+  });
 
   test("refuses a non-empty directory, a bad id and an unknown template", async () => {
     const dir = await temp();
