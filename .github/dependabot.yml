@@ -1,14 +1,27 @@
 version: 2
 updates:
-  # npm: one grouped pull request for minor and patch updates, one per major update.
+  # npm (one lockfile at the root for every workspace). Minor and patch updates come as two grouped pull
+  # requests, development tools and what the published packages depend on. Major updates of the test and
+  # build toolchain come together, because vitest, vite and happy-dom move in step. Other majors come one
+  # pull request each. Security updates are grouped of their own, so that they are not held up by the rest.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
-      npm:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      dev:
+        dependency-type: development
         update-types: [minor, patch]
+      prod:
+        dependency-type: production
+        update-types: [minor, patch]
+      toolchain-major:
+        patterns: ["vitest", "@vitest/*", "vite", "@vitejs/*", "@sveltejs/vite-plugin-svelte", "happy-dom", "esbuild"]
+        update-types: [major]
   # The Actions in .github/workflows, pinned to commit SHAs: Dependabot moves the SHA and its version comment.
   - package-ecosystem: github-actions
     directory: /
@@ -17,3 +30,11 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # The Tauri plugin's crate (no lockfile: a library); its version requirements.
+  - package-ecosystem: cargo
+    directory: /packages/host-tauri/tauri-plugin
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        update-types: [minor, patch]
