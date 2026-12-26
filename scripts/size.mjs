@@ -25,7 +25,7 @@ const budgets = {
   storage: num("--max-storage") ?? 6 * KiB,
   hostCore: num("--max-host-core") ?? 48 * KiB,
   hostStorage: 20 * KiB,
-  hostInstall: 8 * KiB,
+  hostInstall: 9 * KiB,
 };
 const check = args.includes("--check") || ["--max-core", "--max-storage", "--max-host-core"].some((a) => num(a) !== undefined);
 

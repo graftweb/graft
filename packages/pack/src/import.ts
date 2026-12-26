@@ -1,5 +1,5 @@
 import { MANIFEST_FILE } from "@graftweb/protocol";
-import { validateManifest } from "@graftweb/protocol/manifest";
+import { compiledPatternProblem, PATTERN_LIMITS, validateManifest } from "@graftweb/protocol/manifest";
 import type { FileEntry, Hash, ManifestIssue, PackageIndex, PackageProvenance, ResolvedManifest } from "@graftweb/protocol";
 import { canonicalJSON, sha256Hex } from "./hash.js";
 import { contentTypeOf } from "./mime.js";
@@ -139,6 +139,17 @@ export async function importPackage(source: PackageSource, opts: ImportOptions =
   issues.push(...v.issues.map((i) => ({ ...i, path: i.path ? "graft.json:" + i.path : "graft.json" })));
   if (!v.ok || issues.some((i) => i.severity === "error")) return { ok: false, issues };
   const manifest: ResolvedManifest = v.manifest;
+  // The header rules are matched against every path below, on the host's thread: bound them here too, not only in
+  // validateManifest, so that no compiled rule can make an install hang.
+  const rules = [...manifest.headers.map((h) => h.source), ...manifest.routes.exclude, ...manifest.routes.rewrites.map((r) => r.source)];
+  if (manifest.headers.length > PATTERN_LIMITS.rules || manifest.routes.exclude.length > PATTERN_LIMITS.rules || manifest.routes.rewrites.length > PATTERN_LIMITS.rules) {
+    issues.push(err("graft.json", "pattern-limit", "more than " + PATTERN_LIMITS.rules + " rules in headers, routes.exclude or routes.rewrites"));
+  }
+  for (const src of rules) {
+    const why = compiledPatternProblem(src);
+    if (why) issues.push(err("graft.json", "pattern-limit", "a path pattern is " + why));
+  }
+  if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
 
   const typeRules = manifest.headers
     .filter((h) => h.headers["content-type"])

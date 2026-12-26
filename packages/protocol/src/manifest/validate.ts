@@ -1,11 +1,13 @@
 import { NAME_PATTERN as NAME } from "../names.js";
 import { ALLOWED_HEADERS, APP_ID, CSP_DIRECTIVES, LEGACY_MANIFEST_SCHEMA_URLS, MANIFEST_SCHEMA_URL, parseSize } from "./constants.js";
+import { PATTERN_LIMITS, patternProblem } from "./patterns.js";
 import { compileRewriteSource, globToRegExpSource, rewriteParams } from "./routes.js";
 import type { CompiledHeaderRule, GraftManifest, ManifestIssue, ResolvedManifest } from "./types.js";
 
 // The @graftweb/protocol/manifest entry: validation stays out of the package entry, so that bundlers which split by
 // file (esbuild) keep it out of every chunk that imports the entry (docs/design/04 §SDK.2).
 export { manifestSchema } from "./schema.js";
+export { compiledPatternProblem, PATTERN_LIMITS, patternProblem } from "./patterns.js";
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const USE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*(\.\*)?$/i;
@@ -105,22 +107,34 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
   const entry = filePath("entry", m.entry, false) ?? "/index.html";
   if (files && !files.has(entry)) err("entry", "missing-file", 'The entry "' + entry + '" is not in the package', 'Add "' + entry + '" or set "entry"');
 
+  // Path patterns become regular expressions: bounded so that matching one cannot hang (PATTERN_LIMITS).
+  const pattern = (path: string, source: string): boolean => {
+    const why = patternProblem(source);
+    if (why) err(path, "pattern-limit", '"' + source + '" is ' + why, "Split it into several simpler patterns");
+    return !why;
+  };
+  const tooMany = (path: string, v: unknown) => {
+    if (Array.isArray(v) && v.length > PATTERN_LIMITS.rules) err(path, "pattern-limit", path + " has more than " + PATTERN_LIMITS.rules + " rules");
+  };
+
   // routes
   const r = m.routes;
   if (r !== undefined && !isObj(r)) err("routes", "type", "routes must be an object");
   const ro = isObj(r) ? r : {};
   const mode = oneOf("routes.mode", ro.mode, ["spa", "static"] as const, files && !files.has("/index.html") && entry !== "/index.html" ? "static" : "spa");
   const fallback = filePath("routes.fallback", ro.fallback, true) ?? entry;
-  const exclude = strings("routes.exclude", ro.exclude).filter((g) => {
+  const exclude = strings("routes.exclude", ro.exclude).filter((g, i) => {
     if (!g.startsWith("/")) { err("routes.exclude", "path", '"' + g + '" must start with "/"'); return false; }
-    return true;
+    return pattern("routes.exclude." + i, g);
   }).map(globToRegExpSource);
+  tooMany("routes.exclude", ro.exclude);
   const cleanUrls = bool("routes.cleanUrls", ro.cleanUrls, true);
   const trailingSlash = oneOf("routes.trailingSlash", ro.trailingSlash, ["auto", "always", "never"] as const, "auto");
   let notFound = filePath("routes.notFound", ro.notFound, true);
   if (ro.notFound === undefined && files?.has("/404.html")) notFound = "/404.html";
   const rewrites: { source: string; destination: string }[] = [];
   if (ro.rewrites !== undefined) {
+    tooMany("routes.rewrites", ro.rewrites);
     if (!Array.isArray(ro.rewrites)) err("routes.rewrites", "type", "routes.rewrites must be an array");
     else ro.rewrites.forEach((rw: unknown, i: number) => {
       const p = "routes.rewrites." + i;
@@ -129,6 +143,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
         return;
       }
       if (!rw.source.startsWith("/") || !rw.destination.startsWith("/")) { err(p, "path", "source and destination must start with \"/\""); return; }
+      if (!pattern(p + ".source", rw.source)) return;
       const params = new Set(rewriteParams(rw.source));
       for (const used of rw.destination.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)) {
         if (!params.has(used[1]!)) err(p + ".destination", "param", 'destination uses ":' + used[1] + '", which source does not define');
@@ -140,11 +155,13 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
   // headers
   const headers: CompiledHeaderRule[] = [];
   if (m.headers !== undefined) {
+    tooMany("headers", m.headers);
     if (!Array.isArray(m.headers)) err("headers", "type", "headers must be an array");
     else m.headers.forEach((h: unknown, i: number) => {
       const p = "headers." + i;
       if (!isObj(h) || typeof h.source !== "string" || !isObj(h.headers)) { err(p, "type", "a header rule is { source, headers }"); return; }
       if (!h.source.startsWith("/")) { err(p + ".source", "path", 'source must start with "/"'); return; }
+      if (!pattern(p + ".source", h.source)) return;
       const kept: Record<string, string> = {};
       for (const [k, val] of Object.entries(h.headers)) {
         if (typeof val !== "string") { err(p + ".headers." + k, "type", "header values are strings"); continue; }

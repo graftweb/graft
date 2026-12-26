@@ -120,6 +120,7 @@ interface FileEntry {
 - **清单是申请，不是授权**。permissions、csp、storage.shared、exports 等由 Host 策略（必要时用户确认）裁决，结果写入安装记录 Grant；之后的加载只看 Grant。升级时若申请扩大，Host 需重新裁决。
 - headers 只允许白名单头（Content-Type、Cache-Control、Content-Language、Link 等）。安全相关头（CSP、COEP、CORP、Permissions-Policy、Set-Cookie……）一律由 Graft 决定，清单不能覆盖。
 - 路由规则在安装时编译为紧凑结构写入 PackageIndex.manifest，SW 不做 glob 编译。
+- 路径模式（routes.exclude、rewrites 与 headers 的 source）编译成正则，互相重叠的通配符在不匹配的长路径上会多项式回溯，恶意包可借此卡住安装（表头规则在 Host 线程上逐个文件匹配）。因此加以限制：每条 ≤ 256 字符，同一段内最多 2 个通配符，整条最多 3 个，其中跨段的（`**`、`:name*`、`:name+`）最多 2 个；每个列表 ≤ 64 条。validateManifest 与 importPackage（对编译后的规则）都检查，超限报 `pattern-limit`。
 - 未知字段保留并报警告（不报错），便于前向兼容与 AI 生成容错。
 
 ### 2.5 完整性与签名

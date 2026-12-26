@@ -1,4 +1,4 @@
-<!-- source: ../01-package-loading.md sha256:156d49207a67 -->
+<!-- source: ../01-package-loading.md sha256:2b29f7f8e4f4 -->
 > English translation of [01-package-loading.md](../01-package-loading.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 01 · App packages, loading and the runtime origin
@@ -123,6 +123,7 @@ Principles:
 - **The manifest is a request, not a grant**. permissions, csp, storage.shared, exports and the like are decided by the host's policy (with the user's confirmation when needed), and the result is written into the install record, the Grant; later loads look only at the Grant. If an upgrade requests more, the host must decide again.
 - headers allows only allowlisted headers (Content-Type, Cache-Control, Content-Language, Link, etc.). Security-related headers (CSP, COEP, CORP, Permissions-Policy, Set-Cookie…) are always decided by Graft; the manifest cannot override them.
 - Route rules are compiled at install time into a compact structure written into PackageIndex.manifest; the SW does no glob compilation.
+- Path patterns (routes.exclude, the sources of rewrites and headers) compile to regular expressions. Wildcards that overlap backtrack polynomially on a long path that does not match, so a malicious package could use them to hang the install (header rules are matched against every file, on the host's thread). They are therefore bounded: each is ≤ 256 characters, with at most 2 wildcards in one segment and 3 in all, of which at most 2 cross segments (`**`, `:name*`, `:name+`); each list has ≤ 64 rules. validateManifest and importPackage (on the compiled rules) both check them, and a pattern over the limits fails with `pattern-limit`.
 - Unknown fields are kept and reported as warnings (not errors), for forward compatibility and tolerance of AI-generated manifests.
 
 ### 2.5 Integrity and signatures
