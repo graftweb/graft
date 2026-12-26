@@ -15,7 +15,7 @@ async function refresh() {
   $("status").textContent = notes.length + (notes.length === 1 ? " note" : " notes");
 }
 
-const failed = (e: unknown) => ($("status").textContent = "The backend is not reachable: " + ((e as Error)?.message ?? String(e)));
+const failed = (e: unknown) => ($("status").textContent = "The backend is not reachable: " + ((e as Error)?.message ?? String(e)) + (window.top === window ? " (open /__graft/dev)" : ""));
 
 $<HTMLFormElement>("add").onsubmit = async (event) => {
   event.preventDefault();
