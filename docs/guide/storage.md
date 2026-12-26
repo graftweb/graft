@@ -1,6 +1,6 @@
 # Storage
 
-Apps keep their files in the **host's** storage, not in their own origin: the runtime origin is a third-party frame whose storage the browser partitions and may clear, and the host could neither back it up nor share it. The host stores everything in IndexedDB and OPFS (or memory, or a backend of its own such as a Tauri directory).
+Apps keep their files in the **host's** storage, not in their own origin: the runtime origin is a third-party frame whose storage the browser partitions and may clear, and the host could neither back it up nor share it. Safari, and every WebKit webview (Tauri on macOS and iOS), keeps a third-party frame's localStorage and IndexedDB for the session only: they are empty the next time the browser or the app starts. The host stores everything in IndexedDB and OPFS (or memory, or a backend of its own such as a Tauri directory).
 
 ## Domains
 

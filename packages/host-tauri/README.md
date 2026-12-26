@@ -4,6 +4,10 @@ Graft hosts in Tauri 2 (docs/design/01 §10.2): apps on a custom protocol, each 
 (graft://<key>/), served from a package store on disk without a service worker; and a storage backend whose file
 contents live on disk under the application's data directory.
 
+> On macOS and iOS (WKWebView) an app's own localStorage and IndexedDB, on its graft:// origin, last one launch: WebKit
+> keeps them for a session only in cross-site frames, as Safari does. Apps keep their data in the host's storage
+> (`app.storage`), which tauriBackend() puts on disk and which lasts.
+
     import { createHost } from "@graftweb/host";
     import { tauriBackend, tauriRuntime } from "@graftweb/host-tauri";
 

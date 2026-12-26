@@ -19,7 +19,7 @@
 
 - 不提供完整 POSIX 语义（权限位、uid、符号链接、硬链接、xattr）。需要这些的场景（WebPod 的 `/workspace`）用 WebPod 自己的 inode store；Graft 只要求“目录 + 文件 + 少量元数据”。
 - 不做多设备同步/协作合并（可由自定义后端实现，见 §3.13 D7）。
-- 不阻止 App 使用自己运行域里的 localStorage/IDB（无法阻止），只在文档与模板中明确其不可靠（第三方分区、Safari ITP 清除、Host 无法备份/共享）。
+- 不阻止 App 使用自己运行域里的 localStorage/IDB（无法阻止），只在文档与模板中明确其不可靠（第三方分区、Safari ITP 清除、Host 无法备份/共享）。实测更严：WebKit（Safari 与 WKWebView，含 Tauri 的 macOS/iOS）让跨站 iframe 的 localStorage 与 IndexedDB 只活一个会话，浏览器或应用退出后即清空（Cache Storage 与 OPFS 保留，01 §13.1、§10.2.1）。
 
 ## 3.2 总体架构
 

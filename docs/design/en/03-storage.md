@@ -1,4 +1,4 @@
-<!-- source: ../03-storage.md sha256:80cfd5e95205 -->
+<!-- source: ../03-storage.md sha256:65f291035476 -->
 > English translation of [03-storage.md](../03-storage.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 03 · File storage and sharing
@@ -22,7 +22,7 @@
 
 - No full POSIX semantics (permission bits, uid, symbolic links, hard links, xattr). Scenarios needing them (WebPod's `/workspace`) use WebPod's own inode store; Graft only requires "directories + files + a little metadata".
 - No multi-device sync/collaborative merging (a custom backend can implement it, see §3.13 D7).
-- Apps are not prevented from using localStorage/IDB in their own runtime origin (it cannot be prevented); the documentation and templates only make clear that it is unreliable (third-party partitioning, Safari ITP clearing, the host unable to back it up/share it).
+- Apps are not prevented from using localStorage/IDB in their own runtime origin (it cannot be prevented); the documentation and templates only make clear that it is unreliable (third-party partitioning, Safari ITP clearing, the host unable to back it up/share it). Measured, it is worse: WebKit (Safari and WKWebView, Tauri on macOS/iOS included) keeps a cross-site iframe's localStorage and IndexedDB for a session only, emptied once the browser or the app quits (Cache Storage and OPFS are kept, 01 §13.1, §10.2.1).
 
 ## 3.2 Overall architecture
 

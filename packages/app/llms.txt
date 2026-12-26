@@ -62,7 +62,7 @@ Every failure is a GraftError with a stable `code` and often a `hint`: E_NOT_FOU
 ## Rules
 
 1. Register methods and subscriptions, then call app.ready().
-2. Store data with app.storage, not localStorage or IndexedDB: the app's origin is a cache the browser may clear.
+2. Store data with app.storage, not localStorage or IndexedDB: the app's origin is a cache the browser may clear, and Safari and WebKit webviews (Tauri on macOS and iOS) empty its localStorage and IndexedDB whenever the browser or the app quits.
 3. Name methods and events "namespace.name" (letters, digits, "-"); "graft.*" is reserved.
 4. Leave allow out unless other apps must call you; then list them, or use "*" deliberately.
 5. Never trust arguments: validate input of every exposed method (contracts accept Standard Schema validators).
