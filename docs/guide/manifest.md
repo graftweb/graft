@@ -54,7 +54,7 @@ The app is served at the root of its origin, so absolute paths (`/assets/app.js`
 | `permissions.browser` | Permissions Policy features for the iframe's `allow` (`clipboard-write`, `fullscreen`, `camera`, …) | none |
 | `permissions.popups / downloads / forms / modals` | the iframe's sandbox tokens | `true` |
 | `storage.shared` | shared domains the app wants: `{ "name": "<namespace>/<name>", "access": "r" \| "rw" }`; undeclared ones are always refused | none |
-| `storage.quota` | the quota asked for the app's own domain (`"200MB"` or bytes); the host decides | the host's default (100 MiB) |
+| `storage.quota` | the quota asked for the app's own domain (`"200MB"` or bytes); the host decides: it is granted up to the host's `policy.storageQuota.maxRequest`, by default the app quota | the host's default (100 MiB) |
 | `exports` | methods and events the app offers; intersected with the code's `allow` — code cannot widen it | none |
 | `uses` | methods and events the app calls or listens to (patterns like `crm.*`); hosts show them at install | none |
 | `requires.crossOriginIsolated` | the app needs `SharedArrayBuffer`; the host must be cross-origin isolated | `false` |

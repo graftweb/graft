@@ -487,7 +487,7 @@ type FsResponse =
 
 **两层**：浏览器对 Host 源的总配额（所有 App 共享）+ Graft 对每个存储域的配额。
 
-- **域配额**：来源优先级 Host 设置（`host.storage.domain(id).setQuota()`）> 清单 `storage.quota`（申请值，Host 裁决）> 默认值 `createHost({ policy: { storageQuota: { app: 100 * MiB, shared: 500 * MiB } } })`（与 04 同名）。派生 appId（草稿）有独立私有域 `app:<appId>--draft-<n>`，默认配额同 app，不读写正式版私有域（避免草稿破坏生产数据；需要时 Host 可复制一份种子数据）。Host 可在安装时向用户展示申请值。
+- **域配额**：来源优先级 Host 设置（`host.storage.domain(id).setQuota()`）> 清单 `storage.quota`（申请值，Host 裁决）> 默认值 `createHost({ policy: { storageQuota: { app: 100 * MiB, shared: 500 * MiB } } })`（与 04 同名）。清单申请值最多批准到 `storageQuota.maxRequest`，默认等于 `app`：App 不能自行要到比默认更多的空间，Host 放宽 `maxRequest` 才行。派生 appId（草稿）有独立私有域 `app:<appId>--draft-<n>`，默认配额同 app，不读写正式版私有域（避免草稿破坏生产数据；需要时 Host 可复制一份种子数据）。Host 可在安装时向用户展示申请值。
 - **记账**：域 usage 在提交事务内与内容变更一同更新（不会漂移）；usage = 内容字节（内联 + 对象）+ 每节点固定开销（256 B 估算）。流式写入按 `sizeHint` 预留，没有 hint 时每增长 4 MiB 预留一次，超出即 `ENOSPC(domain-quota)` 并中止流。
 - **源配额**：`navigator.storage.estimate()`；Host 在用户首次交互时调用 `navigator.storage.persist()`（Host SDK 提供 `host.storage.requestPersistence()`，因为 Chromium 根据站点参与度、Firefox 弹窗、Safari 各不相同）。`QuotaExceededError` 映射为 `ENOSPC(origin-quota)`。Safari 27.3 实测：Host 页面的源配额 78643 MiB，`persisted()` 默认 false；App 的第三方 iframe 只有其 1/10（01 §9.1）。
 - **WebKit 计费陷阱**（WebPod 项目实测）：SAH 写过的文件按容量（≥1 MiB，向上取 2 的幂）计费且页面存活期间截断/删除不返还；`createWritable` 按字节计费；iOS 18 无 `createWritable`。对策：

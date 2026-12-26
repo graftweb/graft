@@ -137,6 +137,21 @@ describe("app storage through the service", () => {
     await r.close();
   });
 
+  test("a manifest's quota is granted up to the app quota, unless the host allows more", async () => {
+    const MiB = 1024 * 1024;
+    const manifests = { "small.app": { quota: "1MB" }, "big.app": { quota: "1GB" }, "plain.app": {} };
+    const quota = async (s: (id: string) => AppStorage, id: string) => (await s(id).estimate()).domainQuota;
+    let { storage } = await setup(manifests);
+    expect(await quota(storage, "small.app")).toBe(MiB);
+    expect(await quota(storage, "big.app")).toBe(100 * MiB);
+    expect(await quota(storage, "plain.app")).toBe(100 * MiB);
+    ({ storage } = await setup(manifests, { storageQuota: { app: 10 * MiB } }));
+    expect(await quota(storage, "big.app")).toBe(10 * MiB);
+    ({ storage } = await setup(manifests, { storageQuota: { app: 10 * MiB, maxRequest: 2048 * MiB } }));
+    expect(await quota(storage, "big.app")).toBe(1024 * MiB);
+    expect(await quota(storage, "plain.app")).toBe(10 * MiB);
+  });
+
   test("batch, locks and estimate", async () => {
     const { storage } = await setup({ "q.app": { quota: "1MB" } });
     const s = storage("q.app");
