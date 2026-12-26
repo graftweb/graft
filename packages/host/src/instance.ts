@@ -538,25 +538,32 @@ export class AppInstance {
       // A call wakes a hibernated instance (docs/design/04 §SDK.3.4); it reloads where it was.
       void this.resume();
     }
+    if (signal?.aborted) return Promise.reject(new GraftError("E_ABORTED", "aborted"));
     return new Promise<void>((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
       const w = {
         resolve: () => {
-          clearTimeout(timer);
+          done();
           resolve();
         },
         reject: (e: unknown) => {
-          clearTimeout(timer);
+          done();
           reject(e);
         },
       };
-      const timer = setTimeout(() => {
-        this.#waiters.delete(w);
-        reject(new GraftError("E_TIMEOUT", "the instance was not ready in " + timeoutMs + " ms"));
-      }, timeoutMs);
-      signal?.addEventListener("abort", () => {
+      const onAbort = () => {
         this.#waiters.delete(w);
         w.reject(new GraftError("E_ABORTED", "aborted"));
-      });
+      };
+      const timer = setTimeout(() => {
+        this.#waiters.delete(w);
+        signal?.removeEventListener("abort", onAbort);
+        reject(new GraftError("E_TIMEOUT", "the instance was not ready in " + timeoutMs + " ms"));
+      }, timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
       this.#waiters.add(w);
     });
   }
