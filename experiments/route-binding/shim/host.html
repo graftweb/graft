@@ -36,9 +36,10 @@ addEventListener("message", (e) => {
     history.pushState(entry(m.route, m.state, { i: history.length }), "", base + m.route);
     history.replaceState({ rb: { ...rb(), i: history.length - 1 } }, "");
     syncApp();
-  } else if (m.t === "ready" && pendingPop && m.route !== pendingPop.route && !pendingPop.retried) {
-    // A document that started loading before the latest traversal (MPA, rapid back): the host entry wins.
-    pendingPop.retried = true;
+  } else if (m.t === "ready" && pendingPop && m.route !== pendingPop.route) {
+    // A document that started loading before the latest traversal (MPA, rapid back): the host entry wins. Never
+    // let such a report overwrite the entry; ask again a few times.
+    if (++pendingPop.retries > 3) return show();
     syncApp();
     post({ t: "pop", ...pendingPop.msg });
     return show();
@@ -59,7 +60,7 @@ addEventListener("popstate", () => {
   const route = r ? r.route : sub();
   events.push("popstate " + route);
   const msg = { t: "pop", route, state: r ? r.state : null, scroll: r && r.scroll, i: idx(), length: history.length };
-  pendingPop = { route, msg };
+  pendingPop = { route, msg, retries: 0 };
   post(msg);
   show();
 });

@@ -15,6 +15,7 @@
 | `shim/host.html` | 模拟 Host：`/h/<app>/<子路由>` 绑定 `<app>`，在自己的 URL 上 push/replace，popstate 时通知 App |
 | `server.mjs` | Host 在 `localhost:5100`，每个 App 在 `127.0.0.1` 的独立端口（跨站），带 SPA 回退 |
 | `run.mjs` | Playwright 场景：深链接、push、replace、浏览器后退/前进、App 内 back/go(-2)、刷新后后退、阻止离开、连续后退、滚动恢复、`location.hash =` |
+| `safari.mjs` | 同一场景经 W3C WebDriver 运行（真实 Safari、iOS 模拟器 Safari 或其他驱动），无依赖；`--ablate nonav` 走回退路径 |
 | `exp.mjs` | 对照实验：不加 shim 时的联合历史；沙盒 iframe 调原生 `history.back()` |
 | `apps/` | 各路由器的同构测试 App（Vite）；`ng22/`（Angular 22，含 Navigation API 模式）、`sveltekit/`、`next/`、`nuxt/` 各自构建 |
 
@@ -56,6 +57,7 @@ NONAV=1 node run.mjs              # 隐去 window.navigation，走 shim 的回�
 ABLATE=noseed node run.mjs        # 逐项去掉 shim 的机制：noseed、nolength、nogo（逗号分隔）
 APPS=vue,solid ENGINES=webkit node run.mjs
 node exp.mjs                      # 对照实验
+node safari.mjs                   # 真实 Safari（safaridriver），默认子集；--capabilities 指定 iOS 模拟器，--ablate nonav
 node states.mjs                   # 各路由器写入的 history.state
 node matrix.mjs                   # 由 results-*.json 生成矩阵
 ```路径绑定实验：App 侧"虚拟历史"原型

@@ -34,7 +34,8 @@
   const mode = (script && script.dataset.mode) || "spa";
   const parent = w.parent;
   const nav = w.navigation;
-  const navApi = !!nav && typeof nav.addEventListener === "function";
+  // (Lab: the "nonav" ablation takes the fallback path, as in a browser without the Navigation API.)
+  const navApi = !!nav && typeof nav.addEventListener === "function" && !(Array.isArray(seed.ablate) && seed.ablate.includes("nonav"));
   // Prototype: "*". The real SDK sends this on its existing channel to the verified host origin.
   let reported = location.pathname + location.search + location.hash;
   const send = (m) => {
@@ -65,6 +66,7 @@
     vlen = vidx + 1;
   };
 
+  const POP_KEY = "rb:pending-pop";
   let applying = false;
   // A Navigation API router reacts to a host traversal with a navigation of its own, sometimes a "push" to the URL
   // already in place; that must not add an entry. Cleared by the next push elsewhere.
@@ -156,6 +158,11 @@
     const now = new URL(location.href);
     const to = new URL(m.route, location.href);
     if (mode === "mpa" && (to.pathname !== now.pathname || to.search !== now.search)) {
+      // Another document. A later traversal can arrive while it loads: the newest target is kept in sessionStorage
+      // and the document that loads goes on to it.
+      try {
+        sessionStorage.setItem(POP_KEY, to.href);
+      } catch {}
       location.replace(to.href);
       return;
     }
@@ -217,6 +224,18 @@
     if (res && res.committed) res.committed.catch(() => sessionStorage.removeItem(KEY));
     return res;
   };
+  if (mode === "mpa") {
+    let target = null;
+    try {
+      target = sessionStorage.getItem(POP_KEY);
+      sessionStorage.removeItem(POP_KEY);
+    } catch {}
+    if (target && target !== location.href) {
+      log.push("traversal moved on to " + target);
+      location.replace(target);
+      return;
+    }
+  }
   let arrived = null;
   try {
     arrived = JSON.parse(sessionStorage.getItem(KEY) || "null");
