@@ -192,6 +192,7 @@ interface FileEntry {
 - /__graft/sw.js：Service-Worker-Allowed: /（脚本不在根目录也能注册根作用域）。托管平台不能设响应头时，改放 /graft-sw.js（多保留一个根路径名）。
 - 回退（catch-all）：任何没有对应文件的路径返回加载器页（200）。Cloudflare Pages 与 Workers 静态资源用站点根的 index.html（二者对未匹配路径返回它）；Netlify 用 netlify.toml 的重写（已有文件优先）；不要在 Cloudflare Pages 上写 _redirects 的 /* 重写——Pages 先应用重定向再找文件，会把所有文件都遮住。
 - Graft 构建产出这整个目录（含 _headers、index.html、netlify.toml、nginx.conf 示例），各部署的响应头出自同一张表 packages/runtime/deploy/headers.mjs；开发服务器插件提供本地运行域（9.3）。
+- 发布版的站点同时带上一个发布版自己的哈希文件（init-<hash>.js 与 sdk/chunks/*，site.json 的 previous；packages/runtime/previous.json 钉住版本与完整性）：切换期间与切换之后，旧加载器页与旧 App SDK 请求的文件在新版本上仍然存在。Cloudflare Workers 的每个版本只提供自己的静态资源，没有这一步时它们会得到 404。
 - 公共运行域 graftrun.top 部署在 Cloudflare Workers：静态资源 + 一个极小的 Worker（映射 catch-all、设置响应头，packages/runtime/deploy/cloudflare），需要代理的通配 DNS 记录与 *.graftrun.top 路由。
 
 frame-ancestors 双重下发：静态服务器在加载器页上下发，SW 在每个 App HTML 响应上下发（取自 env.hostOrigins）。

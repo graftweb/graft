@@ -49,6 +49,11 @@ and the runtime agree on a protocol version range in the handshake. A host outsi
   then promoted and tested again, and rolled back to the version that served before if any step fails or the run is
   cancelled. See "The deploy gate" in graftrun's README. Workers Builds and `wrangler deploy` by hand deploy without
   it.
+- **Every release's site carries the hashed files of the release before it** (its `init-<hash>.js` and `sdk/chunks/*`,
+  listed under `previous` in `site.json`). Pages loaded from that release, and apps that imported its SDK, can then still
+  load what they ask for from the new version, during the deployment and after it. That matters on Cloudflare
+  Workers, where each version serves only its own assets. Upgrading across several releases at once leaves only the
+  last one covered.
 - **On a static server**, upload the new files before replacing the ones that name them. `init-<hash>.js` and
   `sdk/chunks/*` are content-hashed and cached for a year, so add them first. Then replace `init.html`,
   `__graft/sw.js`, `early.js`, `sdk/app.js` and `runtime.json` (all `no-cache`). Keep the previous hashed files
