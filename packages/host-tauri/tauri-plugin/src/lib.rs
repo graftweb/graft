@@ -15,6 +15,7 @@ pub use protocol::Binding;
 pub use routes::{resolve_route, CompiledRoutes, RouteResult};
 
 use protocol::Bindings;
+use std::borrow::Cow;
 use store::Store;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -25,11 +26,15 @@ struct Graft {
     bindings: Bindings,
 }
 
-fn raw<'a>(r: &'a Request<'_>) -> Result<&'a [u8]> {
+/// A command's bytes. Android has no raw IPC bodies: Tauri sends a Uint8Array there as a JSON array of numbers.
+fn raw<'a>(r: &'a Request<'_>) -> Result<Cow<'a, [u8]>> {
     match r.body() {
-        InvokeBody::Raw(b) => Ok(b),
-        InvokeBody::Json(_) => Err(Error::invalid("expected raw bytes")),
+        InvokeBody::Raw(b) => Ok(Cow::Borrowed(b)),
+        InvokeBody::Json(v) => bytes_of_json(v).map(Cow::Owned).ok_or_else(|| Error::invalid("expected bytes")),
     }
+}
+fn bytes_of_json(v: &serde_json::Value) -> Option<Vec<u8>> {
+    v.as_array()?.iter().map(|n| n.as_u64().and_then(|n| u8::try_from(n).ok())).collect()
 }
 fn header<'a>(r: &'a Request<'_>, name: &str) -> Result<&'a str> {
     r.headers().get(name).and_then(|v| v.to_str().ok()).ok_or_else(|| Error::invalid(format!("missing header {name}")))
@@ -41,7 +46,7 @@ fn pkg_have(g: State<'_, Graft>, hashes: Vec<String>) -> Result<Vec<bool>> {
 }
 #[tauri::command]
 fn pkg_put(g: State<'_, Graft>, request: Request<'_>) -> Result<bool> {
-    g.store.pkg_put(header(&request, "x-graft-sha256")?, raw(&request)?)
+    g.store.pkg_put(header(&request, "x-graft-sha256")?, &raw(&request)?)
 }
 #[tauri::command]
 fn pkg_bind(g: State<'_, Graft>, key: String, binding: Binding) -> Result<()> {
@@ -63,7 +68,7 @@ fn obj_create(g: State<'_, Graft>, id: String) -> Result<u32> {
 #[tauri::command]
 fn obj_append(g: State<'_, Graft>, request: Request<'_>) -> Result<()> {
     let h: u32 = header(&request, "x-graft-handle")?.parse().map_err(|_| Error::invalid("bad handle"))?;
-    g.store.obj_append(h, raw(&request)?)
+    g.store.obj_append(h, &raw(&request)?)
 }
 #[tauri::command]
 fn obj_commit(g: State<'_, Graft>, handle: u32) -> Result<u64> {
@@ -105,7 +110,7 @@ fn file_read(g: State<'_, Graft>, handle: u32, offset: u64, length: u64) -> Resu
 fn file_write(g: State<'_, Graft>, request: Request<'_>) -> Result<u64> {
     let h: u32 = header(&request, "x-graft-handle")?.parse().map_err(|_| Error::invalid("bad handle"))?;
     let off: u64 = header(&request, "x-graft-offset")?.parse().map_err(|_| Error::invalid("bad offset"))?;
-    g.store.file_write(h, off, raw(&request)?)
+    g.store.file_write(h, off, &raw(&request)?)
 }
 #[tauri::command]
 fn file_truncate(g: State<'_, Graft>, handle: u32, size: u64) -> Result<()> {
@@ -144,4 +149,20 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             Ok(())
         })
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bytes_of_json;
+    use serde_json::json;
+
+    #[test]
+    fn bytes_from_android_ipc() {
+        assert_eq!(bytes_of_json(&json!([0, 1, 255])), Some(vec![0, 1, 255]));
+        assert_eq!(bytes_of_json(&json!([])), Some(vec![]));
+        assert_eq!(bytes_of_json(&json!([256])), None);
+        assert_eq!(bytes_of_json(&json!([-1])), None);
+        assert_eq!(bytes_of_json(&json!({ "0": 1 })), None);
+        assert_eq!(bytes_of_json(&json!("AAE=")), None);
+    }
 }
