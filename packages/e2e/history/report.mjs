@@ -1,7 +1,11 @@
-// Turns results/<browser>.jsonl into a Markdown table per test (key x browser): node report.mjs > results/raw.md
-import { readFileSync, existsSync } from "node:fs";
+// Turns results/*.jsonl into a Markdown table per test (key x browser): node report.mjs > results/raw.md
+// Columns: Playwright's chromium, firefox, webkit, then the other labels (safari.mjs runs) in name order.
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 
-const browsers = ["chromium", "firefox", "webkit", ...process.argv.slice(2)];
+const dir = new URL("./results/", import.meta.url);
+const labels = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -6)) : [];
+const pw = ["chromium", "firefox", "webkit"];
+const browsers = [...pw, ...labels.filter((l) => !pw.includes(l)).sort()];
 const runs = {};
 for (const b of browsers) {
   const f = new URL("./results/" + b + ".jsonl", import.meta.url);

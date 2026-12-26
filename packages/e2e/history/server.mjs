@@ -63,7 +63,8 @@ function appMain() {
   };
   window.send = send;
   // A user gesture in the app: #push pushState()s in the frame; #ask asks the host to push (hostMain).
-  document.getElementById("push").onclick = () => { history.pushState({ g: 1 }, "", "/a/gesture"); send({ t: "pushed" }); };
+  // (After a moment: safaridriver's click waits for a navigation it sees start, and never sees this one end.)
+  document.getElementById("push").onclick = () => setTimeout(() => { history.pushState({ g: 1 }, "", "/a/gesture"); send({ t: "pushed" }); }, 100);
   document.getElementById("ask").onclick = () => send({ t: "ask", route: "/a/asked" });
   if (location.pathname === "/__graft/init") {
     send({ t: "init" });

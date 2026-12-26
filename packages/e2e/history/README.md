@@ -10,7 +10,7 @@ a table per experiment, one column per browser. FINDINGS.md sums up the results.
 | server.mjs | The host page on `http://localhost:<port>`, the app pages on `http://127.0.0.1:<port>` (cross-site). The host logs its history events and every event of the app in `window.HL`; the app reports load, popstate, hashchange, pageshow/pagehide and Navigation API `navigate` events. `/__graft/init?to=` imitates the loader's `location.replace`; `/c/*` its `location.reload` |
 | history.spec.ts | The experiments in Playwright's Chromium, Firefox and WebKit: `results/<browser>.jsonl` |
 | safari.mjs | The same experiments in real Safari (macOS, or iOS in the Simulator) through safaridriver, or any W3C driver: `results/<label>.jsonl`. WebDriver's Back and Forward are the browser's own traversal |
-| report.mjs | `node report.mjs [labels...] > results/raw.md` |
+| report.mjs | `node report.mjs > results/raw.md`: every `results/*.jsonl` |
 
 The experiments, by question:
 
@@ -29,7 +29,7 @@ cd packages/e2e/history
 npx playwright test -c playwright.config.ts            # Chromium, Firefox, WebKit
 node safari.mjs                                         # macOS Safari (setup: ../safari/README.md)
 node safari.mjs --label ios-26 --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
-node report.mjs safari ios-26 > results/raw.md
+node report.mjs > results/raw.md
 ```
 
 `history.length` differs by one between engines for the same steps: Chromium and WebKit keep the tab's initial

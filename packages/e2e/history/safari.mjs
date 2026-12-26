@@ -8,7 +8,7 @@
 //     --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
 //
 // Options: --label <name>, --port <n> (the test server, default 4411), --driver <url> (a driver already running),
-// --driver-cmd <path> and --capabilities '<alwaysMatch JSON>' (another W3C driver), --only <substring>.
+// --driver-cmd <path> and --capabilities '<alwaysMatch JSON>' (another W3C driver), --only/--skip <substring of test names>.
 // Setup (once): safaridriver --enable, and Safari > Settings > Developer > "Allow remote automation" (packages/e2e/safari/README.md).
 import { spawn } from "node:child_process";
 import { mkdirSync, appendFileSync, rmSync } from "node:fs";
@@ -19,6 +19,7 @@ const opt = (name, def) => { const i = argv.indexOf("--" + name); return i < 0 ?
 const label = opt("label", "safari");
 const port = Number(opt("port", "4411"));
 const only = opt("only", "");
+const skip = opt("skip", "");
 const H = "http://localhost:" + port;
 const A = "http://127.0.0.1:" + port;
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -40,7 +41,7 @@ async function waitFor(url, ms) {
 
 const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
 let base;
-async function wd(method, path, body, timeoutMs = 60000) {
+async function wd(method, path, body, timeoutMs = 20000) {
   const r = await fetch(base + path, {
     method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
   });
@@ -367,13 +368,15 @@ mkdirSync(here("./results/"), { recursive: true });
 rmSync(out, { force: true });
 let failed = 0;
 for (const [name, fn] of tests) {
-  if (only && !name.includes(only)) continue;
+  if ((only && !name.includes(only)) || (skip && name.includes(skip))) continue;
   // A session per experiment: a new tab with a history of its own, as Playwright's page is.
   session = (await wd("POST", "/session", { capabilities: { alwaysMatch: caps } })).sessionId;
   obs = {};
   repeated = new Set();
   let status = "passed", error;
-  try { await fn(); } catch (e) { status = "failed"; error = String(e.message ?? e).split("\n")[0]; failed++; }
+  try {
+    await Promise.race([fn(), sleep(90000).then(() => { throw new Error("the experiment took over 90 s"); })]);
+  } catch (e) { status = "failed"; error = String(e.message ?? e).split("\n")[0]; failed++; }
   await wd("DELETE", S("")).catch(() => undefined);
   appendFileSync(out, JSON.stringify({ test: name, status, error, obs }) + "\n");
   console.log((status === "passed" ? "ok   " : "FAIL ") + name + (error ? " — " + error : ""));

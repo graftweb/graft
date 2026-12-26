@@ -1,0 +1,1 @@
+{"test":"q8 browser Back after: click in the frame, frame pushState","status":"failed","error":"The operation was aborted due to timeout","obs":{"after":{"top":"/h/?app=%2Fa%2F","len":3,"app":"/a/gesture","docs":1,"events":["app:navigate(push)","app:pushed"]}}}
