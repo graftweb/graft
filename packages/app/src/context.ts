@@ -12,6 +12,8 @@ export interface AppContext {
   theme?: { mode: "light" | "dark"; tokens?: Record<string, string> };
   /** Diagnostics the manifest asked for (docs/design/04 §SDK.7.5). */
   diagnostics: { errors: boolean; console: boolean };
+  /** How the host binds the app's history (docs/design/07 §10.2); null when it does not. */
+  binding: { mode: "path" | "param" | "isolated" } | null;
 }
 
 function str(v: unknown, fallback: string): string {
@@ -40,7 +42,10 @@ export function readContext(
     route: str(raw.route, "/"),
     host: { name: str(h.name, ""), sdkVersion: str(h.sdkVersion, ""), origin: host.origin, capabilities: host.caps },
     diagnostics: diag,
+    binding: null,
   };
+  const mode = (raw.binding as { mode?: unknown } | null | undefined)?.mode;
+  if (mode === "path" || mode === "param" || mode === "isolated") ctx.binding = { mode };
   if (typeof raw.locale === "string") ctx.locale = raw.locale;
   if (raw.theme && typeof raw.theme === "object") ctx.theme = raw.theme as AppContext["theme"] & object;
   return ctx;

@@ -18,9 +18,9 @@ export { GraftApp } from "./app.js";
 export type { ConnectOptions } from "./connect.js";
 export type { AppContext } from "./context.js";
 export type { AccessList, CallScope, DeclareEventOptions, DynamicRemote, EndpointState, ExposeOptions, JsonValue, MethodImpl, Unsubscribe } from "./deps.js";
-export type { LazyStorage } from "./app.js";
+export type { AppHistory, LazyStorage, NavigateOptions } from "./app.js";
 export type { AppStorage, Directory, Entry, File, FileHandle, FileWriteOptions } from "./storage/index.js";
-export type { NavigateHook, ResumeHook, SuspendHook, UpdateHook } from "./lifecycle.js";
+export type { NavigateHook, NavigateInfo, ResumeHook, SuspendHook, UpdateHook } from "./lifecycle.js";
 export { GraftError, defineContract, event, isGraftError, method, transfer } from "@graftweb/protocol";
 export type {
   CallContext,

@@ -48,7 +48,7 @@ Package it: `npx graft pack <dir>` (@graftweb/pack), or `vite build` with @graft
 
 ## Lifecycle
 
-- `app.onSuspend(() => app.setSnapshot(small JSON))` (3 s), `app.onResume((snapshot) => …)`, `app.onUpdate(({ version }) => false /* to postpone the reload */)`, `app.onNavigate(route => …)`, `app.setTitle(t)`, `app.reportRoute(r)`, `app.exit()`.
+- `app.onSuspend(() => app.setSnapshot(small JSON))` (3 s), `app.onResume((snapshot) => …)`, `app.onUpdate(({ version }) => false /* to postpone the reload */)`, `app.onNavigate((route, { cause }) => …, { pop?: true })` (bound apps: host navigations, and with pop back / forward too), `app.history` ({ bound, mode, index, length }), `app.setTitle(t)`, `app.reportRoute(r)`, `app.exit()`.
 
 ## Zero-copy and streams
 
