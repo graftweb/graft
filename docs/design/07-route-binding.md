@@ -151,7 +151,7 @@ type BindOptions = PathBindOptions | ParamBindOptions;
 | 路由（规范化后） | 2 KiB | 拒绝并诊断 |
 | Host URL | 8 KiB | 拒绝并诊断 |
 | 每条目 App state（结构化克隆体积，按 Router 的估算） | 内联 64 KiB；64 KiB–1 MiB 溢出到 sessionStorage 旁表（§9.4）；超过 1 MiB 丢弃（App 得到 state null） | 见 §9.4 |
-| 种子中的 state | 32 KiB | 种子不带 state（`state: "ref"`），shim 发 ready 后由 Host 的 sync 补上（路由器初始化时看到 null） |
+| 种子中的 state | 32 KiB | 种子不带 state（`ref: true`），shim 发 ready 后由 Host 的 sync 补上（路由器初始化时看到 null） |
 | push 速率（每绑定） | 令牌桶 10 次/秒、突发 30 | 超出的 push 降为 replace |
 | replace 合并 | 100 ms 尾沿 | — |
 | `go` 的 delta | 夹到本页的绑定在当前会话中创建、且仍在该方向上的条目数之内 | 越界部分丢弃（`allowLeave` 为 true 时放行） |
@@ -241,7 +241,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 ```
 
 - 现有 frame name `graft:<appId>` 保持为前缀（appId 不含换行），种子是换行后的一段 JSON。只用前缀的代码（按名称找 frame、`target="graft:…"`）不受影响。
-- 字段：`route`（当前条目对应的 App 路由）、`state`（当前条目的 App state，或 `"ref"` 表示过大未带）、`i` / `length`（Host 条目的 index 与联合历史长度，供虚拟 length）、`host`（Host 源）、`mode`（`"host"` 绑定 / `"isolated"`）。
+- 字段：`route`（当前条目对应的 App 路由）、`state`（当前条目的 App state）、`ref`（为 true 时 state 过大或不是纯 JSON、未带）、`i` / `length`（Host 条目的 index 与联合历史长度，供虚拟 length）、`host`（Host 源）、`mode`（`"host"` 绑定 / `"isolated"`）。
 - 上限：整个 name ≤ 40 KiB（state ≤ 32 KiB，见 §3.5）。
 
 ### 6.2 时机
