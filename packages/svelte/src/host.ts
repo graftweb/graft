@@ -5,6 +5,7 @@
 import { getContext, setContext } from "svelte";
 import { readable, type Readable } from "svelte/store";
 import type { AppInstance, EventContext, ExposeOptions, GraftHost, InstanceState, MountOptions, SubscribeOptions } from "@graftweb/host";
+import type { BindOptions } from "@graftweb/host/bind";
 import { untilDestroyed } from "./lifetime.js";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -62,8 +63,12 @@ export interface GraftAppParams {
   appId: string;
   /** Launch parameters; a change goes to the running app as a graft.context event. */
   params?: Record<string, JsonValue>;
-  /** Controlled route: a change asks the app to navigate. */
+  /** Controlled route: a change asks the app to navigate. Not with bind. */
   route?: string;
+  /** Bind the app's routes to a host path or query parameter while the element exists (docs/design/07). */
+  bind?: BindOptions;
+  /** "isolated": the app's navigations make no history entries. Not with bind. */
+  history?: "isolated";
   /** Destroying the element hibernates the instance instead of ending it. */
   keepAlive?: boolean;
   /** Stable instance id; with keepAlive it defaults to the appId. */
@@ -86,6 +91,9 @@ export interface GraftAppParams {
  * a new appId or instanceId is a new instance; destroying the element ends (or, with keepAlive,
  * hibernates) it.
  */
+/** What tells two bind options apart, besides the adapter: the options as JSON. */
+const bindKey = (b: BindOptions | undefined) => (b ? JSON.stringify(b, (k, v) => (k === "adapter" || typeof v === "function" ? undefined : v)) : "");
+
 export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p: GraftAppParams): void; destroy(): void } {
   let current = params;
   let instance: AppInstance;
@@ -94,6 +102,8 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
 
   const start = () => {
     const p = current;
+    if (p.bind && p.route !== undefined) throw new TypeError("graftApp: a bound app's route comes from the host URL; give bind or route, not both");
+    if (p.bind && p.history) throw new TypeError('graftApp: bind and history: "isolated" exclude each other');
     const opts: MountOptions = {};
     const instanceId = p.instanceId ?? (p.keepAlive ? p.appId : undefined);
     if (instanceId !== undefined) opts.instanceId = instanceId;
@@ -101,6 +111,8 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
     if (p.route !== undefined) opts.route = p.route;
     if (p.keepAlive) opts.keepAlive = true;
     if (p.version !== undefined) opts.version = p.version;
+    if (p.bind) opts.bind = p.bind;
+    if (p.history) opts.history = p.history;
     opts.frame = p.title !== undefined ? { title: p.title } : {};
     node.dataset.graftApp = p.appId;
     instance = p.host.mount(p.appId, node, opts);
@@ -127,6 +139,8 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
   const stop = (keepAlive: boolean) => {
     offs.forEach((off) => off());
     offs = [];
+    // A binding follows the element: it ends with it, the host URL left as it is.
+    instance.binding?.release();
     void (keepAlive ? instance.hibernate() : instance.terminate("unmounted"));
   };
 
@@ -139,6 +153,10 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
         stop(!!prev.keepAlive);
         start();
         return;
+      }
+      if (bindKey(next.bind) !== bindKey(prev.bind) || next.bind?.adapter !== prev.bind?.adapter) {
+        if (next.bind) next.host.bindings.bind(instance, next.bind);
+        else instance.binding?.release();
       }
       if (next.params && JSON.stringify(next.params) !== JSON.stringify(prev.params)) instance.setParams(next.params);
       if (next.route !== undefined && next.route !== prev.route && next.route !== instance.route) void instance.navigate(next.route);

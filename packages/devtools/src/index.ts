@@ -8,7 +8,7 @@
  *   const { mountDevtools } = await import("@graftweb/devtools");
  *   mountDevtools(host);            // Ctrl+Shift+G opens and closes it
  */
-import type { AppInstance, GraftHost, TraceEntry } from "@graftweb/host";
+import type { AppInstance, BindingDiagnostics, GraftHost, TraceEntry } from "@graftweb/host";
 
 export interface DevtoolsOptions {
   /** Render inside this element instead of a floating panel. */
@@ -44,19 +44,6 @@ const TABS: [TabName, string][] = [
   ["errors", "Errors"],
   ["capabilities", "Capabilities"],
 ];
-
-/** What host.diagnostics().bindings reports about one route binding (docs/design/07 §9.7). */
-interface BindingInfo {
-  key: string;
-  mode: string;
-  appId: string;
-  instanceId: string;
-  route: string;
-  hostUrl: string;
-  entries?: number;
-  shim?: string;
-  messages?: { at: number; dir: "in" | "out"; t: string; route?: string; seq?: number; ack?: number; delta?: number; dropped?: string; note?: string }[];
-}
 
 interface AppError {
   at: number;
@@ -302,21 +289,22 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
 
   let bindingFilter = "";
   async function renderBindings(): Promise<Node> {
-    const list = (host.diagnostics() as { bindings?: BindingInfo[] }).bindings;
+    const list = (host.diagnostics() as { bindings?: BindingDiagnostics[] }).bindings;
     if (!list) return el("p", { class: "muted" }, "This host does not report route bindings.");
     const out = el(
       "div",
       {},
       table(
-        ["Binding", "App", "Instance", "Host URL", "App route", "Entries", "Shim"],
+        ["Binding", "App", "Instance", "Host URL", "App route", "Back / forward", "Shim", "Diagnostics"],
         list.map((b) => [
           b.key,
           b.appId,
           el("span", { class: "muted" }, b.instanceId),
           el("td", { class: "wrap" }, b.hostUrl),
           el("td", { class: "wrap" }, b.route),
-          b.entries === undefined ? "" : String(b.entries),
-          b.shim === "active" || b.shim === undefined ? (b.shim ?? "") : el("span", { class: "err" }, b.shim),
+          b.entries ? b.entries.back + " / " + b.entries.forward : "",
+          b.shim === "mirror" ? el("span", { class: "err" }, b.shim) : (b.shim ?? ""),
+          el("td", { class: "wrap" }, Object.entries(b.counts ?? {}).map(([k, n]) => k + " " + n).join(", ")),
         ]),
         "No bindings.",
       ),
@@ -330,7 +318,7 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
     const f = bindingFilter.toLowerCase();
     const rows = list
       .flatMap((b) => (b.messages ?? []).map((m) => ({ b, m })))
-      .filter(({ b, m }) => !f || [b.key, m.t, m.route ?? "", m.dropped ?? "", m.note ?? ""].some((x) => x.toLowerCase().includes(f)))
+      .filter(({ b, m }) => !f || [b.key, m.t, m.route ?? "", m.diag ?? ""].some((x) => x.toLowerCase().includes(f)))
       .sort((x, y) => y.m.at - x.m.at)
       .slice(0, 200);
     out.append(
@@ -340,15 +328,15 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
         "div",
         { "data-refresh": "" },
         table(
-          ["Time", "", "Binding", "Type", "Route", "Seq / ack", "Dropped"],
+          ["Time", "", "Binding", "Type", "Route", "Seq / ack", "Diagnostic"],
           rows.map(({ b, m }) => [
             time(m.at),
-            m.dir === "in" ? "←" : "→",
+            m.dir === "in" ? "←" : m.dir === "out" ? "→" : "host",
             b.key,
             m.t + (m.delta === undefined ? "" : " " + m.delta),
             el("td", { class: "wrap" }, m.route ?? ""),
             [m.seq, m.ack].map((n) => (n === undefined ? "–" : String(n))).join(" / "),
-            m.dropped ? el("span", { class: "err" }, m.dropped + (m.note ? " · " + m.note : "")) : el("span", { class: "muted" }, m.note ?? ""),
+            m.diag ? el("span", { class: "err" }, m.diag) : "",
           ]),
           "No history messages yet.",
         ),

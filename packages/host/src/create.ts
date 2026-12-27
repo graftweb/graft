@@ -4,6 +4,7 @@ import { browserDom } from "./dom.js";
 import { createHostWith, type CreateHostOptions, type GraftHost } from "./host.js";
 import { resolvePolicy, routerPolicy } from "./policy.js";
 import { createRegistry, type ContentStore } from "./registry/index.js";
+import { historyAdapter } from "./bind/adapters/history.js";
 import { createRouter, type RouterOptions, type WindowLike } from "./rpc/index.js";
 import { facadeRegistry, graftRuntime, swRuntime, type RuntimeProvider } from "./runtime/index.js";
 import type { StorageBackend } from "./storage/backend.js";
@@ -84,6 +85,7 @@ async function assemble(options: CreateHostOptions, env: { window: WindowLike; d
     runtime: capRuntime(runtime, options.runtime ?? {}),
     storage: service.storage,
     dom,
+    historyAdapter: () => historyAdapter(),
   });
 }
 

@@ -114,3 +114,40 @@ describe("host composables", () => {
     w.unmount();
   });
 });
+
+describe("<GraftApp bind>", () => {
+  const adapter = { current: () => ({ pathname: "/", search: "", hash: "" }), navigate() {}, listen: () => () => {} };
+
+  test("mounts bound; a change of options binds again; unmounting releases the binding", async () => {
+    const host = new FakeHost();
+    const bind = ref<Record<string, unknown> | undefined>({ path: "/products", adapter });
+    const n = ref(0);
+    const w = withHost(host, () => h(GraftApp, { appId: "a", bind: bind.value as never, "data-n": n.value }));
+    await nextTick();
+    expect(host.mounts[0]!.opts).toMatchObject({ bind: { path: "/products" } });
+    bind.value = { path: "/products", adapter };
+    n.value++;
+    await nextTick();
+    expect(host.binds).toHaveLength(1);
+    bind.value = { param: "panel", adapter };
+    await nextTick();
+    expect(host.binds.map((b) => b.opts.param ?? b.opts.path)).toEqual(["/products", "panel"]);
+    bind.value = undefined;
+    await nextTick();
+    expect(only(host).binding).toBeNull();
+    bind.value = { param: "panel", adapter };
+    await nextTick();
+    w.unmount();
+    await tick();
+    expect(only(host).calls.slice(-2)).toEqual(["release:param:panel", "terminate"]);
+  });
+
+  test("history goes to mount", async () => {
+    const host = new FakeHost();
+    const w = withHost(host, () => h(GraftApp, { appId: "a", history: "isolated" }));
+    await nextTick();
+    expect(host.mounts[0]!.opts).toMatchObject({ history: "isolated" });
+    w.unmount();
+  });
+});
+

@@ -22,6 +22,7 @@ import {
   type MountOptions,
   type SubscribeOptions,
 } from "@graftweb/host";
+import type { BindOptions } from "@graftweb/host/bind";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
@@ -143,8 +144,15 @@ export interface GraftAppProps {
   appId: string;
   /** Launch parameters; a change goes to the running app as a graft.context event. */
   params?: Record<string, JsonValue>;
-  /** Controlled route: a change asks the app to navigate (instance.navigate). */
+  /** Controlled route: a change asks the app to navigate (instance.navigate). Not with bind. */
   route?: string;
+  /**
+   * Bind the app's routes to a host path or query parameter (docs/design/07): { path: "/products", adapter } or
+   * { param: "panel" }. The binding lasts while the component is mounted; a change of its options binds again.
+   */
+  bind?: BindOptions;
+  /** "isolated": the app's navigations make no history entries. Not with bind. */
+  history?: "isolated";
   /** The app changed its route (instance.on("navigate")). */
   onRouteChange?: (route: string) => void;
   /** Unmounting hibernates the instance instead of ending it; mounting again resumes it. */
@@ -174,10 +182,15 @@ function part(instance: AppInstance, keepAlive: boolean): void {
     instance,
     setTimeout(() => {
       parting.delete(instance);
+      // A binding follows the component: it ends with it, the host URL left as it is.
+      instance.binding?.release();
       void (keepAlive ? instance.hibernate() : instance.terminate("unmounted"));
     }, 0),
   );
 }
+
+/** What tells two bind options apart, besides the adapter: the options as JSON. */
+const bindKey = (b: BindOptions | undefined) => (b ? JSON.stringify(b, (k, v) => (k === "adapter" || typeof v === "function" ? undefined : v)) : "");
 
 function reclaim(instance: AppInstance | null): boolean {
   if (!instance) return false;
@@ -190,6 +203,8 @@ function reclaim(instance: AppInstance | null): boolean {
 
 /** An app instance in a container that fills this element (docs/design/04 §SDK.6.1). */
 export function GraftApp(props: GraftAppProps): ReactNode {
+  if (props.bind && props.route !== undefined) throw new TypeError("<GraftApp>: a bound app's route comes from the host URL; give bind or route, not both");
+  if (props.bind && props.history) throw new TypeError('<GraftApp>: bind and history="isolated" exclude each other');
   const host = useGraftHost();
   const container = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<AppInstance | null>(null);
@@ -214,6 +229,8 @@ export function GraftApp(props: GraftAppProps): ReactNode {
       if (props.route !== undefined) opts.route = props.route;
       if (props.keepAlive) opts.keepAlive = true;
       if (props.version !== undefined) opts.version = props.version;
+      if (props.bind) opts.bind = props.bind;
+      if (props.history) opts.history = props.history;
       const frame: NonNullable<MountOptions["frame"]> = {};
       if (props.title !== undefined) frame.title = props.title;
       opts.frame = frame;
@@ -267,6 +284,20 @@ export function GraftApp(props: GraftAppProps): ReactNode {
   useEffect(() => {
     if (instance && props.route !== undefined && props.route !== instance.route) void instance.navigate(props.route);
   }, [instance, props.route]);
+
+  // Bind options that changed while mounted: bind again (or release). The mount bound the first ones.
+  const bound = useRef<{ key: string; adapter: unknown } | null>(null);
+  const key = bindKey(props.bind);
+  const adapter = props.bind?.adapter;
+  useEffect(() => {
+    if (!instance) return;
+    const prev = bound.current;
+    bound.current = { key, adapter };
+    if (prev === null || (prev.key === key && prev.adapter === adapter)) return;
+    const bind = latest.current.bind;
+    if (bind) host.bindings.bind(instance, bind);
+    else instance.binding?.release();
+  }, [host, instance, key, adapter]);
 
   const state = useInstanceState(instance);
   const retry = useCallback(() => {

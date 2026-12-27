@@ -188,15 +188,17 @@ describe("devtools bindings", () => {
           instanceId: "i1",
           route: "/42?tab=a",
           hostUrl: "/products/42?tab=a",
-          entries: 3,
+          entries: { back: 2, forward: 1 },
           shim: "active",
+          seq: 3,
+          counts: { "stale-ack": 1 },
           messages: [
             { at: 1000, dir: "in", t: "push", route: "/42?tab=a", ack: 2 },
-            { at: 2000, dir: "in", t: "replace", route: "/41", ack: 1, dropped: "stale-ack" },
+            { at: 2000, dir: "in", t: "replace", route: "/41", ack: 1, diag: "stale-ack" },
             { at: 3000, dir: "out", t: "pop", route: "/40", seq: 3 },
           ],
         },
-        { key: "param:chat", mode: "param", appId: "com.acme.chat", instanceId: "i2", route: "/", hostUrl: "/products/42?tab=a", shim: "mirror" },
+        { key: "param:chat", mode: "param", appId: "com.acme.chat", instanceId: "i2", route: "/", hostUrl: "/products/42?tab=a", shim: "mirror", seq: 0, entries: { back: 0, forward: 0 }, counts: {}, messages: [] },
       ],
     });
     tools = mountDevtools(f.host, { open: true, refreshMs: 60_000 });
@@ -208,6 +210,7 @@ describe("devtools bindings", () => {
     expect(t).toContain("param:chat");
     expect(t).toContain("mirror");
     expect(t).toContain("stale-ack");
+    expect(t).toContain("2 / 1");
     const rows = [...ui().querySelectorAll("[data-refresh] tbody tr")].map((r) => r.children[3]!.textContent);
     expect(rows).toEqual(["pop", "replace", "push"]);
   });
