@@ -13,6 +13,7 @@ Graft lets a web application — the **host** — load complete, sandboxed web a
 | [The runtime origin](runtime-origin.md) | deploy where apps run, or use the public one |
 | [Operating a runtime origin](runtime-operations.md) | run one in production: checks, deploys and rollbacks, monitoring, Safe Browsing, incidents |
 | [When the browser blocks it](runtime-unsupported.md) | check that apps can run, and open them in a tab where the browser blocks frames |
+| [Route binding](route-binding.md) | tie an app's routes to the host's URL: back and forward, reloads and deep links |
 | [React and `<graft-app>`](react.md) | use the React bindings or the custom element |
 | [Vue and Svelte](vue-svelte.md) | use the Vue or Svelte bindings |
 | [Apps written by AI](ai-apps.md) | let an assistant generate, check, preview and publish apps |
