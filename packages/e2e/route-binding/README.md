@@ -7,7 +7,7 @@ and the browser and checks, after every step, the route the app shows, the host 
 | Path | What |
 |---|---|
 | `apps/` | The test apps: one app per router or mode, the same pages and controls in each (`#to-a`, `#to-b`, `#back`, `#replace-b`, `#to-guard`, `#to-long`, `#where`). `vite/` builds most of them from `src/<app>`; `ng22/`, `sveltekit/`, `next/` and `nuxt/` build their own. The apps carry no shim and no SDK: the harness injects the history shim, as the runtime's service worker does |
-| `apps.json` | Every app: its build group, its output directory, and what the scenario tests (`guard`: a guard that blocks leaving; `hash`: a hash router; `mpa`: a multi-page site; `assignHash`: `location.hash =`; `form`: a GET form) |
+| `apps.json` | Every app: its build group, its output directory, and what the scenario tests (`guard`: a guard that blocks leaving; `hash`: a hash router; `mpa`: a multi-page site; `assignHash`: `location.hash =`; `form`: a GET form; `navapi`: the router needs the Navigation API, so NONAV runs skip it) |
 | `build.mjs` | Installs and builds the test apps |
 | `scenario.mjs` | The scenario, step for step, for any driver and any harness |
 | `apps.spec.ts` | The scenario for every built app in Playwright |
