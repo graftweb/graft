@@ -1,7 +1,7 @@
 // The graft harness's host page (graft/server.mjs serves it under /h/<app>/...): the host SDK as an application uses
 // it. It installs the test app <app> and mounts it bound to the host path /h/<app>, so the host URL /h/<app>/x is the
 // app route /x. The harness's options are in the host origin's localStorage ("rb-options", JSON), not in the URL:
-//   sdk: false        the app's documents do not load the App SDK (by default each connects and calls ready())
+//   sdk: true         every document of the app also connects through the App SDK and calls ready()
 //   fallback          bind.fallback ("mirror" or "refuse")
 import { createHost } from "../../../host/src/index.js";
 
@@ -13,7 +13,7 @@ const host = await createHost({
   storage: "memory",
   debug: true,
 });
-const q = options.sdk === false ? "?sdk=0" : "";
+const q = options.sdk === true ? "?sdk=1" : "";
 const pkg = (await (await fetch("/rb/pkg/" + name + "/" + q)).json()) as { manifest: object; files: string[] };
 const files: Record<string, string | Uint8Array> = { "graft.json": JSON.stringify(pkg.manifest) };
 await Promise.all(pkg.files.map(async (p) => {
