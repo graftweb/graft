@@ -50,7 +50,7 @@ export function withNonce(csp: string, nonce: string): string | null {
   return d.map((x) => x.join(" ")).join("; ");
 }
 
-const META = /<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi;
+const META_CSP = /\bhttp-equiv\s*=\s*["']?content-security-policy["']?/i;
 const CONTENT = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
@@ -58,8 +58,9 @@ const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/
 export function injectScripts(html: string, csp: string, o: InjectOptions, nonce: () => string): Injected | null {
   if (!o.history && !o.early) return null;
   // A policy of the document's own (<meta http-equiv>) also applies, and no nonce of ours is in it.
-  for (const m of html.match(META) ?? []) {
-    const c = CONTENT.exec(m);
+  for (const m of tagsAt(html, /<meta\b/gi)) {
+    if (!META_CSP.test(m.tag)) continue;
+    const c = CONTENT.exec(m.tag);
     if (c && !scriptsAllowed(unescape(c[1] ?? c[2] ?? ""))) return null;
   }
   let n = "";
@@ -88,16 +89,39 @@ export function injectScripts(html: string, csp: string, o: InjectOptions, nonce
  * Before any of the app's scripts: right after the first <head> tag outside a comment, unless a script comes before
  * it (the head starts on its own then); otherwise after the doctype, or at the start.
  */
-function insertFirst(html: string, tags: string): string {
-  const at = (i: number) => html.slice(0, i) + tags + html.slice(i);
+function insertFirst(html: string, scripts: string): string {
+  const at = (i: number) => html.slice(0, i) + scripts + html.slice(i);
   const inComment = (i: number) => html.lastIndexOf("<!--", i) > html.lastIndexOf("-->", i);
-  for (const m of html.matchAll(/<head(\s[^>]*)?>/gi)) {
+  for (const m of tagsAt(html, /<head[\s>]/gi)) {
     if (inComment(m.index)) continue;
-    if (!/<script/i.test(html.slice(0, m.index))) return at(m.index + m[0].length);
+    if (!/<script/i.test(html.slice(0, m.index))) return at(m.index + m.tag.length);
     break;
   }
-  const d = /^\s*(<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
-  return at(d ? d[0].length : 0);
+  return at(afterDoctype(html));
+}
+
+/** The tags that start where `start` matches, up to their first ">"; scanned once, without backtracking. */
+function* tagsAt(html: string, start: RegExp): Generator<{ index: number; tag: string }> {
+  for (const m of html.matchAll(start)) {
+    const end = html.indexOf(">", m.index);
+    if (end < 0) return;
+    yield { index: m.index, tag: html.slice(m.index, end + 1) };
+  }
+}
+
+/** The end of a doctype that only whitespace and comments precede, or 0. */
+function afterDoctype(html: string): number {
+  let i = 0;
+  for (;;) {
+    while (i < html.length && /\s/.test(html[i]!)) i++;
+    if (!html.startsWith("<!--", i)) break;
+    const end = html.indexOf("-->", i + 4);
+    if (end < 0) return 0;
+    i = end + 3;
+  }
+  if (html.slice(i, i + 9).toLowerCase() !== "<!doctype") return 0;
+  const end = html.indexOf(">", i + 9);
+  return end < 0 ? 0 : end + 1;
 }
 
 /** A nonce: 16 random bytes, base64. */

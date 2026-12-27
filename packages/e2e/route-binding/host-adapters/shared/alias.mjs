@@ -23,4 +23,4 @@ export const graftAlias = {
 };
 
 /** The same as Vite aliases, exact matches. */
-export const viteAlias = Object.entries(graftAlias).map(([k, v]) => ({ find: new RegExp("^" + k.replace(/[/.]/g, "\\$&") + "$"), replacement: v }));
+export const viteAlias = Object.entries(graftAlias).map(([k, v]) => ({ find: new RegExp("^" + k.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&") + "$"), replacement: v }));
