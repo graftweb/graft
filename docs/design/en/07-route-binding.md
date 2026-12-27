@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:94bb0601e836 -->
+<!-- source: ../07-route-binding.md sha256:afa350aee71b -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -117,8 +117,6 @@ interface CommonBindOptions {
   allowLeave?: boolean;           // whether the app's go can go past the entries of this page's bindings; default false
   title?: boolean;                // mirror the app's title into document.title; default false
   filter?(route: string): boolean;
-  /** How the host's own navigations reach the app: "pop" (default) a synthetic popstate; "reload": the frame does location.replace(route) in place (§8.4). */
-  hostNavigation?: "pop" | "reload";
 }
 ~~~
 
@@ -404,7 +402,6 @@ sequenceDiagram
 
 - The host router made a new entry (a host menu link to `/products/7`) → listen(push), URL ≠ pending → the binding sends `pop { cause: "host" }`: the entry exists already; the app only has to change in place, without making another entry. When the SDK registered `onNavigate`, it goes there (the router's push is rewritten to a replace by the shim; the report equals the current entry → nothing to do); otherwise replaceState + a synthetic popstate.
 - While bound, `instance.navigate(route, { replace? })` first does `adapter.navigate(hostUrl)` and then takes the path above: the host URL always changes first.
-- **Routers that drive traversals by their state** do not follow such a pop: an entry the host made has no app state (none in the slot, null in the synthetic popstate). Measured: Next.js 16 (static export) returns from its popstate handler for an entry with null state, and the app does not move; SvelteKit 3 only updates the URL for a state without its history index, and later does not navigate either when going back from such an entry to one it made itself. The other routers tested and multi-page sites are fine. Hence the binding option `hostNavigation`: `"pop"` (default, as above) or `"reload"` — the host's own navigations (`instance.navigate`, a host link or the host router navigating below the binding) send no pop; the frame does `location.replace(route)` in place instead (§9.6, 0 entries). When the new document starts, the router writes its own state for the entry, which the shim reports as a replace and the host stores in the entry's slot, so traversing to that entry later, and going back from it to one of the router's own, carries state the router knows. The cost: the app loads a whole page on host navigations (fast when the SW has it cached). An app with the SDK can still take over `pop { cause: "host" }` with `app.onNavigate`. For Next.js and SvelteKit apps without the SDK, the host should set `hostNavigation: "reload"`.
 
 ### 8.5 Back in the app, multi-page sites, cancellation
 
@@ -509,10 +506,10 @@ Safari's back button skips "entries a script added without user interaction" (in
 |---|---|
 | `AppInstance.route` | the app's current route (app space), derived from the host URL, updated by reports |
 | `instance.on("navigate", fn)` | kept; the callback gets a second argument `{ kind: "push" \| "replace" \| "pop", hostUrl }` |
-| `instance.navigate(route)` | not bound: sends `graft.lifecycle.navigate`; when the app does not handle it, `location.replace` in place (§9.6). Bound: changes the host URL, and the app follows through `pop { cause: "host" }` (with `hostNavigation: "reload"`, the frame does `location.replace` in place, §8.4) |
+| `instance.navigate(route)` | not bound: sends `graft.lifecycle.navigate`; when the app does not handle it, `location.replace` in place (§9.6). Bound: changes the host URL, and the app follows through `pop { cause: "host" }` |
 | new `instance.binding` | the current binding or null (after `mount({ bind })`, it has a value once the binding chunk has loaded, §4.2): `mode` (`"path"` / `"param"`), `key`, `route`, `hostUrlFor(route)`, `routeFor(url)`, `release()`; `instance.historyMode` is `"path" \| "param" \| "isolated" \| null` |
 | `<GraftApp>` / `use:graftApp` of React / Vue / Svelte | new `bind` and `history`; `bind` with `route` or `history` is a TypeError. `mount({ bind })` on mount; when the options (their JSON and the adapter's identity) change, `host.bindings.bind` binds again or releases, and a failure goes to onAppError; on unmount, release first, then hibernate or terminate |
-| `<graft-app>` | new attributes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback`, `bind-host-navigation` and the boolean `bind-allow-leave` and `bind-title`; `history="isolated"`. historyAdapter by default; setting `element.adapter` binds again with it. A bound element ignores `route`; a change of a `bind-*` attribute binds again or releases; removing the element releases first; a failing binding dispatches `graft-error` |
+| `<graft-app>` | new attributes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback` and the boolean `bind-allow-leave` and `bind-title`; `history="isolated"`. historyAdapter by default; setting `element.adapter` binds again with it. A bound element ignores `route`; a change of a `bind-*` attribute binds again or releases; removing the element releases first; a failing binding dispatches `graft-error` |
 | hibernate / resume / keepAlive | the binding stays; with the iframe removed there is no iframe entry to break; resume creates the iframe with the route derived from the current host URL and the current entry's seed |
 | reload / version updates | rebuilt with the current route and seed; the host entry does not change |
 | crashes / autoRestart | as above |
