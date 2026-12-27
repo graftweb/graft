@@ -45,3 +45,23 @@ export function embeddedCsp(grant: Grant, baseline: Record<string, string[]> = B
     .filter((d) => !/^(base-uri|form-action|frame-ancestors)\b/.test(d))
     .join("; ");
 }
+
+const KEYED = /^'(nonce-|sha(256|384|512)-|strict-dynamic')/;
+
+/**
+ * The frame's csp attribute while the runtime's loader page is in it, or null when it is the app's own (embeddedCsp).
+ * Chromium loads a document only if its CSP subsumes the attribute, and the loader page's (script-src 'self') does not
+ * subsume a script list with nonces, hashes or 'strict-dynamic', which the app's documents need. Those lists lose them
+ * and keep 'self' while the loader runs; the host puts the app's attribute back before the loader navigates to the app.
+ */
+export function loaderCsp(required: string): string | null {
+  let changed = false;
+  const out = required.split("; ").map((d) => {
+    const [name, ...list] = d.split(" ");
+    if (!/^(script-src|script-src-elem|default-src)$/.test(name!) || !list.some((x) => KEYED.test(x))) return d;
+    changed = true;
+    const kept = list.filter((x) => !KEYED.test(x) && x !== "'none'");
+    return [name, ...(kept.includes("'self'") ? kept : ["'self'", ...kept])].join(" ");
+  });
+  return changed ? out.join("; ") : null;
+}

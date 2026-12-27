@@ -76,6 +76,30 @@ describe("facade adapters", () => {
     await expect(exposed.get(BOOT_METHODS.begin)!({}, ctx)).resolves.toMatchObject({ appId: "com.acme.f" });
   });
 
+  test("an app whose scripts need nonces, hashes or 'strict-dynamic': the loader page gets an attribute it meets", async () => {
+    const registry = createRegistry({ store: memoryContentStore() });
+    const app = await registry.install({ files: { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.k", version: "1.0.0", csp: { "script-src": ["'strict-dynamic'", "'nonce-n1'"] } }), "index.html": "x" } });
+    const provider = swRuntime({ origin: "https://{app}.run.example" });
+    const hints = memoryHints();
+    const rt = graftRuntime({ registry, provider, hints, hostOrigins: ["https://host.example"], coi: false, enforceCsp: true });
+    const cold = await rt.plan(app as never, { instanceId: "i1", version: "1.0.0", route: "/x" });
+    expect(cold.direct).toBe(false);
+    expect(cold.appCsp).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: 'strict-dynamic' 'nonce-n1'");
+    expect(cold.csp).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:;");
+    expect(cold.csp).not.toMatch(/nonce|strict-dynamic/);
+    hints.set(cold.origin, app.contentHash);
+    const warm = await rt.plan(app as never, { instanceId: "i2", version: "1.0.0", route: "/x" });
+    expect([warm.direct, warm.src, warm.csp, warm.appCsp]).toEqual([true, cold.origin + "/x", cold.appCsp, undefined]);
+    expect(warm.fallback).toMatchObject({ direct: false, src: cold.origin + "/__graft/init?to=%2Fx", csp: cold.csp, appCsp: cold.appCsp });
+    // The loader's ready reaches the instance before the loader is answered.
+    const seen: string[] = [];
+    rt.onLoaderReady!((id) => seen.push(id));
+    const ctx = { caller: { kind: "app" as const, appId: "com.acme.k", instanceId: "i1" } };
+    const plan = (await rt.loader.methods[BOOT_METHODS.begin]!({}, ctx)) as { contentHash: string };
+    await rt.loader.methods[BOOT_METHODS.ready]!({ contentHash: plan.contentHash }, ctx);
+    expect(seen).toEqual(["i1"]);
+  });
+
   test("check: a hidden probe frame that gets no package, and reports ok or the loader's reason", async () => {
     const registry = createRegistry({ store: memoryContentStore() });
     const provider = swRuntime({ origin: "https://{app}.run.example" });

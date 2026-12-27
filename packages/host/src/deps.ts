@@ -218,6 +218,13 @@ export interface FramePlan {
   direct: boolean;
   /** The frame's csp attribute: the CSP the browser requires of every document in it (docs/design/01 §6.3). */
   csp?: string;
+  /**
+   * The attribute for the app's documents, when csp is the one for the runtime's loader page (loaderCsp): it takes
+   * csp's place once the loader is ready, before it navigates to the app.
+   */
+  appCsp?: string;
+  /** A direct plan whose frame may meet the loader page anyway (an origin that lost the package): the plan to retry with. */
+  fallback?: FramePlan;
 }
 
 export interface Runtime {
@@ -228,6 +235,8 @@ export interface Runtime {
   check?(): Promise<RuntimeCheck>;
   /** The loader of an instance reported that it cannot load the app (E_RUNTIME_UNSUPPORTED, E_STORAGE_QUOTA, ...). */
   onLoadError?(fn: (instanceId: InstanceId, error: import("@graftweb/protocol").GraftError) => void): Unsubscribe;
+  /** The loader of an instance has the package in place and is about to navigate to the app (FramePlan.appCsp). */
+  onLoaderReady?(fn: (instanceId: InstanceId) => void): Unsubscribe;
 }
 
 /**
@@ -264,6 +273,8 @@ export interface Dom {
   /** Move a live frame without reloading it when the browser can (Element.moveBefore); false otherwise. */
   move(frame: FrameLike, container: unknown): boolean;
   remove(frame: FrameLike): void;
+  /** Change a frame's csp attribute: the frame's next navigation requires the new one. */
+  setCsp?(frame: FrameLike, csp: string): void;
   /**
    * Tab mode (host.openTab): open an empty tab, synchronously, from the user's click; null when the browser blocked
    * it. guard: while the tab is open, leaving the host page asks the user first.

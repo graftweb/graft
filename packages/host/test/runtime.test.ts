@@ -3,6 +3,7 @@ import { BOOT_METHODS } from "@graftweb/protocol";
 import type { Source } from "@graftweb/protocol";
 import { createRegistry, memoryContentStore, requestedGrant } from "../src/registry/index.js";
 import { RUNTIME_VERSION, buildCsp, embeddedCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
+import { loaderCsp } from "../src/runtime/csp.js";
 
 const files = { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.app", version: "1.0.0", csp: { "connect-src": ["https://api.acme.com"] }, permissions: { browser: ["camera"], popups: false } }), "index.html": "<p>x</p>" };
 
@@ -44,6 +45,13 @@ describe("runtime provider", () => {
     expect(required).toContain("connect-src 'self' https://api.acme.com");
     expect(required).not.toMatch(/frame-ancestors|base-uri|form-action/);
     expect(csp.startsWith(required)).toBe(true);
+  });
+
+  test("loaderCsp: script lists without nonces, hashes and 'strict-dynamic', with 'self'", () => {
+    expect(loaderCsp("default-src 'self'; script-src 'self' blob:; connect-src 'self'")).toBeNull();
+    expect(loaderCsp("default-src 'self'; script-src 'self' 'strict-dynamic' 'nonce-a' 'sha256-b'; connect-src 'self'")).toBe("default-src 'self'; script-src 'self'; connect-src 'self'");
+    expect(loaderCsp("default-src 'nonce-a'; script-src-elem 'strict-dynamic'")).toBe("default-src 'self'; script-src-elem 'self'");
+    expect(loaderCsp("script-src 'none' 'sha384-x' https://cdn.example")).toBe("script-src 'self' https://cdn.example");
   });
 });
 
