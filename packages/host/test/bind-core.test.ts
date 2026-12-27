@@ -255,8 +255,11 @@ describe("route binding core", () => {
     const one = bind({ path: "/products" });
     vi.advanceTimersByTime(1000);
     expect(one.b.diagnostics().shim).toBe("mirror");
-    one.b.appReported("/50");
-    expect(history.url).toBe("/products/50?lang=zh");
+    for (let i = 0; i < 20; i++) one.b.appReported("/" + (31 + i));
+    expect(history.url).toBe("/products/42?lang=zh");
+    vi.advanceTimersByTime(100);
+    // Merged: one replace for the lot.
+    expect(history.calls).toEqual(["replace /products/50?lang=zh"]);
     expect(history.entries.length).toBe(1);
     history.traverse(0);
     history.hostNavigate("/products/51");
@@ -287,6 +290,18 @@ describe("route binding core", () => {
     vi.advanceTimersByTime(1000);
     expect(b.diagnostics().shim).toBe("active");
     expect(inst.posts.filter((p) => (p as { seed?: unknown }).seed)).toEqual([]);
+  });
+
+  test("a slot's ref names only the binding's own side table entries", () => {
+    const { b, inst } = bind({ path: "/products" });
+    ready(b, "/42");
+    env.store.set("graft:bind:#index", JSON.stringify([{ k: "x", b: "y", n: 1 }]));
+    push(b, "/43");
+    const g = history.entries[1]!.state!;
+    g.b["path:/products"]!.ref = "graft:bind:#index";
+    push(b, "/44");
+    history.traverse(-1);
+    expect(inst.last("pop")).toMatchObject({ route: "/43", state: null });
   });
 
   test("release stops following the host and disposes the adapter", () => {

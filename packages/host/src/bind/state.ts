@@ -68,11 +68,13 @@ export class StateStore {
     return { ref };
   }
 
-  /** The app state a slot names, or null. */
-  read(slot: GraftSlot | undefined): unknown {
+  /** The app state a slot of binding key names, or null. */
+  read(key: string, slot: GraftSlot | undefined): unknown {
     if (!slot) return null;
     if (slot.state !== undefined) return slot.state;
-    if (!slot.ref || !slot.ref.startsWith(PREFIX) || !this.#session) return null;
+    // Only the binding's own side table entries: an entry's state is the host's to rewrite, the table's index is not state.
+    const own = PREFIX + key + ":";
+    if (!slot.ref || !slot.ref.startsWith(own) || slot.ref.slice(own.length).startsWith("@") || !this.#session) return null;
     const json = this.#session.getItem(slot.ref);
     if (json === null) return null;
     try {

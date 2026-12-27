@@ -268,14 +268,9 @@ export class HostBinding implements Binding {
   /** The app's SDK reported a route (graft.app.route): only followed in mirror mode. */
   appReported(route: string): void {
     if (this.#shim !== "mirror" || this.#released) return;
-    const url = this.#mapRoute(route);
-    if (url === null) return;
-    const loc = this.#adapter.current();
-    const slot = this.#newSlot(this.routeFor(url) ?? route, null);
-    this.#route = slot.route;
-    this.#adopt(slot);
-    void this.#navigate(url, true, this.#entryState(slot, loc.state));
-    this.#inst.routed(slot.route, { kind: "replace", hostUrl: url });
+    // Merged like the shim's replaces: an app reporting at its own pace must not drive the host's replaceState.
+    this.#pendingReplace = { route, state: null };
+    this.#replaceTimer ??= setTimeout(() => this.#flushReplace(), BINDING_LIMITS.replaceMergeMs);
   }
 
   /** The app's title (graft.app.title); with options.title it becomes the host document's. */
@@ -660,7 +655,7 @@ export class HostBinding implements Binding {
   /** The current entry's slot is this one; state: the app state when the caller has it at hand. */
   #adopt(slot: GraftSlot | undefined, state?: unknown): void {
     this.#slotId = slot?.id ?? null;
-    this.#state = state !== undefined ? state : slot ? this.#ctx.table.store.read(slot) : null;
+    this.#state = state !== undefined ? state : slot ? this.#ctx.table.store.read(this.key, slot) : null;
   }
 
   /** The graft object for an entry: this binding's slot, the other bindings' slots of base kept. */
