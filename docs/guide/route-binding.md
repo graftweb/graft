@@ -65,6 +65,7 @@ The binding code is a chunk of its own, loaded the first time a page binds. So `
 | `allowLeave` | let the app's `history.back()` / `go(-n)` go past the entries this page's bindings made | `false` |
 | `title` | mirror the app's document title into the host's | `false` |
 | `filter(route)` | return `false` to refuse an app route for the host URL | |
+| `hostNavigation` | how the host's own navigations (`instance.navigate`, a host link or the host's router going to a URL of the binding) reach the app: `"pop"`, a `popstate` event in place; `"reload"`, the frame loads the route in place (`location.replace`, no history entry), and the app's router writes its own state for the entry. Next.js static exports and SvelteKit are handled without it (see Limits); use `"reload"` for an app whose router ignores a `popstate` whose state it did not write | `"pop"` |
 
 ### Path binding
 
@@ -146,7 +147,7 @@ function ProductsPage() {
 <graft-app app-id="com.acme.products" bind-path="/products" bind-host-params="lang,utm_*"></graft-app>
 ```
 
-`<graft-app>` takes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback` and the boolean `bind-allow-leave` and `bind-title`; or `history="isolated"`. A bound element ignores `route`; changing a `bind-*` attribute binds again (or releases), and setting `element.adapter` binds again with that adapter. A binding that fails (`E_EXISTS`) is a `graft-error` event. In the framework components, `bind` together with `route` or `history` is a `TypeError`.
+`<graft-app>` takes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback`, `bind-host-navigation` and the boolean `bind-allow-leave` and `bind-title`; or `history="isolated"`. A bound element ignores `route`; changing a `bind-*` attribute binds again (or releases), and setting `element.adapter` binds again with that adapter. A binding that fails (`E_EXISTS`) is a `graft-error` event. In the framework components, `bind` together with `route` or `history` is a `TypeError`.
 
 An adapter for Angular's router, for a route such as `{ path: "products", component: ProductsPage, children: [{ path: "**", component: Empty }] }`:
 
