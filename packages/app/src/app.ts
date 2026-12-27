@@ -228,12 +228,42 @@ export class GraftApp {
    * navigation to the app's part of the URL). With { pop: true }, back / forward of a bound app come here too.
    */
   onNavigate(fn: NavigateHook, opts: NavigateOptions = {}): Unsubscribe {
-    const off = this.#lifecycle.onNavigate(fn);
-    const offPop = historyShimOf(this.#window())?.onPop((e) => fn(e.route, e), { traverse: !!opts.pop });
+    const hook = { fn, pop: !!opts.pop };
+    this.#nav.push(hook);
+    this.#navChanged();
     return () => {
-      off();
-      offPop?.();
+      const i = this.#nav.indexOf(hook);
+      if (i >= 0) this.#nav.splice(i, 1);
+      this.#navChanged();
     };
+  }
+
+  // The hooks of onNavigate, called in order. The lifecycle and the shim (one handler at a time) get one each.
+  #nav: { fn: NavigateHook; pop: boolean }[] = [];
+  #offNav: Unsubscribe | undefined;
+  #offPop: Unsubscribe | undefined;
+  #popTraverse = false;
+
+  #navChanged(): void {
+    const any = this.#nav.length > 0;
+    const call = async (route: string, info: Parameters<NavigateHook>[1]) => {
+      for (const h of [...this.#nav]) if (info.cause !== "traverse" || h.pop) await h.fn(route, info);
+    };
+    if (any && !this.#offNav) this.#offNav = this.#lifecycle.onNavigate(call);
+    const shim = historyShimOf(this.#window());
+    const traverse = this.#nav.some((h) => h.pop);
+    if (!any) {
+      this.#offNav?.();
+      this.#offNav = undefined;
+    }
+    if (this.#offPop && (!any || traverse !== this.#popTraverse)) {
+      this.#offPop();
+      this.#offPop = undefined;
+    }
+    if (any && shim && !this.#offPop) {
+      this.#popTraverse = traverse;
+      this.#offPop = shim.onPop((e) => call(e.route, e), { traverse });
+    }
   }
 
   /** The app's history now: whether the host binds it, and the index and length the app sees. */
