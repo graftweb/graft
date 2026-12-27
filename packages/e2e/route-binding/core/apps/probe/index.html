@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>probe</title></head>
+<body>
+<p>probe %VERSION% · <span id="where"></span></p>
+<button id="push">push</button>
+<script>
+// The probe app: the tests drive its history through window.probe, and with real input through #push (click) or
+// any key (keydown): both push window.probe.next.
+const pops = [];
+const where = () => location.pathname + location.search + location.hash;
+const render = () => { document.getElementById("where").textContent = where(); };
+window.probe = {
+  version: "%VERSION%",
+  pops,
+  next: { route: "/next", state: null },
+  push(route, state = null) { history.pushState(state, "", route); render(); },
+  replace(route, state = null) { history.replaceState(state, "", route); render(); },
+  go(d) { history.go(d); },
+  where: () => ({ route: where(), state: history.state, length: history.length, pops: pops.length }),
+};
+const pushNext = () => {
+  const n = window.probe.next;
+  window.probe.push(typeof n.route === "function" ? n.route() : n.route, n.state);
+};
+document.getElementById("push").addEventListener("click", pushNext);
+addEventListener("keydown", pushNext);
+addEventListener("popstate", (e) => { pops.push({ route: where(), state: e.state }); render(); });
+render();
+</script>
+</body>
+</html>

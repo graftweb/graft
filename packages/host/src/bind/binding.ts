@@ -45,6 +45,7 @@ export type BindingDiag =
   | "filtered"
   | "invalid-route"
   | "too-large"
+  | "invalid-message"
   | "state-dropped"
   | "slot-mismatch"
   | "late-document"
@@ -310,10 +311,22 @@ export class HostBinding implements Binding {
       this.#second = second;
       this.#inSecond = 0;
     }
-    if (++this.#inSecond > BINDING_LIMITS.messagesPerSecond) return this.#diag("message-flood", "in", "?");
-    if (!isHistoryAppMessage(data)) return;
+    const flood = ++this.#inSecond > BINDING_LIMITS.messagesPerSecond;
+    if (!isHistoryAppMessage(data)) return flood ? undefined : this.#diag("invalid-message", "in", "?");
     if (cloneSizeOver([data], [], BINDING_LIMITS.messageBytes) !== undefined) return this.#diag("too-large", "in", data.t);
     const m = data;
+    // A document that sends anything has its shim running (a multi-page app's new document starts with a push).
+    this.#active();
+    if (flood) {
+      this.#diag("message-flood", "in", m.t);
+      // The last route still counts: merged into a replace at the end of the second.
+      if ((m.t === "push" || m.t === "replace") && m.ack >= this.#seq) {
+        this.#pendingReplace = { route: m.route, state: m.state };
+        clearTimeout(this.#replaceTimer);
+        this.#replaceTimer = setTimeout(() => this.#flushReplace(), 1000 - (now % 1000) + 1);
+      }
+      return;
+    }
     switch (m.t) {
       case "ready":
         return this.#ready(m.route, m.state);
@@ -326,10 +339,13 @@ export class HostBinding implements Binding {
     }
   }
 
-  #ready(route: string, state: unknown): void {
+  #active(): void {
     this.#readySinceLoad = true;
     clearTimeout(this.#shimTimer);
     this.#shim = "active";
+  }
+
+  #ready(route: string, state: unknown): void {
     this.#note({ dir: "in", t: "ready", route });
     const pending = this.#pendingPop;
     if (pending && !sameRoute(route, pending.msg.route)) {
@@ -343,7 +359,11 @@ export class HostBinding implements Binding {
     }
     this.#pendingPop = null;
     const sync = this.#syncMsg();
-    if (this.#seedRef) (sync as { state?: unknown }).state = this.#state ?? null;
+    // A seed the frame name could not carry, or one that is out of date: Chromium and WebKit give a frame's later
+    // documents the name it was created with, so a document of a multi-page app or a reload starts from that one.
+    if (this.#seedRef || (sameRoute(route, this.#route) && this.#state !== null && this.#state !== undefined)) {
+      (sync as { state?: unknown }).state = this.#state ?? null;
+    }
     this.#post(sync);
     // The first report is a replace whatever it says: it takes in the runtime's trailingSlash and cleanUrls redirects.
     if (!sameRoute(route, this.#route)) this.#applyReplace(route, state === undefined ? this.#state : state, "ready");

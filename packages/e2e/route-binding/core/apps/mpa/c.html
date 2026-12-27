@@ -1,0 +1,9 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>c</title></head>
+<body>
+<p id="page">c</p>
+<a id="to-a" href="/a">a</a> <a id="to-b" href="/b">b</a> <a id="to-c" href="/c">c</a>
+<script>window.probe = { page: "c", where: () => ({ route: location.pathname + location.search + location.hash, length: history.length }) };</script>
+</body>
+</html>

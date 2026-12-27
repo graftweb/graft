@@ -48,7 +48,7 @@ export interface InstanceTimings {
   shimReady?: number;
 }
 
-/** After the shim's ready and the document's load event, how long the host waits for the SDK's hello. */
+/** After the shim's ready, and after each load event of the frame since, how long the host waits for the SDK's hello. */
 const SDK_GRACE_MS = 1_000;
 
 export interface AppRuntimeError extends DiagEntry {
@@ -172,9 +172,11 @@ export class AppInstance {
   #offLoad: (() => void) | undefined;
   /** A binding or isolated history still loading: the frame waits for it. */
   #historyReady: Promise<void> | null = null;
-  /** The shim said ready and no SDK said hello yet: "shim" until the document's load event, then "load". */
-  #sdkWait: "shim" | "load" | null = null;
+  /** The shim said ready and no SDK said hello yet. */
+  #sdkWait = false;
   #sdkTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Ready without the SDK: no app channel to lose. */
+  #noSdk = false;
 
   /** @internal host.mount() and host.launch() make instances. */
   constructor(env: InstanceEnv, init: InstanceInit) {
@@ -208,7 +210,8 @@ export class AppInstance {
 
   /** @internal The binding code is loading: the next frame waits for it; when it fails, the boot crashes. */
   awaitHistory(p: Promise<void>): void {
-    const ready = p.finally(() => {
+    // A failure stays until a boot sees it: the instance must not start unbound.
+    const ready = p.then(() => {
       if (this.#historyReady === ready) this.#historyReady = null;
     });
     ready.catch(() => {});
@@ -413,6 +416,7 @@ export class AppInstance {
             : new GraftError("E_UNSUPPORTED_OPERATION", "the instance could not be bound: " + (e instanceof Error ? e.message : String(e)), { cause: e, detail: { reason: "invalid-options" } });
         }
         if (gen !== this.#generation) return;
+        this.#historyReady = null;
       }
       this.#version = this.#pinnedVersion ?? app.activeVersion;
       if ((this.#binding || this.#isolated) && (app.manifest as { routing?: { bindable?: boolean } }).routing?.bindable !== true) {
@@ -453,11 +457,8 @@ export class AppInstance {
     if (hasLoadEvents(frame)) {
       const onLoad = () => {
         this.#binding?.frameLoaded();
-        if (this.#sdkWait === "shim") {
-          this.#sdkWait = "load";
-          clearTimeout(this.#sdkTimer);
-          this.#sdkTimer = setTimeout(() => this.#withoutSdk(), SDK_GRACE_MS);
-        }
+        // The document may still have been loading its scripts: the SDK's hello can come later than the shim's ready.
+        if (this.#sdkWait) this.#waitForSdk();
       };
       frame.addEventListener("load", onLoad);
       this.#offLoad = () => frame.removeEventListener("load", onLoad);
@@ -558,7 +559,8 @@ export class AppInstance {
           this.#mark("loaderConnected");
         } else {
           this.#mark("appConnected");
-          this.#sdkWait = null;
+          this.#noSdk = false;
+          this.#sdkWait = false;
           clearTimeout(this.#sdkTimer);
           if (this.#state === "loading" || this.#state === "ready") {
             // A new document (first load, or a full-page navigation of a ready app).
@@ -569,7 +571,8 @@ export class AppInstance {
         break;
       case "disconnected":
         // A document went away; a navigation brings a new one with a new hello. If none comes, the ready timer fires.
-        if (this.#state === "ready") {
+        // An app ready without the SDK has no channel: what went away was its loader's.
+        if (this.#state === "ready" && !this.#noSdk) {
           this.#setState("booting");
           this.#armReadyTimer();
         }
@@ -590,28 +593,35 @@ export class AppInstance {
         const h = this.#binding ?? this.#isolated;
         if (!h) break;
         h.receive(ev.data);
-        if ((ev.data as { t?: unknown } | null)?.t === "ready") this.#shimReady();
+        // ready, or the push a new document of a multi-page app sends first.
+        this.#shimReady();
         break;
       }
     }
   }
 
   /**
-   * A bound app's document runs (its history shim said ready). An app may run without the SDK: if no hello comes by
-   * a moment after the document's load event, it is ready as it is.
+   * A bound app's document runs (its history shim said ready). An app may run without the SDK: if no hello comes in a
+   * moment, nor in a moment after a load event of the frame, it is ready as it is. (Where the shim's message arrives
+   * after the load event, as in WebKit, the document has loaded already.)
    */
   #shimReady(): void {
     if (this.#state !== "loading" || this.#timings.appConnected !== undefined || this.#sdkWait) return;
     this.#mark("shimReady");
     // The document is there: loading it again would not help.
     clearTimeout(this.#helloTimer);
-    this.#sdkWait = "shim";
+    this.#sdkWait = true;
+    this.#waitForSdk();
   }
 
-  #withoutSdk(): void {
-    const waiting = this.#sdkWait === "load";
-    this.#sdkWait = null;
-    if (waiting && this.#state === "loading" && this.#timings.appConnected === undefined) this.markReady();
+  #waitForSdk(): void {
+    clearTimeout(this.#sdkTimer);
+    this.#sdkTimer = setTimeout(() => {
+      this.#sdkWait = false;
+      if (this.#state !== "loading" || this.#timings.appConnected !== undefined) return;
+      this.#noSdk = true;
+      this.markReady();
+    }, SDK_GRACE_MS);
   }
 
   /** The app called app.ready(). */
@@ -811,7 +821,8 @@ export class AppInstance {
 
   #teardown(reason: string): void {
     this.#unresponsive = false;
-    this.#sdkWait = null;
+    this.#sdkWait = false;
+    this.#noSdk = false;
     clearTimeout(this.#sdkTimer);
     clearTimeout(this.#readyTimer);
     clearTimeout(this.#helloTimer);
