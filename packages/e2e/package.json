@@ -7,7 +7,10 @@
   "scripts": {
     "test": "playwright test",
     "serve": "node server.mjs",
-    "bench": "playwright test -c bench/playwright.config.ts"
+    "bench": "playwright test -c bench/playwright.config.ts",
+    "test:history": "playwright test -c history/playwright.config.ts",
+    "test:route-binding": "playwright test -c route-binding/playwright.config.ts",
+    "test:host-adapters": "playwright test -c route-binding/host-adapters/playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

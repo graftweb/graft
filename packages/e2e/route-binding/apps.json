@@ -1,0 +1,97 @@
+{
+  "rr6": {
+    "build": "vite",
+    "dir": "apps/vite/dist/rr6",
+    "guard": true
+  },
+  "rr7": {
+    "build": "vite",
+    "dir": "apps/vite/dist/rr7",
+    "guard": true
+  },
+  "rr7-decl": {
+    "build": "vite",
+    "dir": "apps/vite/dist/rr7-decl"
+  },
+  "rr8": {
+    "build": "vite",
+    "dir": "apps/vite/dist/rr8",
+    "guard": true
+  },
+  "tanstack": {
+    "build": "vite",
+    "dir": "apps/vite/dist/tanstack",
+    "guard": true
+  },
+  "vue": {
+    "build": "vite",
+    "dir": "apps/vite/dist/vue",
+    "guard": true
+  },
+  "vue-hash": {
+    "build": "vite",
+    "dir": "apps/vite/dist/vue-hash",
+    "guard": true,
+    "hash": true
+  },
+  "solid": {
+    "build": "vite",
+    "dir": "apps/vite/dist/solid",
+    "guard": true
+  },
+  "preact-iso": {
+    "build": "vite",
+    "dir": "apps/vite/dist/preact-iso"
+  },
+  "preact-iso-navapi": {
+    "build": "vite",
+    "dir": "apps/vite/dist/preact-iso-navapi"
+  },
+  "wouter-preact": {
+    "build": "vite",
+    "dir": "apps/vite/dist/wouter-preact"
+  },
+  "angular": {
+    "build": "vite",
+    "dir": "apps/vite/dist/angular",
+    "guard": true
+  },
+  "angular22": {
+    "build": "ng22",
+    "dir": "apps/ng22/dist/ng22",
+    "guard": true
+  },
+  "angular22-navapi": {
+    "build": "ng22",
+    "dir": "apps/ng22/dist/ng22-navapi",
+    "guard": true
+  },
+  "hash": {
+    "build": "vite",
+    "dir": "apps/vite/dist/hash",
+    "hash": true,
+    "assignHash": true
+  },
+  "mpa": {
+    "build": "vite",
+    "dir": "apps/vite/dist/mpa",
+    "mpa": true
+  },
+  "sveltekit": {
+    "build": "sveltekit",
+    "dir": "apps/sveltekit/build",
+    "guard": true,
+    "fallback": "200.html"
+  },
+  "next": {
+    "build": "next",
+    "dir": "apps/next/out",
+    "fallback": "index.html"
+  },
+  "nuxt": {
+    "build": "nuxt",
+    "dir": "apps/nuxt/.output/public",
+    "guard": true,
+    "fallback": "200.html"
+  }
+}
