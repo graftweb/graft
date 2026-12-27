@@ -2,7 +2,7 @@
  * The Graft plugin for Vite (docs/design/04 §SDK.7.4): graft.json, a simulated host
  * at /__graft/dev during development, and a .graft package after build.
  */
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -13,7 +13,7 @@ import { buildCsp, embeddedCsp, requestedGrant } from "@graftweb/host/internal";
 import { formatIssues } from "@graftweb/pack";
 import { packDirectory } from "@graftweb/pack/node";
 import { validateManifest } from "@graftweb/protocol/manifest";
-import { isDocumentType } from "@graftweb/runtime/node";
+import { injectScripts, isDocumentType, makeNonce, scriptsAllowed, withNonce, type InjectOptions } from "@graftweb/runtime/node";
 import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";
 
@@ -53,14 +53,26 @@ const here = dirname(fileURLToPath(import.meta.url));
 interface AppPolicy {
   frame: { sandbox: string; allow: string; csp: string };
   csp(hostOrigins: string[]): string;
+  /** The runtime's scripts in the app's HTML documents, as the service worker inserts them. */
+  inject: InjectOptions;
 }
 
 function appPolicy(manifest: Record<string, unknown>): AppPolicy | undefined {
   const v = validateManifest(manifest);
   if (!v.ok) return undefined;
-  const grant = requestedGrant(v.manifest);
-  return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts) };
+  const m = v.manifest;
+  const grant = requestedGrant(m);
+  const inject = { history: m.routing.bindable ? (m.routes.mode === "static" ? "mpa" : "spa") : undefined, early: m.diagnostics.early } as const;
+  return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts), inject };
 }
+
+/** The runtime's scripts the dev server serves to the app, from @graftweb/runtime's built site. */
+const RUNTIME_SCRIPTS = new Set(["/__graft/history.js", "/__graft/early.js"]);
+/**
+ * One nonce for the dev server's run: where the app's CSP refuses same-origin scripts, the service worker gives each
+ * document a nonce of its own; here the CSP header and the transformed HTML are written apart.
+ */
+const DEV_NONCE = makeNonce();
 
 /** A request for the app's own origin, {app}.localhost: the dev host's origin is the same name without its first label. */
 function devHostOf(req: IncomingMessage, https: boolean): string | undefined {
@@ -82,7 +94,8 @@ function secure(res: ServerResponse, policy: AppPolicy | undefined, hostOrigin: 
     const type = String(given ?? this.getHeader("content-type") ?? "");
     // A 304 updates the stored response's headers: leave its CSP as the 200 gave it.
     if (status !== 304 && !this.hasHeader("content-security-policy")) {
-      const csp = isDocumentType(type) && policy ? policy.csp([hostOrigin]) : "frame-ancestors " + hostOrigin;
+      let csp = isDocumentType(type) && policy ? policy.csp([hostOrigin]) : "frame-ancestors " + hostOrigin;
+      if (/^text\/html\b/i.test(type) && policy && (policy.inject.history || policy.inject.early) && !scriptsAllowed(csp)) csp = withNonce(csp, DEV_NONCE) ?? csp;
       this.setHeader("Content-Security-Policy", csp);
     }
     return (writeHead as (...a: unknown[]) => ServerResponse).call(this, status, ...rest);
@@ -138,6 +151,13 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         c.logger.warn(`[graft] base is "${c.base}": a Graft app is served at the root of its origin; use base "/" or "./".`);
       }
     },
+    transformIndexHtml: {
+      order: "post",
+      handler(html) {
+        if (config.command !== "serve" || !policy) return undefined;
+        return injectScripts(html, policy.csp([]), policy.inject, () => DEV_NONCE)?.html;
+      },
+    },
     buildStart() {
       if (!resolved.ok) this.error("graft.json is not valid:\n" + formatIssues(resolved.issues.filter((i) => i.severity === "error")));
     },
@@ -173,7 +193,21 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
           const origin = hostOrigin ?? `${https ? "https" : "http"}://${req.headers.host}`;
           res.setHeader("Content-Type", "application/json");
           res.setHeader("Cache-Control", "no-store");
-          res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev" }));
+          res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev", caps: ["history"] }));
+          return;
+        }
+        if (url && RUNTIME_SCRIPTS.has(url)) {
+          let body: Buffer;
+          try {
+            body = readFileSync(require.resolve("@graftweb/runtime/site" + url));
+          } catch {
+            res.statusCode = 404;
+            res.end("@graftweb/runtime is not built");
+            return;
+          }
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.end(body);
           return;
         }
         if (devHost && !hostOrigin && (url === "/__graft/dev" || url === "/__graft/dev/")) {

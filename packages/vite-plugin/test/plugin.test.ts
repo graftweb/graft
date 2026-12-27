@@ -61,6 +61,12 @@ describe("build", () => {
     if (r.ok) expect(Object.keys(r.index.files)).toEqual(expect.arrayContaining(["/index.html", "/graft.json"]));
   }, 30_000);
 
+  test("the runtime's scripts stay out of the built documents", async () => {
+    const root = await project({ "index.html": html, "main.js": "", "public/graft.json": JSON.stringify({ ...manifest, routing: { bindable: true } }) });
+    await build({ root, configFile: false, logLevel: "silent", plugins: [graft({ out: false })] });
+    expect(await readFile(join(root, "dist/index.html"), "utf8")).not.toContain("/__graft/");
+  }, 30_000);
+
   test("an invalid manifest fails the build", async () => {
     const root = await project({ "index.html": html, "main.js": "", "public/graft.json": JSON.stringify({ graft: 1, id: "Bad", version: "x" }) });
     await expect(build({ root, configFile: false, logLevel: "silent", plugins: [graft()] })).rejects.toThrow(/graft\.json/);
@@ -148,6 +154,37 @@ describe("dev", () => {
     expect(hostModule.text).toContain("allow-forms");
     expect(hostModule.text).toContain("clipboard-write");
   }, 30_000);
+
+  test("a bindable app's documents start with the history shim, as the service worker inserts it", async () => {
+    const pages = { "index.html": '<!doctype html><html><head><title>t</title></head><body><script type="module" src="/main.js"></script></body></html>', "main.js": "" };
+    const serve = async (m: Record<string, unknown>) => {
+      await server?.close();
+      const root = await project({ ...pages, "public/graft.json": JSON.stringify({ ...manifest, ...m }) });
+      server = await createServer({ root, configFile: false, logLevel: "silent", server: { port: 0, host: "127.0.0.1" }, plugins: [graft()] });
+      await server.listen();
+      const base = server.resolvedUrls!.local[0]!;
+      return { base, app: "abc234.localhost:" + new URL(base).port };
+    };
+    let { base, app } = await serve({ routing: { bindable: true }, diagnostics: { early: true } });
+    let page = await getAs(base, "/", app);
+    expect(page.text).toContain('<head><script src="/__graft/history.js"></script><script src="/__graft/early.js"></script>');
+    const shim = await getAs(base, "/__graft/history.js", app);
+    expect([shim.status, shim.headers["content-type"]]).toEqual([200, "text/javascript; charset=utf-8"]);
+    expect(JSON.parse((await getAs(base, "/__graft/env.json", app)).text).caps).toEqual(["history"]);
+
+    ({ base, app } = await serve({ routing: { bindable: true }, routes: { mode: "static" } }));
+    expect((await getAs(base, "/", app)).text).toContain('<head><script src="/__graft/history.js" data-mode="mpa"></script>');
+
+    // A policy without 'self' for scripts: a nonce, in the header and on the tag.
+    ({ base, app } = await serve({ routing: { bindable: true }, csp: { "script-src": ["'strict-dynamic'"] } }));
+    page = await getAs(base, "/", app);
+    const nonce = /<script src="\/__graft\/history.js" nonce="([^"]+)">/.exec(page.text)?.[1];
+    expect(nonce).toBeDefined();
+    expect(String(page.headers["content-security-policy"])).toContain("'nonce-" + nonce + "'");
+
+    ({ base, app } = await serve({}));
+    expect((await getAs(base, "/", app)).text).not.toContain("/__graft/history.js");
+  }, 60_000);
 });
 
 describe("graftRuntime (a host's dev server)", () => {
