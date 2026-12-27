@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:dbf0605d6a24 -->
+<!-- source: ../07-route-binding.md sha256:d6625cc11a3a -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -205,15 +205,21 @@ binding.release();
 - **Activation**: the iframe's name carries a binding seed (§6). Without a seed (not bound, an older host, tab mode) the shim returns at once and the app behaves exactly as today (the SDK's watchRoute reports as usual).
 - The vite-plugin's development server injects the same script with `transformIndexHtml`; Tauri's protocol handler injects it the same way as the SW.
 - The source is in `@graftweb/protocol/history-shim`: `installHistoryShim(window, { mode, seed })`, without side effects; the runtime origin's build turns it into the classic script `/__graft/history.js`, and the App SDK's subpath `@graftweb/app/history` (§5.2) calls the same function. runtime and app both depend only on protocol, the one dependency they share.
-- Size target: min+gzip ≤ 4 KB (the prototype is about 350 lines; the implementation keeps protocol's message checks, the origin check, the virtual name, isolated and form interception, about 3.9 KB).
+- Size target: min+gzip ≤ 5 KB (the prototype is about 350 lines; the implementation keeps protocol's message checks, the origin check, the virtual name, isolated, form interception, the seed in sessionStorage and handing over ack, about 4.4 KB).
 
 ### 5.2 The CSP decision and fallbacks
 
-| The app's CSP | What happens |
+The runtime origin applies the same rules in the SW, the vite-plugin's development server and Tauri's protocol handler (`packages/runtime/src/inject.ts`, `tauri-plugin/src/inject.rs`). They look at the directive that decides `<script src>` (`script-src-elem` → `script-src` → `default-src`):
+
+| Case | What happens |
 |---|---|
-| script-src (or default-src) has `'self'` and no `'strict-dynamic'` (the policies Graft generates by default are like this) | the same-origin script is injected directly |
-| nonces only, or `'strict-dynamic'` | the response's CSP header is the SW's: the SW makes a nonce for this response and writes it into the header's script-src and into the injected tag; such a response has no ETag and `Cache-Control: no-store` (a 304 would reuse an old nonce). When adding a nonce would disable the `'unsafe-inline'` the app relies on (a CSP with a nonce ignores `'unsafe-inline'`), nothing is injected and the next row applies |
-| the app's HTML has its own `<meta http-equiv="Content-Security-Policy">` that refuses the script | it cannot be injected. Fallback: an app with the SDK can import the SDK's subpath `@graftweb/app/history` (as the first import of its entry file), which installs the same shim while modules are evaluated — too late for routers that change the history while their module is evaluated (Solid), fine for the others; without the SDK the instance gets no `ready`, and the binding falls back to mirror mode or fails as in §10.4, with the diagnostic `history-shim-missing` |
+| it has `'self'` and no `'strict-dynamic'` (the policies Graft generates by default are like this) | the same-origin script is inserted directly |
+| otherwise, the list already has a `'nonce-X'` | the tag gets `nonce="X"` and the CSP is not changed; the document is the same every time, with ETag / no-cache as usual |
+| otherwise, the iframe is under CSP Embedded Enforcement (`BootPolicy.embedded`: set by the loader when the host's `policy.enforceCsp` applies, 01 §6.3) | nothing is injected: the host gets no `ready`, `fallback` applies, with the diagnostic `history-shim-missing`. Why (measured in Chromium): when the frame has a csp attribute, the document's CSP must subsume it; a response with a nonce the attribute does not have is refused (unless the attribute has a nonce already: Chromium compares nonces as one class), and so is one with an extra hash or without `'strict-dynamic'` |
+| otherwise | the SW makes a 128-bit nonce for this response and writes it into that directive of the CSP header and into the injected tag; such a response has no ETag and `Cache-Control: no-store` (a 304 would reuse an old nonce). When adding a nonce would disable an `'unsafe-inline'` that applied (the list has no nonce, hash or `'strict-dynamic'`; a CSP with a nonce ignores `'unsafe-inline'`), nothing is injected |
+| the app's HTML has its own `<meta http-equiv="Content-Security-Policy">` that refuses same-origin scripts | nothing is injected. Fallback: an app with the SDK can import the SDK's subpath `@graftweb/app/history` (as the first import of its entry file), which installs the same shim while modules are evaluated — too late for routers that change the history while their module is evaluated (Solid), fine for the others; without the SDK the instance gets no `ready`, and the binding falls back to mirror mode or fails as in §10.4, with the diagnostic `history-shim-missing` |
+
+**The loader page and the csp attribute** (unrelated to the shim, and before it): when the granted script directive has a nonce, a hash or `'strict-dynamic'`, under `enforceCsp` the runtime origin's loader page (`script-src 'self'`) cannot subsume the whole csp attribute, and the first load is refused; removing only the nonce / hash / `'strict-dynamic'` from the attribute does not work either (the loader page passes, the app document is refused). The answer is an attribute in two stages: while loading, the iframe has the attribute without nonce / hash / `'strict-dynamic'`; after `graft.boot.ready`, before the loader page navigates to the app document, it gets the whole attribute (measured: a change of the attribute applies to the next navigation started in the frame); when the SW has the package already (a direct load), the whole attribute is used from the start; when the loader page is refused, the hello timeout starts again with the loading-stage attribute. Isolation is not weakened.
 
 ### 5.3 Mechanisms
 
