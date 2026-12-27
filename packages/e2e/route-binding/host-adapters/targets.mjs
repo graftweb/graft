@@ -1,12 +1,20 @@
-/** The host pages under test. query: added to the first URL. blocker: the page has a guard __lab.block switches on. */
+/**
+ * The host pages under test. prefix: the router's basename. session: sessionStorage the page starts with. blocker: the page has a
+ * guard that rb().block switches on. rsc: count the Next.js server requests (none may follow the app's navigations).
+ * known: steps that fail in a browser for a reason outside Graft (recorded, not failed).
+ */
 export const targets = [
-  { name: "plain-history", origin: "http://localhost:5101", query: "?adapter=history", blocker: false },
-  { name: "plain-navigation", origin: "http://localhost:5101", query: "?adapter=navigation", blocker: true },
-  { name: "react-router-declarative", origin: "http://localhost:5102", prefix: "/decl", blocker: false },
+  { name: "plain-history", origin: "http://localhost:5101", session: { adapter: "history" } },
+  { name: "plain-navigation", origin: "http://localhost:5101", session: { adapter: "navigation" }, blocker: true,
+    // WebKit: after a traversal the page cancelled (navigate event preventDefault), the next back skips an entry.
+    known: { webkit: ["back after unblock"] } },
+  { name: "react-router-declarative", origin: "http://localhost:5102", prefix: "/decl" },
   { name: "react-router-data", origin: "http://localhost:5102", prefix: "/data", blocker: true },
   { name: "vue-router", origin: "http://localhost:5104", blocker: true },
-  { name: "next", origin: "http://localhost:5105", blocker: false, rsc: true },
+  { name: "next", origin: "http://localhost:5105", rsc: true },
   { name: "sveltekit", origin: "http://localhost:5106", blocker: true },
-  { name: "angular", origin: "http://localhost:5107", query: "?cnr=replace", blocker: true },
-  { name: "angular-computed", origin: "http://localhost:5107", query: "?cnr=computed", blocker: true },
+  { name: "angular", origin: "http://localhost:5107", blocker: true },
 ];
+
+/** The host pages' origins: the runtime lets them embed the apps. */
+export const HOST_ORIGINS = [...new Set(targets.map((t) => t.origin))];

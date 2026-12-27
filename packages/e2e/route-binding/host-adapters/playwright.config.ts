@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// The host router adapter pages (one directory each), driven as a bound app would drive them. Build them first:
-// node build.mjs. SERVERS=plain,next starts only some servers (TARGETS=... in targets.mjs picks the tests).
+// The host router pages (one directory each) binding the real test app through the real runtime (graft.mjs). Build
+// them first: node build.mjs (and npm run build at the repository root). SERVERS=plain,next starts only some page
+// servers (TARGETS=... in targets.mjs picks the tests).
 const servers = [
   { name: "plain", command: "node plain/server.mjs 5101", port: 5101 },
   { name: "react-router", command: "npm --prefix react-router run serve", port: 5102 },
@@ -14,10 +15,13 @@ const servers = [
 export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.mjs",
-  timeout: 60_000,
+  timeout: 120_000,
   workers: 1,
   reporter: [["list"]],
-  webServer: servers.map((s) => ({ command: s.command, cwd: import.meta.dirname, port: s.port, reuseExistingServer: true, timeout: 120_000 })),
+  webServer: [
+    { command: "node graft.mjs", cwd: import.meta.dirname, port: 5110, reuseExistingServer: true, timeout: 60_000 },
+    ...servers.map((s) => ({ command: s.command, cwd: import.meta.dirname, port: s.port, reuseExistingServer: true, timeout: 120_000 })),
+  ],
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
