@@ -1,4 +1,5 @@
-import { decodePathname, resolveRoute } from "@graftweb/protocol";
+import { RUNTIME_CAPS, decodePathname, resolveRoute } from "@graftweb/protocol";
+import { injectScripts, makeNonce } from "./inject.js";
 import { fileHeaders, parseRange } from "./serve.js";
 import { BLOBS_CACHE, CLIENTS_DB, CURRENT_KEY, META_CACHE, PENDING_TTL_MS, blobKey, keysOf, packKey, pkgKey } from "./shared.js";
 import type { PendingWrite, RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";
@@ -124,7 +125,7 @@ async function respond(e: FetchEvent, url: URL): Promise<Response> {
   }
   const idx = h ? await index(h) : null;
   if (url.pathname === "/__graft/env.json") {
-    return idx ? new Response(JSON.stringify(idx.env), { headers: { "content-type": "application/json", "cache-control": "no-store" } }) : plain(404, "no package");
+    return idx ? new Response(JSON.stringify({ ...idx.env, caps: [RUNTIME_CAPS.history] }), { headers: { "content-type": "application/json", "cache-control": "no-store" } }) : plain(404, "no package");
   }
   if (!idx) return navigate ? loaderPage() : plain(503, "no package is installed on this origin");
   if (req.method !== "GET" && req.method !== "HEAD") return plain(405, "apps have no server", { allow: "GET, HEAD" });
@@ -147,32 +148,24 @@ async function respond(e: FetchEvent, url: URL): Promise<Response> {
     return new Response(req.method === "HEAD" ? null : b.slice(range.start, range.end + 1), { status: 206, headers });
   }
   let out: Blob = b;
-  if (idx.policy.early && /^text\/html\b/i.test(f.t) && earlyAllowed(idx.policy.csp)) {
+  const inject = { history: idx.policy.history ? (idx.routes.mode === "static" ? "mpa" : "spa") : undefined, early: idx.policy.early } as const;
+  if ((inject.history || inject.early) && /^text\/html\b/i.test(f.t)) {
     const html = await bodyText(idx, f);
-    if (html !== null) out = new Blob([withEarlyScript(html)], { type: f.t });
-    if (html !== null) headers.set("etag", '"' + f.h + '-e"');
+    const r = html === null ? null : injectScripts(html, headers.get("content-security-policy") ?? "", inject, makeNonce);
+    if (r) {
+      out = new Blob([r.html], { type: f.t });
+      headers.set("content-security-policy", r.csp);
+      // A nonce makes every response differ: nothing to revalidate, nothing to keep.
+      if (r.nonce) {
+        headers.delete("etag");
+        headers.set("cache-control", "no-store");
+      } else headers.set("etag", '"' + f.h + "-" + (inject.history === "mpa" ? "m" : inject.history ? "h" : "") + (inject.early ? "e" : "") + '"');
+    }
   }
   headers.set("content-length", String(out.size));
-  if (req.headers.get("if-none-match") === headers.get("etag")) return new Response(null, { status: 304, headers });
+  const etag = headers.get("etag");
+  if (etag && req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   return new Response(req.method === "HEAD" ? null : out, { status: r.status, headers });
-}
-
-const EARLY_TAG = '<script src="/__graft/early.js"></script>';
-
-/** The early script is same-origin: script-src with 'self' admits it, a nonce-only or strict-dynamic policy does not. */
-function earlyAllowed(csp: string): boolean {
-  const d = csp.split(";").map((x) => x.trim().split(/\s+/));
-  const src = d.find((x) => x[0] === "script-src") ?? d.find((x) => x[0] === "default-src");
-  return !src || (src.includes("'self'") && !src.includes("'strict-dynamic'"));
-}
-
-/** The document with the early script first in its head, before any of the app's scripts run. */
-function withEarlyScript(html: string): string {
-  const m = /<head(\s[^>]*)?>/i.exec(html);
-  if (m) return html.slice(0, m.index + m[0].length) + EARLY_TAG + html.slice(m.index + m[0].length);
-  const d = /<!doctype[^>]*>/i.exec(html);
-  if (d) return html.slice(0, d.index + d[0].length) + EARLY_TAG + html.slice(d.index + d[0].length);
-  return EARLY_TAG + html;
 }
 
 self.addEventListener("fetch", (e) => {

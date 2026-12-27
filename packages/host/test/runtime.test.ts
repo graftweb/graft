@@ -69,6 +69,7 @@ describe("loader service", () => {
     expect(plan).toMatchObject({ appId: "com.acme.app", version: "1.0.0", entry: "/index.html", env: { hostOrigins: ["https://erp.example"] } });
     expect(plan.policy.csp).toContain("https://api.acme.com");
     expect(plan.policy.corp).toBe(false);
+    expect(plan.policy.history).toBeUndefined();
     const h = plan.files["/index.html"]!.h;
     const [b] = (await svc.methods[BOOT_METHODS.blobs]!([h], { caller: me })) as Blob[];
     expect(await b!.text()).toBe("<p>x</p>");
@@ -76,6 +77,13 @@ describe("loader service", () => {
     expect(hints.get(await runtime.originFor("com.acme.app"))).toBe(plan.contentHash);
     expect(ready).toEqual([plan.contentHash]);
     expect((await registry.get("com.acme.app"))!.contentHash).toBe(plan.contentHash);
+  });
+
+  test("a bindable app's documents get the history shim", async () => {
+    const { svc, registry } = await setup();
+    await registry.install({ files: { ...files, "graft.json": JSON.stringify({ ...JSON.parse(files["graft.json"]), version: "1.1.0", routing: { bindable: true } }) } });
+    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graftweb/protocol").BootPlan;
+    expect([plan.version, plan.policy.history]).toEqual(["1.1.0", true]);
   });
 
   test("refuses other callers and files outside the plan", async () => {
