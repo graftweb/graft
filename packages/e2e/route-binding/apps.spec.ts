@@ -6,6 +6,7 @@
 //   RB_APPS=rr7,vue      some apps only
 //   NONAV=1              hide window.navigation in every frame: the shim's path for browsers without it (iOS 26)
 //   ABLATE=noseed,...    lab only: turn single shim mechanisms off (noseed, nolength, nogo, nonav)
+//   RB_LITE=1            graft only: scenarioLite, script clicks only (as webdriver.mjs --script-clicks for iOS)
 //   RB_LABEL=x           the results' label (default: the harness, plus -nonav or -ab-<ablation>)
 // Ablated runs only observe; the others also fail on a failed step.
 import { expect, test } from "@playwright/test";
@@ -13,7 +14,7 @@ import type { Page } from "@playwright/test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error: plain JavaScript, shared with webdriver.mjs
-import { defaultPort, harnessOf, scenario, stepsOf } from "./scenario.mjs";
+import { defaultPort, harnessOf, liteStepsOf, scenario, scenarioLite, stepsOf } from "./scenario.mjs";
 // @ts-expect-error: plain JavaScript, shared with setup.ts
 import { ablate, kind, label, nonav, options } from "./run-options.mjs";
 
@@ -24,6 +25,7 @@ const apps: Record<string, App> = JSON.parse(readFileSync(here("./apps.json"), "
 const only = process.env.RB_APPS?.split(",");
 const harness = harnessOf(kind, "http://localhost:" + (process.env[kind === "graft" ? "GRAFT_PORT" : "LAB_PORT"] ?? defaultPort(kind)));
 const observe = !!ablate;
+const lite = !!process.env.RB_LITE;
 mkdirSync(here("./results/"), { recursive: true });
 
 function driver(page: Page) {
@@ -68,7 +70,7 @@ for (const name of names) {
     const rec: Rec[] = [];
     let crash = "";
     try {
-      await scenario(driver(page), harness, name, a, rec);
+      await (lite ? scenarioLite : scenario)(driver(page), harness, name, a, rec);
     } catch (e) {
       crash = String((e as Error).message).split("\n")[0];
       rec.push({ step: "crash", ok: false, got: crash });
@@ -80,6 +82,6 @@ for (const name of names) {
     if (observe) return;
     const failed = rec.filter((r) => !r.ok && !r.info && !isKnown(name, browserName, r.step)).map((r) => r.step + " " + JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
     expect(failed, "failed steps").toEqual([]);
-    expect(rec.map((r) => r.step)).toEqual(stepsOf(a));
+    expect(rec.map((r) => r.step)).toEqual((lite ? liteStepsOf(a) : stepsOf(a, harness)));
   });
 }
