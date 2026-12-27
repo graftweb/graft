@@ -101,11 +101,28 @@ pub fn inject_scripts(html: &str, csp: &str, history: Option<&str>, early: bool,
     Some(Injected { html: insert_first(html, &tags), csp: out, nonce: fresh })
 }
 
-/// Right after <head>, else after the doctype, else at the start: before any of the app's scripts.
+/// Before any of the app's scripts: right after the first <head> tag outside a comment, unless a script comes before
+/// it (the head starts on its own then); otherwise after the doctype, or at the start.
 fn insert_first(html: &str, tags: &str) -> String {
     static HEAD: OnceLock<Regex> = OnceLock::new();
     static DOCTYPE: OnceLock<Regex> = OnceLock::new();
-    let at = re(&HEAD, r"(?i)<head(\s[^>]*)?>").find(html).or_else(|| re(&DOCTYPE, r"(?i)<!doctype[^>]*>").find(html)).map_or(0, |m| m.end());
+    static SCRIPT: OnceLock<Regex> = OnceLock::new();
+    let in_comment = |i: usize| match (html[..i].rfind("<!--"), html[..i].rfind("-->")) {
+        (Some(open), Some(close)) => close < open,
+        (Some(_), None) => true,
+        _ => false,
+    };
+    let mut at = None;
+    for m in re(&HEAD, r"(?i)<head(\s[^>]*)?>").find_iter(html) {
+        if in_comment(m.start()) {
+            continue;
+        }
+        if !re(&SCRIPT, r"(?i)<script").is_match(&html[..m.start()]) {
+            at = Some(m.end());
+        }
+        break;
+    }
+    let at = at.unwrap_or_else(|| re(&DOCTYPE, r"(?i)^\s*(<!--[\s\S]*?-->\s*)*<!doctype[^>]*>").find(html).map_or(0, |m| m.end()));
     format!("{}{}{}", &html[..at], tags, &html[at..])
 }
 
@@ -129,6 +146,12 @@ mod tests {
         assert_eq!(inject_scripts("<!DOCTYPE html><p>x", SELF, None, true, nonce).unwrap().html, "<!DOCTYPE html><script src=\"/__graft/early.js\"></script><p>x");
         assert_eq!(inject_scripts("<p>x", SELF, None, true, nonce).unwrap().html, "<script src=\"/__graft/early.js\"></script><p>x");
         assert_eq!(inject_scripts("<HEAD lang=\"x\"><header>", SELF, None, true, nonce).unwrap().html, "<HEAD lang=\"x\"><script src=\"/__graft/early.js\"></script><header>");
+        let tag = "<script src=\"/__graft/early.js\"></script>";
+        let at = |h: &str| inject_scripts(h, SELF, None, true, nonce).unwrap().html;
+        assert_eq!(at("<!doctype html><!-- <head> --><head><title>t</title>"), format!("<!doctype html><!-- <head> --><head>{tag}<title>t</title>"));
+        assert_eq!(at("<!doctype html><script>x()</script><head><title>t</title>"), format!("<!doctype html>{tag}<script>x()</script><head><title>t</title>"));
+        assert_eq!(at("<!-- a --><!DOCTYPE html><!-- <head> --><p>x"), format!("<!-- a --><!DOCTYPE html>{tag}<!-- <head> --><p>x"));
+        assert_eq!(at("<script>x()</script><p>"), format!("{tag}<script>x()</script><p>"));
     }
 
     #[test]

@@ -24,6 +24,15 @@ describe("injectScripts", () => {
     expect(injectScripts('<HEAD lang="x"><header></header>', SELF, { early: true }, nonce)!.html).toBe('<HEAD lang="x"><script src="/__graft/early.js"></script><header></header>');
   });
 
+  test("not inside a comment, and not after a script that comes before the head", () => {
+    const o = { early: true };
+    const tag = '<script src="/__graft/early.js"></script>';
+    expect(injectScripts("<!doctype html><!-- <head> --><head><title>t</title>", SELF, o, nonce)!.html).toBe("<!doctype html><!-- <head> --><head>" + tag + "<title>t</title>");
+    expect(injectScripts("<!doctype html><script>x()</script><head><title>t</title>", SELF, o, nonce)!.html).toBe("<!doctype html>" + tag + "<script>x()</script><head><title>t</title>");
+    expect(injectScripts("<!-- a --><!DOCTYPE html><!-- <head> --><p>x", SELF, o, nonce)!.html).toBe("<!-- a --><!DOCTYPE html>" + tag + "<!-- <head> --><p>x");
+    expect(injectScripts("<script>x()</script><p>", SELF, o, nonce)!.html).toBe(tag + "<script>x()</script><p>");
+  });
+
   test("a policy that refuses same-origin scripts gets a nonce, in the header and on the tags", () => {
     const csp = "default-src 'self'; script-src 'strict-dynamic' 'sha256-abc'; frame-ancestors https://host.example";
     const r = injectScripts(doc, csp, { history: "spa", early: true }, nonce)!;
