@@ -3,7 +3,7 @@
 // /h/<app>/... creates a host, installs the test app <app> of apps.json and mounts it bound to /h/<app>
 // (host.ts); the runtime's service worker injects its history shim into the app's documents. Unless the package is
 // asked for with ?sdk=0, every HTML file of it connects through the runtime's App SDK and calls ready() (an app must
-// become ready, or the host restarts it).
+// become ready, or the host restarts it). Under /f/... the feature page (features.ts) for features.spec.ts.
 //
 //   node graft/server.mjs            PORT, default 5300. Needs npm run build (the runtime's site).
 import { build } from "esbuild";
@@ -20,10 +20,10 @@ const apps = JSON.parse(readFileSync(here("../apps.json"), "utf8"));
 const runtime = createRuntimeHandler({ site: here("../../../runtime/dist/site/"), hosts: [hostOrigin] });
 
 const src = (p) => here("../../../" + p);
-let bundle = null;
-const hostBundle = () =>
-  (bundle ??= build({
-    entryPoints: [here("./host.ts")], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline",
+const bundles = {};
+const hostBundle = (entry) =>
+  (bundles[entry] ??= build({
+    entryPoints: [here("./" + entry)], bundle: true, format: "esm", target: "es2022", write: false, sourcemap: "inline",
     alias: {
       "@graftweb/protocol/manifest": src("protocol/src/manifest/validate.ts"),
       "@graftweb/protocol/standard-schema": src("protocol/src/standard-schema.ts"),
@@ -31,11 +31,16 @@ const hostBundle = () =>
     },
   }).then((r) => r.outputFiles[0].contents));
 
+// The probe app of the feature tests (graft/probe/): the bare History API.
+const sources = { ...apps, probe: { dir: "graft/probe" } };
+
 /** The manifest of a test app: bindable, with the routes its build needs. */
 function manifestOf(name) {
-  const a = apps[name];
-  const routes = a.mpa ? { mode: "static", cleanUrls: true } : { mode: "spa", fallback: "/" + (a.fallback ?? "index.html"), cleanUrls: true };
-  return { graft: 1, id: "com.e2e.rb." + name, version: "1.0.0", name: "route binding " + name, routing: { bindable: true }, routes };
+  const a = sources[name];
+  const routes = a.mpa ? { mode: "static", cleanUrls: true } : { mode: "spa", fallback: "/" + (a.fallback ?? "index.html"), cleanUrls: true, trailingSlash: "never" };
+  // An app without index.html (SvelteKit's SPA build) starts from its fallback.
+  const entry = a.fallback && !existsSync(here("../" + a.dir + "/index.html")) ? { entry: "/" + a.fallback } : {};
+  return { graft: 1, id: "com.e2e.rb." + name, version: "1.0.0", name: "route binding " + name, ...entry, routing: { bindable: true }, routes };
 }
 const filesOf = (dir) => {
   const out = [];
@@ -60,10 +65,12 @@ function hostRoutes(req, res, url) {
     res.end(body);
   };
   if (p.startsWith("/h/")) return send("text/html; charset=utf-8", '<!doctype html><meta charset="utf-8"><title>rb host</title><style>body{margin:0;font:14px system-ui}iframe{border:0;width:100%;height:600px}</style><div id="slot"></div><script type="module" src="/rb/host.js"></script>');
-  if (p === "/rb/host.js") return hostBundle().then((b) => send("text/javascript; charset=utf-8", b));
+  if (p.startsWith("/f/") || p === "/f") return send("text/html; charset=utf-8", '<!doctype html><meta charset="utf-8"><title>rb features</title><style>body{margin:0;font:14px system-ui}iframe{border:0;width:100%;height:300px}</style><script type="module" src="/rb/features.js"></script>');
+  if (p === "/rb/host.js") return hostBundle("host.ts").then((b) => send("text/javascript; charset=utf-8", b));
+  if (p === "/rb/features.js") return hostBundle("features.ts").then((b) => send("text/javascript; charset=utf-8", b));
   const pkg = p.match(/^\/rb\/pkg\/([^/]+)(\/.*)?$/);
-  if (pkg && apps[pkg[1]]) {
-    const dir = here("../" + apps[pkg[1]].dir);
+  if (pkg && sources[pkg[1]]) {
+    const dir = here("../" + sources[pkg[1]].dir);
     if (!existsSync(dir)) return send("text/plain", "not built: node build.mjs " + pkg[1], 404);
     if (!pkg[2] || pkg[2] === "/") return send("application/json", JSON.stringify({ manifest: manifestOf(pkg[1]), files: filesOf(dir) }));
     const f = join(dir, decodeURIComponent(pkg[2]));

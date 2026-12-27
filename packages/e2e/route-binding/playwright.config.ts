@@ -1,10 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const graft = process.env.RB_HARNESS === "graft";
-const port = Number(process.env.PORT ?? (graft ? 5300 : 5100));
+const labPort = Number(process.env.LAB_PORT ?? 5100);
+const graftPort = Number(process.env.GRAFT_PORT ?? 5300);
+const server = (dir: string, port: number) => ({
+  command: "node " + dir + "/server.mjs", cwd: import.meta.dirname, url: "http://localhost:" + port + "/", reuseExistingServer: !process.env.CI, env: { PORT: String(port) },
+});
 
-// The route binding scenarios against the lab harness (lab/server.mjs), or with RB_HARNESS=graft the real host and
-// runtime (graft/server.mjs; npm run build first). Build the test apps first: node build.mjs.
+// apps.spec.ts: the scenario of every test app against the lab harness (lab/server.mjs), or with RB_HARNESS=graft the
+// real host and runtime (graft/server.mjs); build the test apps first (node build.mjs). features.spec.ts: features on
+// the real host and runtime. Both need npm run build (the runtime's site).
 export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.ts",
@@ -12,7 +16,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],
-  webServer: { command: graft ? "node graft/server.mjs" : "node lab/server.mjs", cwd: import.meta.dirname, url: "http://localhost:" + port + "/", reuseExistingServer: !process.env.CI, env: { PORT: String(port) } },
+  globalSetup: "./setup.ts",
+  webServer: [server("lab", labPort), server("graft", graftPort)],
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },

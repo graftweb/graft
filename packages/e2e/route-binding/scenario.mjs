@@ -123,9 +123,10 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
 const underH = (origin) => ({
   origin,
   hostUrl: (name, route) => origin + "/h/" + name + route,
+  // The app's root is the base itself (/h/<app>, trailingSlash "never") or the base and a slash (the lab's host).
   hostRoute: (name, url) => {
     const u = new URL(url);
-    return u.pathname.slice(("/h/" + name).length) + u.search + u.hash;
+    return (u.pathname.slice(("/h/" + name).length) || "/") + u.search + u.hash;
   },
 });
 /** The lab harness: lab/server.mjs's mock host and the prototype shim. */

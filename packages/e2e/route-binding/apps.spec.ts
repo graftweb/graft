@@ -10,22 +10,19 @@
 // Ablated runs only observe; the others also fail on a failed step.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error: plain JavaScript, shared with webdriver.mjs
 import { defaultPort, harnessOf, scenario, stepsOf } from "./scenario.mjs";
+// @ts-expect-error: plain JavaScript, shared with setup.ts
+import { ablate, kind, label, nonav, options } from "./run-options.mjs";
 
 type App = { dir: string; guard?: boolean; hash?: boolean; mpa?: boolean; assignHash?: boolean; fallback?: string };
 type Rec = { step: string; ok: boolean; info?: boolean; [k: string]: unknown };
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const apps: Record<string, App> = JSON.parse(readFileSync(here("./apps.json"), "utf8"));
 const only = process.env.RB_APPS?.split(",");
-const nonav = !!process.env.NONAV;
-const ablate = process.env.ABLATE ?? "";
-const kind = process.env.RB_HARNESS === "graft" ? "graft" : "lab";
-const harness = harnessOf(kind, "http://localhost:" + (process.env.PORT ?? defaultPort(kind)));
-const options = process.env.RB_OPTIONS ?? "";
-const label = process.env.RB_LABEL ?? harness.name + (nonav ? "-nonav" : "") + (ablate ? "-ab-" + ablate.replace(/,/g, "+") : "") + (options ? "-opt" : "");
+const harness = harnessOf(kind, "http://localhost:" + (process.env[kind === "graft" ? "GRAFT_PORT" : "LAB_PORT"] ?? defaultPort(kind)));
 const observe = !!ablate;
 mkdirSync(here("./results/"), { recursive: true });
 
@@ -52,7 +49,6 @@ function driver(page: Page) {
 }
 
 const names = Object.keys(apps).filter((n) => (!only || only.includes(n)) && existsSync(here("./" + apps[n].dir)));
-test.beforeAll(({ browserName }) => rmSync(here("./results/" + label + "-" + browserName + ".jsonl"), { force: true }));
 
 for (const name of names) {
   test(name, async ({ page, browserName }) => {
@@ -70,7 +66,10 @@ for (const name of names) {
       crash = String((e as Error).message).split("\n")[0];
       rec.push({ step: "crash", ok: false, got: crash });
     }
-    appendFileSync(here("./results/" + label + "-" + browserName + ".jsonl"), JSON.stringify({ app: name, browser: browserName, label, rec, errors: errors.slice(0, 8) }) + "\n");
+    // The binding's own account of the run (the graft harness), for a failed one.
+    const bad = rec.some((r) => !r.ok && !r.info);
+    const diag = bad && kind === "graft" ? await page.evaluate(() => (globalThis as unknown as { rbHost?: { diagnostics(): { bindings: { messages: unknown[] }[] } } }).rbHost?.diagnostics().bindings.map((b) => ({ ...b, messages: b.messages.slice(-60) }))).catch(() => null) : undefined;
+    appendFileSync(here("./results/" + label + "-" + browserName + ".jsonl"), JSON.stringify({ app: name, browser: browserName, label, rec, errors: errors.slice(0, 8), ...(diag ? { diag } : {}) }) + "\n");
     if (observe) return;
     const failed = rec.filter((r) => !r.ok && !r.info).map((r) => r.step + " " + JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
     expect(failed, "failed steps").toEqual([]);
