@@ -7,7 +7,7 @@
 //            the app frame; its return value comes back), click(css) and clickInView(css) (in the app frame; the
 //            latter for an element the script just scrolled into view), back(), forward(), reload().
 // A harness: hostUrl(name, route) (the host URL that binds app name at its route), hostRoute(name, url) (the app
-//            route a host URL stands for, in the same form).
+//            route a host URL stands for, in the same form), loadMs (how long a page load may take to show the app).
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,6 +45,10 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
     await waitWhere(w);
     for (let i = 0; i < 25 && (await hostSub()) !== P(w); i++) await sleep(50);
   };
+  // A page load: the app shows up once the host has (re)installed and booted it.
+  const loaded = async () => {
+    for (let i = 0, n = (h.loadMs ?? 3000) / 100; i < n && (await where()) === "?"; i++) await sleep(100);
+  };
   const check = async (step, want, extra = {}) => {
     const got = await waitWhere(want.where);
     await sleep(150);
@@ -58,6 +62,7 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
   };
 
   await d.goto(h.hostUrl(name, P(deep)));
+  await loaded();
   await check("deep link", { where: deep, host: P(deep) });
   const L0 = await len();
   await d.click("#to-a"); await check("push /a", { where: "/a", host: P("/a"), len: L0 + 1 });
@@ -68,7 +73,7 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
   await d.click("#back"); await check("in-app back", { where: deep, host: P(deep) });
   await d.forward(); await check("forward again", { where: "/a", host: P("/a") });
   await d.click("#replace-b"); await check("replace /b", { where: "/b", host: P("/b"), len: L0 + 2 });
-  await d.reload(); await check("reload", { where: "/b", host: P("/b") });
+  await d.reload(); await loaded(); await check("reload", { where: "/b", host: P("/b") });
   await d.back(); await check("back after reload", { where: deep, host: P(deep) });
   await d.forward(); await check("forward after reload", { where: "/b", host: P("/b") });
   if (a.guard) {
@@ -115,9 +120,7 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
   }
 }
 
-/** The lab harness: lab/server.mjs's mock host. */
-export const labHarness = (origin = "http://localhost:5100") => ({
-  name: "lab",
+const underH = (origin) => ({
   origin,
   hostUrl: (name, route) => origin + "/h/" + name + route,
   hostRoute: (name, url) => {
@@ -125,3 +128,9 @@ export const labHarness = (origin = "http://localhost:5100") => ({
     return u.pathname.slice(("/h/" + name).length) + u.search + u.hash;
   },
 });
+/** The lab harness: lab/server.mjs's mock host and the prototype shim. */
+export const labHarness = (origin = "http://localhost:5100") => ({ name: "lab", ...underH(origin), loadMs: 3000 });
+/** The graft harness: graft/server.mjs, the real host SDK and runtime; the app is installed on every page load. */
+export const graftHarness = (origin = "http://localhost:5300") => ({ name: "graft", ...underH(origin), loadMs: 20000 });
+export const harnessOf = (kind, origin) => (kind === "graft" ? graftHarness(origin) : labHarness(origin));
+export const defaultPort = (kind) => (kind === "graft" ? 5300 : 5100);

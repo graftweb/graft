@@ -13,6 +13,7 @@ and the browser and checks, after every step, the route the app shows, the host 
 | `apps.spec.ts` | The scenario for every built app in Playwright |
 | `webdriver.mjs` | The scenario through a W3C WebDriver (safaridriver, chromedriver), no dependencies |
 | `matrix.mjs` | The compatibility matrix from `results/*.jsonl` |
+| `graft/` | The graft harness: the real host SDK (`host.ts`: `createHost`, `host.apps.install`, `host.mount(…, { bind: { path: "/h/<app>" } })`) and the real runtime origin with its service worker, served by `server.mjs` (host on `localhost:5300`, runtime on `<key>.localhost:5300`). Each test app is packaged with a bindable manifest; by default every HTML file of it connects through the runtime's App SDK and calls `ready()` (`{"sdk":false}` leaves the SDK out) |
 | `lab/` | The lab harness: a mock host (`host.html`) and the prototype shim (`shim.js`) the design started from, served by `server.mjs` (host on `localhost:5100`, every app on its own `127.0.0.1` port, so cross-site) |
 | `host-adapters/` | Host router pages (History API, Navigation API, react-router, vue-router, Next.js, SvelteKit, Angular) driven as a bound app would drive them; see its README |
 
@@ -27,10 +28,13 @@ From `packages/e2e` (`npx` runs in the package directory, so the config path is 
 ```sh
 node route-binding/build.mjs                                           # once: every test app (or: build.mjs rr7,vue,mpa)
 npx playwright test -c route-binding/playwright.config.ts              # lab harness, three engines
+RB_HARNESS=graft npx playwright test -c route-binding/playwright.config.ts   # real host and runtime (npm run build first)
+RB_HARNESS=graft RB_OPTIONS='{"sdk":false}' npx playwright test -c route-binding/playwright.config.ts
 RB_APPS=vue,solid npx playwright test -c route-binding/playwright.config.ts --project=webkit
 NONAV=1 npx playwright test -c route-binding/playwright.config.ts      # as without the Navigation API (iOS 26)
 ABLATE=noseed npx playwright test -c route-binding/playwright.config.ts  # lab: one shim mechanism off (noseed, nolength, nogo); observes only
 node route-binding/webdriver.mjs                                       # real Safari (setup: ../safari/README.md)
+node route-binding/webdriver.mjs --harness graft --label safari-graft
 node route-binding/webdriver.mjs --label ios-26 --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
 node route-binding/webdriver.mjs --label chrome --driver-cmd "$(which chromedriver)" --capabilities '{"browserName":"chrome"}'
 node route-binding/matrix.mjs > route-binding/results/matrix.md

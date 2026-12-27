@@ -1,6 +1,8 @@
 // The route binding scenario (scenario.mjs) for every built test app of apps.json, in Playwright's Chromium, Firefox
 // and WebKit. Records go to results/<label>-<browser>.jsonl (matrix.mjs turns them into a table).
 //
+//   RB_HARNESS=graft     the real host and runtime (graft/server.mjs) instead of the lab (lab/server.mjs)
+//   RB_OPTIONS='{...}'   graft only: the host page's options (graft/host.ts), such as {"sdk":false}
 //   RB_APPS=rr7,vue      some apps only
 //   NONAV=1              hide window.navigation in every frame: the shim's path for browsers without it (iOS 26)
 //   ABLATE=noseed,...    lab only: turn single shim mechanisms off (noseed, nolength, nogo, nonav)
@@ -11,7 +13,7 @@ import type { Page } from "@playwright/test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error: plain JavaScript, shared with webdriver.mjs
-import { labHarness, scenario, stepsOf } from "./scenario.mjs";
+import { defaultPort, harnessOf, scenario, stepsOf } from "./scenario.mjs";
 
 type App = { dir: string; guard?: boolean; hash?: boolean; mpa?: boolean; assignHash?: boolean; fallback?: string };
 type Rec = { step: string; ok: boolean; info?: boolean; [k: string]: unknown };
@@ -20,8 +22,10 @@ const apps: Record<string, App> = JSON.parse(readFileSync(here("./apps.json"), "
 const only = process.env.RB_APPS?.split(",");
 const nonav = !!process.env.NONAV;
 const ablate = process.env.ABLATE ?? "";
-const harness = labHarness(process.env.RB_LAB_ORIGIN ?? "http://localhost:" + (process.env.PORT ?? 5100));
-const label = process.env.RB_LABEL ?? harness.name + (nonav ? "-nonav" : "") + (ablate ? "-ab-" + ablate.replace(/,/g, "+") : "");
+const kind = process.env.RB_HARNESS === "graft" ? "graft" : "lab";
+const harness = harnessOf(kind, "http://localhost:" + (process.env.PORT ?? defaultPort(kind)));
+const options = process.env.RB_OPTIONS ?? "";
+const label = process.env.RB_LABEL ?? harness.name + (nonav ? "-nonav" : "") + (ablate ? "-ab-" + ablate.replace(/,/g, "+") : "") + (options ? "-opt" : "");
 const observe = !!ablate;
 mkdirSync(here("./results/"), { recursive: true });
 
@@ -53,6 +57,7 @@ test.beforeAll(({ browserName }) => rmSync(here("./results/" + label + "-" + bro
 for (const name of names) {
   test(name, async ({ page, browserName }) => {
     const a = apps[name];
+    if (options) await page.addInitScript((v) => { if (location.hostname === "localhost") localStorage.setItem("rb-options", v); }, options);
     if (ablate) await page.addInitScript((v) => { if (location.hostname === "localhost") localStorage.setItem("rb-ablate", v); }, ablate);
     if (nonav) await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }));
     const errors: string[] = [];

@@ -8,12 +8,14 @@
 //   node webdriver.mjs --label ios-26 --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
 //   node webdriver.mjs --label chrome --driver-cmd /path/to/chromedriver --capabilities '{"browserName":"chrome"}'
 //   node webdriver.mjs --ui-back                         # WebDriver Back/Forward (the browser's own button) instead of history.back()
+//   node webdriver.mjs --harness graft [--options '{"sdk":false}']   # the real host and runtime (npm run build first)
 //
-// Starts lab/server.mjs itself unless --no-server (then --origin <host origin>). Build the test apps first: node build.mjs.
+// Starts the harness's server itself unless --no-server (then --origin <host origin>). Build the test apps first:
+// node build.mjs.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { labHarness, scenario, stepsOf } from "./scenario.mjs";
+import { defaultPort, harnessOf, scenario, stepsOf } from "./scenario.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const argv = process.argv.slice(2);
@@ -27,8 +29,10 @@ const uiBack = flag("ui-back");
 const ablate = opt("ablate", "");
 const caps = JSON.parse(opt("capabilities", '{"browserName":"safari"}'));
 const driverCmd = opt("driver-cmd", "/usr/bin/safaridriver");
-const port = Number(opt("port", "5100"));
-const harness = labHarness(opt("origin", "http://localhost:" + port));
+const kind = opt("harness", "lab") === "graft" ? "graft" : "lab";
+const options = opt("options", "");
+const port = Number(opt("port", String(defaultPort(kind))));
+const harness = harnessOf(kind, opt("origin", "http://localhost:" + port));
 let driverUrl = opt("driver", "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const children = [];
@@ -90,7 +94,7 @@ const driver = {
 
 // ---------------------------------------------------------------- main
 if (!flag("no-server")) {
-  const c = spawn(process.execPath, [here("./lab/server.mjs")], { env: { ...process.env, PORT: String(port) }, stdio: ["ignore", "ignore", "inherit"] });
+  const c = spawn(process.execPath, [here("./" + kind + "/server.mjs")], { env: { ...process.env, PORT: String(port) }, stdio: ["ignore", "ignore", "inherit"] });
   children.push(c);
   await waitFor(harness.origin + "/", 10000);
 }
@@ -105,7 +109,7 @@ const created = await fetch(driverUrl + "/session", { method: "POST", headers: {
 if (!created.value?.sessionId) throw new Error("no session: " + JSON.stringify(created.value).slice(0, 300));
 sid = created.value.sessionId;
 const browser = created.value.capabilities?.browserName + " " + created.value.capabilities?.browserVersion;
-console.log(browser, "· ablate:", ablate || "none", "· back:", uiBack ? "WebDriver Back" : "history.back()");
+console.log(browser, "· harness:", kind, "· ablate:", ablate || "none", "· back:", uiBack ? "WebDriver Back" : "history.back()");
 fs.mkdirSync(here("./results/"), { recursive: true });
 const out = here("./results/" + label + ".jsonl");
 fs.rmSync(out, { force: true });
@@ -113,12 +117,12 @@ let failed = 0;
 for (const name of only) {
   console.log("==", name);
   const rec = [];
-  // The lab host reads its ablations from its localStorage.
+  // The lab host reads its ablations, the graft host its options, from the host origin's localStorage.
   await driver.goto(harness.origin + "/elsewhere");
-  await exec("localStorage.setItem('rb-ablate', " + JSON.stringify(ablate) + ")");
+  await exec("localStorage.setItem('rb-ablate', " + JSON.stringify(ablate) + "); localStorage.setItem('rb-options', " + JSON.stringify(options || "{}") + ")");
   const log = (r) => console.log("   ", r.ok ? "ok  " : r.info ? "info" : "FAIL", r.step, r.ok ? "" : JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
   try { await scenario(driver, harness, name, apps[name], rec, log); } catch (e) { rec.push({ step: "crash", ok: false, got: String(e.message).split("\n")[0] }); console.log("    crash", e.message); }
-  fs.appendFileSync(out, JSON.stringify({ app: name, browser, label, back: uiBack ? "webdriver" : "script", rec }) + "\n");
+  fs.appendFileSync(out, JSON.stringify({ app: name, browser, label, harness: kind, back: uiBack ? "webdriver" : "script", rec }) + "\n");
   if (rec.some((r) => !r.ok && !r.info) || rec.length !== stepsOf(apps[name]).length) failed++;
 }
 await wd("DELETE", "");
