@@ -205,11 +205,17 @@ binding.release();
 
 ### 5.2 CSP 判定与退化
 
-| App 的 CSP | 做法 |
+运行域在 SW、vite-plugin 开发服务器与 Tauri 协议处理器中用同一套规则（`packages/runtime/src/inject.ts`，`tauri-plugin/src/inject.rs`）。看决定 `<script src>` 的指令（`script-src-elem` → `script-src` → `default-src`）：
+
+| 情形 | 做法 |
 |---|---|
-| script-src（或 default-src）含 `'self'` 且无 `'strict-dynamic'`（Graft 默认生成的策略属此类） | 直接注入同源脚本 |
-| 只认 nonce，或含 `'strict-dynamic'` | 响应头的 CSP 由 SW 生成：SW 为这次响应生成一个 nonce，同时写进 CSP 头的 script-src 与注入的标签；这样的响应不带 ETag、`Cache-Control: no-store`（304 会复用旧 nonce）。加入 nonce 会使 App 依赖的 `'unsafe-inline'` 失效时（CSP 中出现 nonce 即忽略 `'unsafe-inline'`）不注入，按下一行退化 |
-| App 的 HTML 里另有 `<meta http-equiv="Content-Security-Policy">` 且它拒绝该脚本 | 无法注入。退化：App 若引入了 SDK，SDK 的子入口 `@graftweb/app/history`（作为入口文件的第一条 import）在模块阶段安装同一个 shim——对在模块求值时就改历史的路由器（Solid）不够早，其余路由器可用；没有 SDK 时实例收不到 `ready`，绑定按 §10.4 退化为镜像模式或失败，并诊断 `history-shim-missing` |
+| 含 `'self'` 且无 `'strict-dynamic'`（Graft 默认生成的策略属此类） | 直接插入同源脚本 |
+| 否则，列表里已有 `'nonce-X'` | 标签用 `nonce="X"`，CSP 不改；文档每次相同，照常 ETag / no-cache |
+| 否则，iframe 受 CSP Embedded Enforcement 约束（`BootPolicy.embedded`：Host 的 `policy.enforceCsp` 生效时加载器置位，01 §6.3） | 不注入：Host 等不到 `ready`，按 `fallback` 处理并诊断 `history-shim-missing`。原因（Chromium 实测）：frame 带 csp 属性时文档的 CSP 必须 subsume 属性；响应里多出属性没有的 nonce 会被拒（除非属性里本来就有 nonce，Chromium 把 nonce 当作一类比较），多出 hash 或缺少 `'strict-dynamic'` 也会被拒 |
+| 否则 | SW 为这次响应生成 128 位 nonce，写进 CSP 头的该指令与注入的标签；这样的响应不带 ETag、`Cache-Control: no-store`（304 会复用旧 nonce）。加入 nonce 会使原本生效的 `'unsafe-inline'` 失效时（列表中没有 nonce、hash 或 `'strict-dynamic'`；CSP 中出现 nonce 即忽略 `'unsafe-inline'`）不注入 |
+| App 的 HTML 里另有 `<meta http-equiv="Content-Security-Policy">` 且它拒绝同源脚本 | 不注入。退化：App 若引入了 SDK，SDK 的子入口 `@graftweb/app/history`（作为入口文件的第一条 import）在模块阶段安装同一个 shim——对在模块求值时就改历史的路由器（Solid）不够早，其余路由器可用；没有 SDK 时实例收不到 `ready`，绑定按 §10.4 退化为镜像模式或失败，并诊断 `history-shim-missing` |
+
+**加载页与 csp 属性**（与 shim 无关，先于它）：Grant 后的 script 指令带 nonce、hash 或 `'strict-dynamic'` 时，在 `enforceCsp` 下运行域加载页（`script-src 'self'`）不能 subsume 完整的 csp 属性，首次加载会被拒；只去掉属性中的 nonce / hash / `'strict-dynamic'` 也不行（加载页能过，App 文档被拒）。做法是两段属性：加载阶段 iframe 用去掉 nonce / hash / `'strict-dynamic'` 的属性，`graft.boot.ready` 之后、加载页导航到 App 文档之前换成完整属性（实测属性的变化对 frame 内发起的下一次导航生效）；SW 已有该包时（直达）直接用完整属性；加载页被拒时按 hello 超时以加载阶段的属性重来。隔离不因此削弱。
 
 ### 5.3 机制
 
