@@ -31,13 +31,19 @@
       "types": "./dist/storage/index.d.ts",
       "default": "./dist/storage/index.js"
     },
+    "./history": {
+      "types": "./dist/history.d.ts",
+      "default": "./dist/history.js"
+    },
     "./llms.txt": "./llms.txt"
   },
   "files": [
     "dist",
     "llms.txt"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/history.js"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
