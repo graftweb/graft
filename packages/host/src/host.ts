@@ -663,7 +663,10 @@ export class GraftHost {
         }
         return d;
       }),
-      bindings: [...this.#bindings.values()].map((b) => b.diagnostics()),
+      bindings: [
+        ...[...this.#bindings.values()].map((b) => b.diagnostics()),
+        ...[...this.#instances.values()].flatMap((i) => i.isolatedDiagnostics() ?? []),
+      ],
       router: stats,
       policy: this.policy,
     };
@@ -782,7 +785,16 @@ export class GraftHost {
 
   /** app.context (docs/design/04 §SDK.4.1), sent in the welcome of each document. */
   #instanceContext(inst: AppInstance): Record<string, unknown> {
-    return { appId: inst.appId, instanceId: inst.id, version: inst.version, params: inst.params, route: inst.route, ...this.#publicContext() };
+    const mode = inst.historyMode;
+    return {
+      appId: inst.appId,
+      instanceId: inst.id,
+      version: inst.version,
+      params: inst.params,
+      route: inst.route,
+      binding: mode ? { mode } : null,
+      ...this.#publicContext(),
+    };
   }
 
   #publicContext() {

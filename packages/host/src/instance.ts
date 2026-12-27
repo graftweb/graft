@@ -195,6 +195,16 @@ export class AppInstance {
     return this.#binding;
   }
 
+  /** How the instance's history works: bound ("path", "param"), "isolated", or null (the app's frame keeps its own entries). */
+  get historyMode(): "path" | "param" | "isolated" | null {
+    return this.#binding?.mode ?? (this.#isolated ? "isolated" : null);
+  }
+
+  /** @internal host.diagnostics() of an isolated instance. */
+  isolatedDiagnostics(): import("./bind/binding.js").BindingDiagnostics | null {
+    return this.#isolated?.diagnostics(this) ?? null;
+  }
+
   /** @internal host.bindings.bind attaches a binding; its release detaches it. */
   attachBinding(make: (inst: BoundInstance) => HostBinding): HostBinding {
     if (this.#tab) throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" } });

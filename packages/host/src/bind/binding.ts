@@ -13,7 +13,7 @@ import type { AppId, InstanceId, Logger, Unsubscribe } from "../deps.js";
 import { cloneSizeOver } from "../rpc/size.js";
 import type { BindingTable } from "./table.js";
 import type { Binding, BindOptions, GraftEntryState, GraftSlot, HostHistoryAdapter, HostLocation, HostNavigationKind } from "./types.js";
-import { bindingKey, fromHostUrl, resolveMapping, sameRoute, toHostUrl, type UrlMapping } from "./url.js";
+import { bindingKey, canonicalRoute, fromHostUrl, resolveMapping, sameRoute, toHostUrl, type UrlMapping } from "./url.js";
 
 /** How the app's route changed, for instance.on("navigate"). */
 export interface NavigateInfo {
@@ -54,29 +54,39 @@ export type BindingDiag =
   | "seed-missing"
   | "host-navigation-failed";
 
+/** One history message, or one change of the host's location ("host"), as the binding saw it. */
 export interface BindingLogEntry {
   at: number;
   dir: "in" | "out" | "host";
+  /** The message type (ready, push, replace, go, pop, sync), or for "host" the navigation kind. */
   t: string;
   route?: string;
-  /** Set when the message was dropped or changed, and why. */
+  seq?: number;
+  ack?: number;
+  delta?: number;
+  /** Set when the binding dropped the message or acted otherwise than it asked, and why. */
   diag?: BindingDiag;
 }
 
 export interface BindingDiagnostics {
+  /** "path:/products", "param:panel"; an isolated instance: "isolated:<instanceId>". */
   key: string;
-  mode: "path" | "param";
+  mode: "path" | "param" | "isolated";
   appId: AppId;
   instanceId: InstanceId;
+  /** The app route of the current host entry. */
   route: string;
+  /** The current host URL (path, search and hash); "" for an isolated instance. */
   hostUrl: string;
-  /** "host": the history shim answers; "mirror": it did not, the host URL follows the app's reported route; "waiting": no document yet. */
-  state: "waiting" | "host" | "mirror";
+  /** "active": the app's history shim said ready; "waiting": not yet; "mirror": it did not in time, the host URL follows the route the app's SDK reports. */
+  shim: "waiting" | "active" | "mirror";
   seq: number;
-  /** Entries the page's bindings made in this session, back and forward of the current one. */
+  /** Entries the page's bindings made in this session, back and forward of the current one (what go is clamped to). */
   entries: { back: number; forward: number };
+  /** How often each diagnostic happened. */
   counts: Partial<Record<BindingDiag, number>>;
-  log: BindingLogEntry[];
+  /** The last 100 messages and host location changes. */
+  messages: BindingLogEntry[];
 }
 
 /** Limits of the binding core (docs/design/07 §3.4, §7.5). */
@@ -146,7 +156,7 @@ export class HostBinding implements Binding {
   #tokensAt = 0;
   #second = 0;
   #inSecond = 0;
-  #shim: "waiting" | "host" | "mirror" = "waiting";
+  #shim: "waiting" | "active" | "mirror" = "waiting";
   #shimTimer: ReturnType<typeof setTimeout> | undefined;
   #readySinceLoad = false;
   #seedRef = false;
@@ -169,10 +179,19 @@ export class HostBinding implements Binding {
     }
     const loc = this.#adapter.current();
     const slot = this.#slotOf(loc);
-    this.#route = this.#routeOf(loc) ?? "/";
+    const route = this.#routeOf(loc);
+    this.#route = route ?? "/";
     this.#adopt(slot && sameRoute(slot.route, this.#route) ? slot : undefined);
     this.#tokensAt = ctx.table.env.now();
     this.#offListen = this.#adapter.listen((l, kind) => this.#hostChanged(l, kind));
+    if (slot) ctx.table.setIndex(slot.i);
+    else if (route !== null && this.#adapter.stateful !== false) {
+      // The entry the binding starts on gets its slot too: traversing back to it then tells its index.
+      ctx.table.setIndex(ctx.table.index);
+      const own = this.#newSlot(this.#route, null);
+      this.#adopt(own);
+      void this.#navigate(hrefOf(loc), true, this.#entryState(own, loc.state));
+    }
   }
 
   get instanceId(): InstanceId {
@@ -237,7 +256,7 @@ export class HostBinding implements Binding {
   /** The frame loaded a document. One whose shim did not start (it found no seed) gets the seed in a sync. */
   frameLoaded(): void {
     if (!this.#readySinceLoad && this.#shim !== "mirror") {
-      if (this.#shim === "host") this.#diag("seed-missing");
+      if (this.#shim === "active") this.#diag("seed-missing");
       this.#post({ ...this.#syncMsg(), seed: this.#seedObject() } as unknown as HistoryHostMessage);
     }
     this.#readySinceLoad = false;
@@ -248,9 +267,12 @@ export class HostBinding implements Binding {
     if (this.#shim !== "mirror" || this.#released) return;
     const url = this.#mapRoute(route);
     if (url === null) return;
-    this.#route = route;
-    this.#navigate(url, true, this.#entryState(this.#newSlot(route, null)));
-    this.#inst.routed(route, { kind: "replace", hostUrl: url });
+    const loc = this.#adapter.current();
+    const slot = this.#newSlot(this.routeFor(url) ?? route, null);
+    this.#route = slot.route;
+    this.#adopt(slot);
+    void this.#navigate(url, true, this.#entryState(slot, loc.state));
+    this.#inst.routed(slot.route, { kind: "replace", hostUrl: url });
   }
 
   /** The app's title (graft.app.title); with options.title it becomes the host document's. */
@@ -286,9 +308,9 @@ export class HostBinding implements Binding {
       this.#second = second;
       this.#inSecond = 0;
     }
-    if (++this.#inSecond > BINDING_LIMITS.messagesPerSecond) return this.#note({ dir: "in", t: "?", diag: "message-flood" });
+    if (++this.#inSecond > BINDING_LIMITS.messagesPerSecond) return this.#diag("message-flood", "in", "?");
     if (!isHistoryAppMessage(data)) return;
-    if (cloneSizeOver([data], [], BINDING_LIMITS.messageBytes) !== undefined) return this.#note({ dir: "in", t: data.t, diag: "too-large" });
+    if (cloneSizeOver([data], [], BINDING_LIMITS.messageBytes) !== undefined) return this.#diag("too-large", "in", data.t);
     const m = data;
     switch (m.t) {
       case "ready":
@@ -305,7 +327,7 @@ export class HostBinding implements Binding {
   #ready(route: string, state: unknown): void {
     this.#readySinceLoad = true;
     clearTimeout(this.#shimTimer);
-    this.#shim = "host";
+    this.#shim = "active";
     this.#note({ dir: "in", t: "ready", route });
     const pending = this.#pendingPop;
     if (pending && !sameRoute(route, pending.msg.route)) {
@@ -330,7 +352,7 @@ export class HostBinding implements Binding {
     this.#pendingPop = null;
     this.#flushReplace();
     const url = this.#mapRoute(route, "push");
-    if (url === null) return this.#outside(route, "push");
+    if (url === null) return;
     const canonical = this.routeFor(url) ?? route;
     const table = this.#ctx.table;
     let asReplace: BindingDiag | undefined;
@@ -379,7 +401,7 @@ export class HostBinding implements Binding {
 
   #applyReplace(route: string, state: unknown, t: string): void {
     const url = this.#mapRoute(route, t);
-    if (url === null) return this.#outside(route, t);
+    if (url === null) return;
     const canonical = this.routeFor(url) ?? route;
     this.#note({ dir: "in", t, route });
     const loc = this.#adapter.current();
@@ -395,7 +417,7 @@ export class HostBinding implements Binding {
 
   #go(delta: number, ack: number): void {
     if (ack < this.#seq) return this.#diag("stale-ack", "in", "go");
-    this.#note({ dir: "in", t: "go " + delta });
+    this.#note({ dir: "in", t: "go", delta, ack });
     if (this.#traversing) {
       // One traversal at a time: engines merge back-to-back history.go calls differently.
       this.#goQueued += delta;
@@ -407,7 +429,7 @@ export class HostBinding implements Binding {
   #traverse(delta: number): void {
     let d = Math.max(-BINDING_LIMITS.goMax, Math.min(BINDING_LIMITS.goMax, delta));
     if (!this.options.allowLeave) d = this.#ctx.table.clampGo(d);
-    if (d !== delta) this.#diag("go-clamped", "in", "go " + delta);
+    if (d !== delta) this.#diag("go-clamped", "in", "go");
     if (d === 0) return;
     this.#traversing = true;
     this.#flushReplace();
@@ -535,7 +557,11 @@ export class HostBinding implements Binding {
   }
 
   #post(msg: HistoryHostMessage): void {
-    if (this.#inst.postHistory(msg)) this.#note({ dir: "out", t: msg.t, ...("route" in msg ? { route: msg.route } : {}) });
+    if (!this.#inst.postHistory(msg)) return;
+    const e: Omit<BindingLogEntry, "at"> = { dir: "out", t: msg.t };
+    if ("route" in msg) e.route = msg.route;
+    if (msg.seq !== undefined) e.seq = msg.seq;
+    this.#note(e);
   }
 
   // —— fallbacks ——
@@ -558,8 +584,13 @@ export class HostBinding implements Binding {
     return this.mapping.mode === "path" ? this.#ctx.table.paramNames() : undefined;
   }
 
+  /** The app route of a host location; null when it is outside a path binding's path. */
   #routeOf(loc: HostLocation): string | null {
-    return fromHostUrl(this.mapping, loc, this.#extra());
+    const route = fromHostUrl(this.mapping, loc, this.#extra());
+    if (route !== null || this.mapping.mode === "path") return route;
+    // A parameter value that is not a route (edited by hand, cut short): the app's root.
+    this.#diag("invalid-route", "host", "url", hrefOf(loc).slice(0, 200));
+    return "/";
   }
 
   #slotOf(loc: HostLocation | undefined): GraftSlot | undefined {
@@ -574,18 +605,21 @@ export class HostBinding implements Binding {
   }
 
   /** The host URL for an app route, or null with the reason noted. */
-  #mapRoute(route: string, t?: string): string | null {
+  #mapRoute(route: string, t = "navigate"): string | null {
     if (this.options.filter && !this.options.filter(route)) {
-      this.#diag("filtered", "in", t ?? "navigate", route);
+      this.#diag("filtered", "in", t, route);
       return null;
     }
-    return toHostUrl(this.mapping, route, this.#adapter.current(), this.#extra());
+    const url = toHostUrl(this.mapping, route, this.#adapter.current(), this.#extra());
+    if (url === null) this.#outside(route, t);
+    return url;
   }
 
   #outside(route: string, t: string): void {
     // Outside the scope, or not a route: the host URL stays (docs/design/07 §3.1).
-    const tooLong = new TextEncoder().encode(route).length > HISTORY_LIMITS.routeBytes;
-    this.#diag(tooLong ? "too-large" : "out-of-scope", "in", t, route.slice(0, 200));
+    const code: BindingDiag =
+      canonicalRoute(route) !== null ? "out-of-scope" : new TextEncoder().encode(route).length > HISTORY_LIMITS.routeBytes ? "too-large" : "invalid-route";
+    this.#diag(code, "in", t, route.slice(0, 200));
   }
 
   #place(state: unknown): { state?: unknown; ref?: string } {
@@ -676,11 +710,11 @@ export class HostBinding implements Binding {
       instanceId: this.#inst.id,
       route: this.#route,
       hostUrl: hrefOf(this.#adapter.current()),
-      state: this.#shim,
+      shim: this.#shim,
       seq: this.#seq,
       entries: { back: -this.#ctx.table.clampGo(-1000), forward: this.#ctx.table.clampGo(1000) },
       counts: { ...this.#counts },
-      log: [...this.#log],
+      messages: [...this.#log],
     };
   }
 }

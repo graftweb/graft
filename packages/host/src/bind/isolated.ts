@@ -1,6 +1,6 @@
 import { HISTORY_VERSION, encodeFrameName, isHistoryAppMessage, type HistorySeed } from "@graftweb/protocol";
 import type { BindEnv } from "./env.js";
-import type { BoundInstance } from "./binding.js";
+import type { BindingDiagnostics, BindingLogEntry, BoundInstance } from "./binding.js";
 import { canonicalRoute } from "./url.js";
 
 /**
@@ -11,6 +11,8 @@ export class IsolatedHistory {
   #inst: BoundInstance;
   #env: BindEnv;
   #route: () => string;
+  #active = false;
+  #log: BindingLogEntry[] = [];
 
   /** route: the instance's current route. */
   constructor(inst: BoundInstance, env: BindEnv, route: () => string) {
@@ -24,11 +26,31 @@ export class IsolatedHistory {
     return encodeFrameName(this.#inst.appId, seed) ?? encodeFrameName(this.#inst.appId)!;
   }
 
+  diagnostics(inst: { id: string; appId: string; route: string }): BindingDiagnostics {
+    return {
+      key: "isolated:" + inst.id,
+      mode: "isolated",
+      appId: inst.appId,
+      instanceId: inst.id,
+      route: inst.route,
+      hostUrl: "",
+      shim: this.#active ? "active" : "waiting",
+      seq: 0,
+      entries: { back: 0, forward: 0 },
+      counts: {},
+      messages: [...this.#log],
+    };
+  }
+
   receive(data: unknown): void {
     if (!isHistoryAppMessage(data) || data.t === "go") return;
+    this.#active = true;
+    this.#log.push({ at: this.#env.now(), dir: "in", t: data.t, route: data.route.slice(0, 200) });
+    if (this.#log.length > 100) this.#log.shift();
     const route = canonicalRoute(data.route);
     if (route === null || route === this.#route()) return;
     this.#inst.routed(route, { kind: data.t === "push" ? "push" : "replace", hostUrl: null });
     this.#inst.setFrameName(this.frameName());
   }
 }
+
