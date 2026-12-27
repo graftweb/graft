@@ -316,10 +316,13 @@ describe("history shim", () => {
       bound: mode === "host",
       index: 2,
       length: 5,
+      // As the shim: one handler at a time, a later one replaces it.
       onPop(fn: (e: { route: string; state: unknown; cause: "traverse" | "host" }) => unknown, o?: { traverse?: boolean }) {
-        const entry = { fn, traverse: o?.traverse === true };
-        pops.push(entry);
-        return () => pops.splice(pops.indexOf(entry), 1);
+        const entry = { fn, traverse: o?.traverse !== false };
+        pops.splice(0, pops.length, entry);
+        return () => {
+          if (pops[0] === entry) pops.splice(0, 1);
+        };
       },
       onChange: () => () => {},
     };
@@ -377,6 +380,28 @@ describe("history shim", () => {
     await expect(ep.fire("graft.lifecycle.navigate", { route: "/9" }, { await: true })).resolves.toBeUndefined();
     app.onNavigate(() => {}, { pop: true });
     expect(pops.map((p) => p.traverse)).toEqual([true]);
+  });
+
+  test("several onNavigate hooks share the shim's one handler: host pops go to all, traversals to those with pop", async () => {
+    const { shim, pops } = fakeShim();
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { window: winWith(shim).win, autoRoute: false, diagnostics: false });
+    const seen: string[] = [];
+    const offA = app.onNavigate((r, i) => void seen.push("a " + r + " " + i.cause));
+    const offB = app.onNavigate((r, i) => void seen.push("b " + r + " " + i.cause), { pop: true });
+    expect(pops.map((p) => p.traverse)).toEqual([true]);
+    await pops[0]!.fn({ route: "/h", state: null, cause: "host" });
+    await pops[0]!.fn({ route: "/t", state: null, cause: "traverse" });
+    await ep.fire("graft.lifecycle.navigate", { route: "/n" }, { await: true });
+    expect(seen).toEqual(["a /h host", "b /h host", "b /t traverse", "a /n navigate", "b /n navigate"]);
+    offB();
+    expect(pops.map((p) => p.traverse)).toEqual([false]);
+    seen.length = 0;
+    await pops[0]!.fn({ route: "/h2", state: null, cause: "host" });
+    expect(seen).toEqual(["a /h2 host"]);
+    offA();
+    expect(pops).toEqual([]);
+    await expect(ep.fire("graft.lifecycle.navigate", { route: "/x" }, { await: true })).resolves.toBeUndefined();
   });
 
   test("the context tells how the host binds the app", () => {
