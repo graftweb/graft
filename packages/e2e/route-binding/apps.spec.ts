@@ -41,7 +41,8 @@ function driver(page: Page) {
     top: (body: string) => page.evaluate(run(body)),
     frame: async (body: string) => (await frame()).evaluate(run(body)),
     click: (css: string) => page.frameLocator("iframe").locator(css).click({ timeout: 3000 }),
-    clickInView: (css: string) => page.frameLocator("iframe").locator(css).click({ timeout: 3000 }),
+    // RB_SCRIPT_CLICK=1: a script click, as webdriver.mjs has to do there (no trusted input).
+    clickInView: async (css: string) => (process.env.RB_SCRIPT_CLICK ? void (await (await frame()).evaluate((c) => (document.querySelector(c) as HTMLElement).click(), css)) : page.frameLocator("iframe").locator(css).click({ timeout: 3000 })),
     back: () => traverse(page.goBack({ timeout: 5000 })),
     forward: () => traverse(page.goForward({ timeout: 5000 })),
     reload: async () => void (await page.reload()),
