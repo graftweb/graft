@@ -278,3 +278,6 @@ export const GraftApp = defineComponent({
       ]);
   },
 });
+
+export { useHostHistoryAdapter } from "./bind.js";
+export type { VueRouterLike } from "./bind.js";

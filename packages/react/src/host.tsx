@@ -287,3 +287,6 @@ export function GraftApp(props: GraftAppProps): ReactNode {
     </div>
   );
 }
+
+export { useHostHistoryAdapter } from "./bind.js";
+export type { HostHistoryAdapterInput, RouterLocationLike } from "./bind.js";

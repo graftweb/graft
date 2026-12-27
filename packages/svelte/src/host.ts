@@ -148,3 +148,6 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
     },
   };
 }
+
+export { useHostHistoryAdapter } from "./bind.js";
+export type { SvelteKitAdapterInput, SvelteKitNavigationLike } from "./bind.js";
