@@ -316,6 +316,17 @@ describe("binding through the host", () => {
     vi.useRealTimers();
   });
 
+  test("isolated: the same message limits as a binding", async () => {
+    const { host, router, frames } = await setup();
+    const inst = host.mount("a", "box", { history: "isolated", route: "/start" });
+    await loaded(() => frames.length > 0);
+    const seen: string[] = [];
+    inst.on("navigate", (r) => seen.push(r));
+    for (let i = 0; i < 150; i++) router.history(inst.id, { t: "replace", route: "/r" + i, ack: 0 });
+    expect(seen.length).toBe(100);
+    expect(host.diagnostics().bindings[0]!.counts["message-flood"]).toBe(50);
+  });
+
   test("the app's context says how it is bound", async () => {
     const { host, router, frames } = await setup();
     void frames;
