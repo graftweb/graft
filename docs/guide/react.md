@@ -30,6 +30,18 @@ function HostMethods() {
 }
 ```
 
+To tie the app's routes to the host URL, pass `bind` instead of `route`, with the adapter of your router:
+
+```tsx
+// inside <Route path="/products/*" element={<ProductsPage />} />
+function ProductsPage() {
+  const adapter = useHostHistoryAdapter({ location: useLocation(), navigationType: useNavigationType(), navigate: useNavigate() });
+  return <GraftApp appId="com.acme.products" keepAlive bind={{ path: "/products", adapter, hostParams: ["lang"] }} />;
+}
+```
+
+`useHostHistoryAdapter` (from `@graftweb/react/host`) takes React Router's values, or another router's with the same shape; see [Route binding](route-binding.md).
+
 `<GraftHostProvider>` creates the host once (or takes `host={…}`) and disposes it on unmount. `<GraftApp>` keeps one instance through React StrictMode's double mount and through quick remounts. Other hooks: `useGraftHost()`, `useInstance(appIdOrInstanceId)` → `{ instance, state }`, `useInstanceState(instance)`, `useHostEvent(name, fn, opts)`.
 
 ## App: @graftweb/react/app
@@ -71,4 +83,4 @@ function App() {
 </script>
 ```
 
-Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON); changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
+Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash`; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
