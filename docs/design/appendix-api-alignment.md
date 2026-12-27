@@ -118,7 +118,7 @@
 | 项 | 定稿 |
 |---|---|
 | 绑定方式 | 路径绑定 `bind: { path }`（每页至多一个，嵌套也冲突）、参数绑定 `bind: { param }`（按参数名唯一，可多个）、实例选项 `history: "isolated"`；都要求清单 `routing.bindable` |
-| 绑定选项 | 共用 `adapter, scope, hash, fallback: "mirror" \| "refuse", allowLeave, title, filter(route)`；路径绑定另有 `search: "app" \| "host", hostParams, paramPrefix (默认 "app."), trailingSlash: "never" \| "always"`；参数绑定的 `hash` 只能是 `"host"` |
+| 绑定选项 | 共用 `adapter, scope, hash, fallback: "mirror" \| "refuse", allowLeave, title, filter(route), hostNavigation: "pop" \| "reload"`；路径绑定另有 `search: "app" \| "host", hostParams, paramPrefix (默认 "app."), trailingSlash: "never" \| "always"`；参数绑定的 `hash` 只能是 `"host"` |
 | 绑定键 | `"path:<规范化的 path>"` / `"param:<参数名>"`；isolated 实例在诊断中为 `"isolated:<instanceId>"` |
 | Host API | `host.mount(appId, el, { bind \| history: "isolated" })`（同步返回实例，绑定错误使实例 crash）；`host.bindings.bind(instance, opts): Promise<Binding>`、`get(key)`、`list()`；`instance.binding`、`instance.historyMode`；`host.diagnostics().bindings` |
 | Binding | `mode, key, instanceId, appId, route, hostUrlFor(route), routeFor(url), release()` |
@@ -129,5 +129,5 @@
 | 种子 | frame name `graft:<appId>\n<JSON>`：`{ v: 1, route, state? \| ref: true, i, length, host, mode: "host" \| "isolated", seq? }`；`encodeFrameName` / `decodeFrameName` |
 | 运行域 | `/__graft/history.js`；BootPolicy `history`；env.json `caps: ["history"]` |
 | App SDK | `globalThis.__graftHistory`（`v, mode, bound, index, length, onPop(fn, { traverse }), onChange`）；`app.history`、`app.onNavigate(fn, { pop })`、`app.context.binding: { mode: "path" \| "param" \| "isolated" } \| null`；子入口 `@graftweb/app/history` |
-| `<graft-app>` 属性 | `bind-path \| bind-param, bind-host-params, bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-allow-leave, bind-title`；`history="isolated"`；`element.adapter` |
+| `<graft-app>` 属性 | `bind-path \| bind-param, bind-host-params, bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-host-navigation, bind-allow-leave, bind-title`；`history="isolated"`；`element.adapter` |
 | 诊断码 | `stale-ack, rate-limited, unattended-push, out-of-scope, filtered, invalid-route, too-large, state-dropped, slot-mismatch, late-document, go-clamped, message-flood, history-shim-missing, seed-missing, host-navigation-failed`（07 §9.8） |

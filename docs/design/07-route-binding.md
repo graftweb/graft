@@ -113,6 +113,8 @@ interface CommonBindOptions {
   allowLeave?: boolean;           // App 的 go 能否越过本页绑定的条目，默认 false
   title?: boolean;                // 把 App 标题同步到 document.title，默认 false
   filter?(route: string): boolean;
+  /** Host 自己的导航到达 App 的方式："pop"（默认）合成 popstate；"reload"：frame 就地 location.replace(route)（§8.4）。 */
+  hostNavigation?: "pop" | "reload";
 }
 ~~~
 
@@ -398,6 +400,7 @@ sequenceDiagram
 
 - Host 路由器建了新条目（Host 菜单链接到 `/products/7`）→ listen(push)，URL ≠ pending → 绑定发 `pop { cause: "host" }`：条目已存在，App 只需原地切换，不再产生条目。SDK 注册了 `onNavigate` 时交给它（路由器 push 被 shim 改写为 replace，上报与当前条目相同 → 无操作），否则 replaceState + 合成 popstate。
 - 绑定状态下 `instance.navigate(route, { replace? })` 先 `adapter.navigate(hostUrl)`，再走上面的路径：Host URL 始终先变。
+- **按 state 驱动遍历的路由器**不跟随这种 pop：Host 建的条目里没有 App 的 state（槽里没有，合成的 popstate 中 state 为 null）。实测：Next.js 16（静态导出）的 popstate 处理对 state 为 null 的条目直接返回，App 不动；SvelteKit 3 对没有它的 history index 的 state 只更新 URL，之后从这类条目后退到它自己建的条目时也不导航。其余所测路由器与多页站点都正常。两层处理：Next.js 与 SvelteKit 由 shim 自动识别（§5.3），默认设置下零配置可用；对其他同样依赖自己 state 的路由器，Host 有显式开关——绑定选项 `hostNavigation`：`"pop"`（默认，即上面的做法）或 `"reload"`——Host 自己的导航（`instance.navigate`、Host 的链接或路由器导航到绑定之下）不发 pop，而是让 frame 就地 `location.replace(route)`（§9.6，0 条目）；新文档启动时路由器自己为该条目写 state，经 shim 以 replace 上报，Host 存进该条目的槽，于是之后遍历到这个条目、以及从它后退到路由器自己的条目都带着路由器认得的 state。代价是 Host 导航时 App 整页加载（SW 命中缓存时很快）。有 SDK 的 App 仍可用 `app.onNavigate` 接管 `pop { cause: "host" }`。Next.js 与 SvelteKit 不需要设置它（shim 已按 §5.3 处理）；Host 遇到其他不跟随 Host 导航的 App 时设 `hostNavigation: "reload"`。
 
 ### 8.5 App 内后退、多页站点、取消
 
@@ -501,10 +504,10 @@ Safari 的后退按钮跳过"没有用户交互时由脚本添加的条目"（Ho
 |---|---|
 | `AppInstance.route` | App 当前路由（App 空间），由 Host URL 推出、随上报更新 |
 | `instance.on("navigate", fn)` | 保留，回调增加第二个参数 `{ kind: "push" \| "replace" \| "pop", hostUrl }` |
-| `instance.navigate(route)` | 未绑定：发 `graft.lifecycle.navigate`，未处理时就地 `location.replace`（§9.6）。绑定：改 Host URL，App 经 `pop { cause: "host" }` 跟随 |
+| `instance.navigate(route)` | 未绑定：发 `graft.lifecycle.navigate`，未处理时就地 `location.replace`（§9.6）。绑定：改 Host URL，App 经 `pop { cause: "host" }` 跟随（`hostNavigation: "reload"` 时 frame 就地 `location.replace`，§8.4） |
 | 新增 `instance.binding` | 当前绑定或 null（`mount({ bind })` 后在绑定块加载后才有值，§4.2）：`mode`（`"path"` / `"param"`）、`key`、`route`、`hostUrlFor(route)`、`routeFor(url)`、`release()`；`instance.historyMode` 为 `"path" \| "param" \| "isolated" \| null` |
 | React / Vue / Svelte 的 `<GraftApp>` / `use:graftApp` | 新增 `bind` 与 `history`；`bind` 与 `route` 或 `history` 同时给出时报 TypeError。挂载时 `mount({ bind })`；选项（JSON 与 adapter 身份）变化时 `host.bindings.bind` 重绑或 release，失败交给 onAppError；卸载时先 release 再休眠或终止 |
-| `<graft-app>` | 新增属性 `bind-path` 或 `bind-param`，以及 `bind-host-params`（逗号分隔）、`bind-param-prefix`、`bind-search`、`bind-hash`、`bind-scope`、`bind-trailing-slash`、`bind-fallback`、布尔属性 `bind-allow-leave` 与 `bind-title`；`history="isolated"`。默认 historyAdapter，设置 `element.adapter` 即以它重绑。绑定时忽略 `route`；`bind-*` 变化即重绑或释放；元素移除时先 release；绑定失败派发 `graft-error` |
+| `<graft-app>` | 新增属性 `bind-path` 或 `bind-param`，以及 `bind-host-params`（逗号分隔）、`bind-param-prefix`、`bind-search`、`bind-hash`、`bind-scope`、`bind-trailing-slash`、`bind-fallback`、`bind-host-navigation`、布尔属性 `bind-allow-leave` 与 `bind-title`；`history="isolated"`。默认 historyAdapter，设置 `element.adapter` 即以它重绑。绑定时忽略 `route`；`bind-*` 变化即重绑或释放；元素移除时先 release；绑定失败派发 `graft-error` |
 | 休眠 / 恢复 / keepAlive | 绑定保留；iframe 移除时没有 iframe 条目可坏；resume 以当前 Host URL 推出的路由与当前条目的种子创建 iframe |
 | reload / 版本更新 | 以当前路由与种子重建；Host 条目不变 |
 | 崩溃 / autoRestart | 同上 |
@@ -627,7 +630,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。
 10. **无交互 push 的判定**（§9.5）依据自动化实测推断，Safari 与 Chrome 的真实后退按钮规则需人工复核；判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
 11. **ready 之后运行域的 SW 丢了包**（浏览器回收、运行域更新）——已处理：iframe 此时带完整的 csp 属性（§5.2），App 自己的整页导航（reload、多页站点的下一页、Host 的 `location.replace`）拿到的是运行域的加载页，在 Chromium 中被拒。实例因此在每次 frame load 时看这次 load 有没有文档宣告（SDK 的 hello、shim 的 `ready` 或 `push { arrived }`；晚于 load 到达的也算）：实例曾 ready、iframe 用两段属性（`enforceCsp` 且脚本策略带 nonce / hash / `'strict-dynamic'`），且这次 load 没有宣告时，readyTimeoutMs 的三分之一后经加载页重建 iframe（启动计划跳过直达），绑定与种子保留。带 SDK 的 App 还要求这次 load 之前其文档已断开 channel。误触发面：这类 App 在自己的 frame 里打开非 HTML 文档（PDF、图片、下载失败页）或 `about:blank` 时，不带 SDK 的会被重建，带 SDK 的在旧文档断开后同样会被重建。默认策略的 App 不受影响。
-12. **按 state 驱动遍历的路由器**（Next.js、SvelteKit，§5.3）：不带 SDK 时，Host 自己的导航与遍历到 Host 建的条目都是 App 的整页加载（运行域 SW 命中缓存时很快），而不是原地切换。检测按这两个框架的全局变量，其他同样依赖自己 state 的路由器不在其内；有 SDK 的 App 可用 `app.onNavigate(fn, { pop: true })` 自己处理。
+12. **按 state 驱动遍历的路由器**（Next.js、SvelteKit，§5.3）：不带 SDK 时，Host 自己的导航与遍历到 Host 建的条目都是 App 的整页加载（运行域 SW 命中缓存时很快），而不是原地切换。检测按这两个框架的全局变量，其他同样依赖自己 state 的路由器不在其内：Host 可为它们设 `hostNavigation: "reload"`（§8.4）；有 SDK 的 App 可用 `app.onNavigate(fn, { pop: true })` 自己处理。
 
 ## 14. 实施步骤
 
