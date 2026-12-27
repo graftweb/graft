@@ -275,21 +275,22 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   const fireHash = (oldURL: string) => {
     if (new URL(oldURL).hash !== loc.hash) w.dispatchEvent(new w.HashChangeEvent("hashchange", { oldURL, newURL: loc.href }));
   };
-  // The scroll restoration of a real traversal, for apps that leave it on "auto". Routers render after popstate (often
-  // asynchronously): retry for a few frames, stop on user input.
+  // The scroll restoration of a real traversal, for apps that leave it on "auto". Routers render after popstate, often
+  // asynchronously and late (Solid Router in a transition; in Safari later than a few frames): keep at it for two
+  // seconds, on timers rather than animation frames (which a cross-origin frame may get few of), until user input.
   let restoring = 0;
   const restore = (pos?: HistoryScroll) => {
     if (!pos || !autoScroll()) return;
     const id = ++restoring;
-    let frames = 0;
+    const end = performance.now() + 2000;
     const halt = () => { restoring = id + 1; };
-    for (const t of ["wheel", "touchstart", "keydown"]) on(t, halt, { once: true, passive: true });
+    for (const t of ["wheel", "touchstart", "keydown", "pointerdown"]) on(t, halt, { once: true, passive: true });
     const step = () => {
-      if (restoring !== id || frames++ > 30) return;
+      if (restoring !== id || performance.now() > end) return;
       if (Math.abs(w.scrollY - pos.y) > 1 || Math.abs(w.scrollX - pos.x) > 1) w.scrollTo(pos.x, pos.y);
-      w.requestAnimationFrame(step);
+      setTimeout(step, 16);
     };
-    w.requestAnimationFrame(step);
+    step();
   };
 
   // Routers that drive traversals from history.state alone ignore an entry without the state they wrote: Next.js
