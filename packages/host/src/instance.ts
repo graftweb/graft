@@ -219,9 +219,10 @@ export class AppInstance {
     });
     this.route = b.route;
     if (this.#frame) {
-      // Bound while running: the current document runs without the shim active; the next one starts bound.
+      // Bound while running: the next document starts bound; a shim waiting in the current one gets the seed now.
       this.#setFrameName(b.frameName());
       b.frameCreated();
+      b.frameLoaded();
     }
     return b;
   }
