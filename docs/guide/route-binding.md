@@ -117,8 +117,8 @@ A binding reaches the host's router through an **adapter**: it reads the current
 | React Router 7 | `useHostHistoryAdapter({ location: useLocation(), navigationType: useNavigationType(), navigate: useNavigate() })` from `@graftweb/react/host` | the element of `<Route path="/products/*">` | pass `basename` if the router has one; `useBlocker` (data routers) can stop a back navigation |
 | vue-router 4 | `useHostHistoryAdapter(useRouter())` from `@graftweb/vue/host` | the component of `/products/:rest(.*)*` | a `beforeEach` guard that returns `false` stops a back navigation cleanly |
 | SvelteKit | `useHostHistoryAdapter({ goto, afterNavigate, page })` from `@graftweb/svelte/host`, in `src/routes/products/+layout.svelte` | that layout | entries are shallow routes; read `location`, not `page.url` (it stays at the last real navigation); in Firefox a cancelled back navigation does not restore the URL |
-| Next.js App Router | the default `historyAdapter()` (Next.js reads native `pushState` without a server round trip) | `app/products/layout.tsx` (its `page` returns `null`): in a `[[...path]]/page`, the host's own `<Link>`s remount the app | read `usePathname()`, not `useParams()`; Next.js has no navigation guards |
-| Angular | an adapter over `router.navigateByUrl` and the router's events | a route `{ path: "products", component, children: [{ path: "**", … }] }` | **needs** `withRouterConfig({ canceledNavigationResolution: "computed" })`: with the default, a guard that cancels a back navigation corrupts the history |
+| Next.js App Router | `useNextHistoryAdapter({ pathname: usePathname(), searchParams: useSearchParams() })` from `@graftweb/react/host`: entries are native `pushState` calls, which Next.js follows without a server round trip | `app/products/layout.tsx` (its `page` returns `null`): in a `[[...path]]/page`, the host's own `<Link>`s remount the app | read `usePathname()`, not `useParams()` (it keeps the old value after a native `pushState`); Next.js has no navigation guards |
+| Angular | the adapter below | a route `{ path: "products", component, children: [{ path: "**", component: Empty }] }` | **needs** `withRouterConfig({ canceledNavigationResolution: "computed" })`: with the default, a guard that cancels a back navigation rewrites the entry it was going to and the history gets out of step |
 | the Navigation API | `navigationAdapter()` from `@graftweb/host/bind` | any element | optional; in Safari, do not use it to stop traversals (the back list gets out of step) |
 
 `@graftweb/host/bind` also exports the types (`HostHistoryAdapter`, `HostLocation`, `GraftEntryState`) and `graftStateOf(state)` / `withGraftState(state, graft)` to write an adapter for another router: entries carry Graft's part under `state.graft`, and a replace must keep the other keys.
@@ -144,7 +144,48 @@ function ProductsPage() {
 <graft-app app-id="com.acme.products" bind-path="/products" bind-host-params="lang,utm_*"></graft-app>
 ```
 
-`<graft-app>` takes `bind-path` or `bind-param`, and `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`; set `element.adapter` for another adapter.
+`<graft-app>` takes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback` and the boolean `bind-allow-leave` and `bind-title`; or `history="isolated"`. A bound element ignores `route`; changing a `bind-*` attribute binds again (or releases), and setting `element.adapter` binds again with that adapter. A binding that fails (`E_EXISTS`) is a `graft-error` event. In the framework components, `bind` together with `route` or `history` is a `TypeError`.
+
+An adapter for Angular's router, for a route such as `{ path: "products", component: ProductsPage, children: [{ path: "**", component: Empty }] }`:
+
+```ts
+import { inject } from "@angular/core";
+import { NavigationEnd, NavigationStart, Router } from "@angular/router";
+import { graftStateOf, type HostHistoryAdapter, type HostLocation, type HostNavigationKind } from "@graftweb/host/bind";
+
+// app.config.ts: provideRouter(routes, withRouterConfig({ canceledNavigationResolution: "computed" }))
+export function angularHistoryAdapter(router = inject(Router)): HostHistoryAdapter {
+  const here = (): HostLocation => {
+    const loc: HostLocation = { pathname: location.pathname, search: location.search, hash: location.hash };
+    const graft = graftStateOf(history.state);
+    if (graft) loc.state = graft;
+    return loc;
+  };
+  const fns = new Set<(loc: HostLocation, kind: HostNavigationKind) => void>();
+  let kind: HostNavigationKind = "push";
+  let first = true;
+  const sub = router.events.subscribe((e) => {
+    if (e instanceof NavigationStart) {
+      kind = e.navigationTrigger === "popstate" ? "traverse" : router.getCurrentNavigation()?.extras.replaceUrl ? "replace" : "push";
+    } else if (e instanceof NavigationEnd) {
+      if (first) first = false; // the initial navigation is not a change
+      else for (const fn of [...fns]) fn(here(), kind);
+    }
+  });
+  return {
+    stateful: true,
+    current: here,
+    // The router keeps its own keys (navigationId, ɵrouterPageId) in history.state next to graft.
+    navigate: (url, o) => router.navigateByUrl(url, { replaceUrl: o.replace, state: { graft: o.state } }).then(() => {}),
+    listen(fn) {
+      fns.add(fn);
+      return () => fns.delete(fn);
+    },
+    go: (delta) => history.go(delta),
+    dispose: () => sub.unsubscribe(),
+  };
+}
+```
 
 ## What the instance shows
 

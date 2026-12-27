@@ -83,4 +83,4 @@ function App() {
 </script>
 ```
 
-Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash`; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
+Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash` and the others listed there, or `history="isolated"`; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
