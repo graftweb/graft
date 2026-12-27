@@ -110,12 +110,12 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   let dom: Dom | null = null;
   let seq = 0;
 
-  async function plan(app: FacadeApp, o: { instanceId: string; version: string; route: string }): Promise<FramePlan> {
+  async function plan(app: FacadeApp, o: { instanceId: string; version: string; route: string; loader?: boolean }): Promise<FramePlan> {
     const index = await registry.index(app.appId, o.version);
     const grant = await registry.grant(app.appId);
     const isolation = index.manifest.isolation;
     const origin = await provider.originFor(app.appId, isolation === "instance" ? o.instanceId : undefined);
-    const direct = loader.hints.get(origin) === index.contentHash;
+    const direct = !o.loader && loader.hints.get(origin) === index.contentHash;
     targets.set(o.instanceId, { appId: app.appId, version: o.version, isolation, instanceKey: o.instanceId });
     loading.add(o.instanceId);
     const pkg = provider.pushesPackages

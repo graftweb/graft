@@ -276,3 +276,24 @@ for (const kind of ["nonce", "hash", "dynamic"] as const) {
     expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet " + kind + " from " + a.id, "greet " + kind + " from " + a.id]);
   });
 }
+
+test("with enforceCsp, an app whose origin lost its package while it ran loads again through the loader", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "CSP Embedded Enforcement is Chromium's");
+  await open(page, "readyTimeoutMs=4000");
+  const a = keyed("nonce");
+  await page.evaluate((f) => fullTest.install(f), a.files);
+  const m = await page.evaluate((id) => fullTest.mount(id), a.id);
+  expect(m.state).toBe("ready");
+  // The runtime origin forgets the package (the browser evicted it): the app's own reload meets the loader page,
+  // which the app's attribute refuses.
+  const frame = (await (await page.$("#" + m.frameId))!.contentFrame())!;
+  await frame.evaluate(async () => {
+    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+    location.reload();
+  }).catch(() => undefined);
+  await expect.poll(() => page.frames().some((f) => f.url().startsWith("chrome-error:")), { timeout: 3000 }).toBe(true);
+  await expect.poll(async () => (await page.evaluate(() => fullTest.state())).calls.length, { timeout: 15_000 }).toBe(2);
+  const again = page.frames().find((f) => /\.localhost:\d+\/$/.test(f.url()))!;
+  expect(await again.locator("#v").textContent()).toBe("1.0.0");
+});
