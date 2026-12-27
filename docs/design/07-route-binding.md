@@ -215,7 +215,7 @@ binding.release();
 | 否则 | SW 为这次响应生成 128 位 nonce，写进 CSP 头的该指令与注入的标签；这样的响应不带 ETag、`Cache-Control: no-store`（304 会复用旧 nonce）。加入 nonce 会使原本生效的 `'unsafe-inline'` 失效时（列表中没有 nonce、hash 或 `'strict-dynamic'`；CSP 中出现 nonce 即忽略 `'unsafe-inline'`）不注入 |
 | App 的 HTML 里另有 `<meta http-equiv="Content-Security-Policy">` 且它拒绝同源脚本 | 不注入。退化：App 若引入了 SDK，SDK 的子入口 `@graftweb/app/history`（作为入口文件的第一条 import）在模块阶段安装同一个 shim——对在模块求值时就改历史的路由器（Solid）不够早，其余路由器可用；没有 SDK 时实例收不到 `ready`，绑定按 §10.4 退化为镜像模式或失败，并诊断 `history-shim-missing` |
 
-**加载页与 csp 属性**（与 shim 无关，先于它）：Grant 后的 script 指令带 nonce、hash 或 `'strict-dynamic'` 时，在 `enforceCsp` 下运行域加载页（`script-src 'self'`）不能 subsume 完整的 csp 属性，首次加载会被拒；只去掉属性中的 nonce / hash / `'strict-dynamic'` 也不行（加载页能过，App 文档被拒）。做法是两段属性：加载阶段 iframe 用去掉 nonce / hash / `'strict-dynamic'` 的属性，`graft.boot.ready` 之后、加载页导航到 App 文档之前换成完整属性（实测属性的变化对 frame 内发起的下一次导航生效）；SW 已有该包时（直达）直接用完整属性；加载页被拒时按 hello 超时以加载阶段的属性重来。隔离不因此削弱。
+**加载页与 csp 属性**（与 shim 无关，先于它）：Grant 后的 script 指令带 nonce、hash 或 `'strict-dynamic'` 时，在 `enforceCsp` 下运行域加载页（`script-src 'self'`）不能 subsume 完整的 csp 属性，首次加载会被拒；只去掉属性中的 nonce / hash / `'strict-dynamic'` 也不行（加载页能过，App 文档被拒）。做法是两段属性：加载阶段 iframe 用去掉 nonce / hash / `'strict-dynamic'` 的属性，`graft.boot.ready` 之后、加载页导航到 App 文档之前换成完整属性（实测属性的变化对 frame 内发起的下一次导航生效）；SW 已有该包时（直达）直接用完整属性；加载页被拒时按 hello 超时以加载阶段的属性重来。隔离不因此削弱。实现：`loaderCsp(required)`（host/src/runtime/csp.ts）从 script-src / script-src-elem / default-src 去掉 nonce、hash、`'strict-dynamic'`（及 `'none'`）并保证有 `'self'`，没有这些时返回 null（默认策略的 App 不受影响）；启动计划冷启动时 `csp` 为加载属性、`appCsp` 为完整属性，直达时 `csp` 为完整属性并带经 `/__graft/init` 的 `fallback` 计划；加载页的 `graft.boot.ready` 在应答之前经 `Runtime.onLoaderReady` 让实例以 `Dom.setCsp(frame, appCsp)` 换属性；hello 重试改用 `fallback ?? plan`。
 
 ### 5.3 机制
 
@@ -625,6 +625,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 8. **CSP 的 meta 策略**拒绝注入且无 SDK 时只能镜像模式。
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。
 10. **无交互 push 的判定**（§9.5）依据自动化实测推断，Safari 与 Chrome 的真实后退按钮规则需人工复核；判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
+11. **ready 之后运行域的 SW 丢了包**（浏览器回收、运行域更新）：iframe 此时带完整的 csp 属性（§5.2），App 自己的整页导航（reload、多页站点的下一页、Host 的 `location.replace`）拿到的是运行域的加载页，在 Chromium 中被拒；实例已 ready，没有 hello 计时器兜底，不带 SDK 的绑定 App 也没有 channel 可断。需要重新挂载实例。这不是路由绑定带来的回归（以前加载页同样被拒）。
 
 ## 14. 实施步骤
 
