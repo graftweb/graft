@@ -100,6 +100,10 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
   if (!a.mpa) {
     // Routers finish a navigation (scrolling to the top included) a little after rendering it.
     await d.click("#to-long"); await waitWhere("/long"); await sleep(500);
+    // A trusted click first: WebDriver's clickInView below is a script click, and a push without user input since the
+    // last one becomes a replace. Over a second before the push, so that the shim keeps the scroll position of the
+    // push itself, not of this click.
+    await d.click("#where"); await sleep(1100);
     // The link sits at the bottom of the long page: scroll past 1000 and bring it into view, then follow it.
     await d.frame("window.scrollTo(0, 1500); document.getElementById('long-to-a').scrollIntoView({ block: 'center' })");
     await sleep(200);
