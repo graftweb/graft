@@ -75,7 +75,8 @@
   "mpa": {
     "build": "vite",
     "dir": "apps/vite/dist/mpa",
-    "mpa": true
+    "mpa": true,
+    "form": true
   },
   "sveltekit": {
     "build": "sveltekit",

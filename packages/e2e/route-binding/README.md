@@ -7,7 +7,7 @@ and the browser and checks, after every step, the route the app shows, the host 
 | Path | What |
 |---|---|
 | `apps/` | The test apps: one app per router or mode, the same pages and controls in each (`#to-a`, `#to-b`, `#back`, `#replace-b`, `#to-guard`, `#to-long`, `#where`). `vite/` builds most of them from `src/<app>`; `ng22/`, `sveltekit/`, `next/` and `nuxt/` build their own. The apps carry no shim and no SDK: the harness injects the history shim, as the runtime's service worker does |
-| `apps.json` | Every app: its build group, its output directory, and what the scenario tests (`guard`: a guard that blocks leaving; `hash`: a hash router; `mpa`: a multi-page site; `assignHash`: `location.hash =`) |
+| `apps.json` | Every app: its build group, its output directory, and what the scenario tests (`guard`: a guard that blocks leaving; `hash`: a hash router; `mpa`: a multi-page site; `assignHash`: `location.hash =`; `form`: a GET form) |
 | `build.mjs` | Installs and builds the test apps |
 | `scenario.mjs` | The scenario, step for step, for any driver and any harness |
 | `apps.spec.ts` | The scenario for every built app in Playwright |
@@ -20,7 +20,7 @@ and the browser and checks, after every step, the route the app shows, the host 
 
 The scenario: deep link; push, push; browser back, back, forward; in-app back; forward; replace; reload; back and
 forward after the reload; a guard that blocks the browser's back, then lets it go; two backs in a row; an in-app
-`history.go(-2)`; scroll restoration on back (recorded, not required); for the plain hash router, `location.hash =`.
+`history.go(-2)`; scroll restoration on back (recorded, not required); for the plain hash router, `location.hash =`; for the multi-page site, a GET form.
 
 ## Run
 

@@ -18,6 +18,7 @@ export function stepsOf(a) {
   s.push("rapid back x2", "in-app go(-2)");
   if (!a.mpa) s.push("scroll restored");
   if (a.assignHash) s.push("location.hash = (push)", "back from location.hash");
+  if (a.form) s.push("GET form (push)", "back from the form");
   return s;
 }
 
@@ -117,6 +118,13 @@ export async function scenario(d, h, name, a, rec, log = () => {}) {
     const l1 = await len();
     await d.click("#assign-a"); await check("location.hash = (push)", { where: "/a", host: P("/a"), len: l1 + 1 });
     await d.back(); await check("back from location.hash", { where: "/b", host: P("/b") });
+  }
+  if (a.form) {
+    // A GET form no router handles: a document navigation that must make one host entry, not an entry of the frame.
+    await d.click("#to-a"); await settle("/a");
+    const l1 = await len();
+    await d.click("#form-submit"); await check("GET form (push)", { where: "/b?q=1", host: P("/b?q=1"), len: l1 + 1 });
+    await d.back(); await check("back from the form", { where: "/a", host: P("/a") });
   }
 }
 
