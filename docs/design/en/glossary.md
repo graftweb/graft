@@ -45,5 +45,16 @@ The English design documents use the terms of the [guide](../../guide/README.md)
 | 跨源隔离 | cross-origin isolated (COI) | |
 | 存储分区 | storage partitioning | |
 | 信任域 | the trusted side | the host |
+| 路由绑定 | route binding | 07 |
+| 路径绑定、参数绑定 | path binding, parameter binding | `bind: { path }`, `bind: { param }` |
+| 历史 shim | history shim | `/__graft/history.js` |
+| 联合会话历史 | joint session history | the browser's one history of a page and its frames |
+| 条目 | entry | a history entry |
+| 遍历 | traversal | back, forward, `go(n)` |
+| 种子 | seed | what the host writes into the frame name (07 §6) |
+| 槽 | slot | Graft's part of a host entry's state |
+| 旁表 | side table | sessionStorage overflow of large states |
+| 镜像模式 | mirror mode | the fallback without a shim (07 §10.4) |
+| 晚到文档 | late document | |
 | 实测 | measured | |
 | 估 | est. | an estimate, not a measurement |

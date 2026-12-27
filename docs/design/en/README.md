@@ -1,4 +1,4 @@
-<!-- source: ../README.md sha256:4678ddee7aa8 -->
+<!-- source: ../README.md sha256:c9d5c42b7319 -->
 > English translation of [README.md](../README.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # Graft design documents
@@ -17,7 +17,7 @@
 | [04-sdk.md](04-sdk.md) | the complete Host SDK / App SDK API, typed contracts, npm packages, framework bindings, friendliness to AI-generated apps, resource and performance analysis |
 | [05-app-links.md](../05-app-links.md) (in Chinese) | reviewed, not implemented: direct App↔App links — brokered by the host, agreed by three parties, scope and revocation, lifecycle, estimated gains |
 | [06-lazy-resources.md](../06-lazy-resources.md) (in Chinese) | reviewed, not implemented: lazy resources — manifest fields, the SW pulling on demand through a relay document, thin packages and content sources, offline semantics |
-| [07-route-binding.md](../07-route-binding.md) (in Chinese) | confirmed, being implemented: route binding — the host owns history, path and query parameter bindings, the history shim the runtime origin injects, host router adapters, SPAs and multi-page sites |
+| [07-route-binding.md](07-route-binding.md) | confirmed, being implemented: route binding — the host owns history, path and query parameter bindings, the history shim the runtime origin injects, host router adapters, SPAs and multi-page sites |
 | [appendix-api-alignment.md](appendix-api-alignment.md) | the authoritative table of API names, error codes and conventions across chapters (it wins when chapters disagree) |
 | [glossary.md](glossary.md) | the English terms of these translations |
 
