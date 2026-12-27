@@ -201,7 +201,7 @@ binding.release();
 - **激活条件**：iframe 的 name 带绑定种子（§6）。没有种子（未绑定、旧 Host、标签页模式）时 shim 立即返回，App 行为与今天完全相同（SDK 的 watchRoute 照常上报）。
 - vite-plugin 的开发服务器以 `transformIndexHtml` 注入同一脚本；Tauri 的协议处理器与 SW 同法注入。
 - 源码在 `@graftweb/protocol/history-shim`：`installHistoryShim(window, { mode, seed })`，无副作用；运行域构建时把它打成经典脚本 `/__graft/history.js`，App SDK 的 `@graftweb/app/history` 子入口（§5.2）调用同一个函数。runtime 与 app 都只依赖 protocol，这是两者唯一的共同依赖。
-- 体积目标：min+gzip ≤ 4 KB（原型约 350 行；实现中保留 protocol 的消息校验函数、origin 核对、name 虚拟化、isolated 与表单拦截，约 3.9 KB）。
+- 体积目标：min+gzip ≤ 5 KB（原型约 350 行；实现中保留 protocol 的消息校验函数、origin 核对、name 虚拟化、isolated、表单拦截、sessionStorage 中的种子与 ack 交接，约 4.4 KB）。
 
 ### 5.2 CSP 判定与退化
 
