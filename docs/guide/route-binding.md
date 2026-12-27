@@ -18,7 +18,7 @@ A page has at most one path binding and any number of parameter bindings (one pe
 { "graft": 1, "id": "com.acme.products", "version": "1.0.0", "routing": { "bindable": true } }
 ```
 
-That is all. The runtime origin then inserts a small script, `/__graft/history.js`, at the start of the app's HTML documents. It does nothing until a host binds the app; when one does, it turns the app's `history.pushState` into requests to the host, and the host's back and forward into `popstate` events, before any of the app's own scripts run. The app needs **no SDK and no router changes**: React Router, TanStack Router, vue-router and Nuxt, SvelteKit, Angular, Solid Router, preact-iso, wouter, Next.js static exports, hash routers and plain links all work as they are. One exception: Next.js static exports and SvelteKit, which drive traversals by their own history state, do not follow the host's own navigations (`instance.navigate`, a host link to a bound path) unless the app uses the SDK's `app.onNavigate`; for them the host sets `hostNavigation: "reload"` (see Options).
+That is all. The runtime origin then inserts a small script, `/__graft/history.js`, at the start of the app's HTML documents. It does nothing until a host binds the app; when one does, it turns the app's `history.pushState` into requests to the host, and the host's back and forward into `popstate` events, before any of the app's own scripts run. The app needs **no SDK and no router changes**: React Router, TanStack Router, vue-router and Nuxt, SvelteKit, Angular, Solid Router, preact-iso, wouter, Next.js static exports, hash routers and plain links all work as they are.
 
 **Multi-page sites** (`routes.mode: "static"`) are supported the same way: the script turns link clicks and GET form submissions into replacements of the document, so every page of the site is one host entry, and back and forward load the right page.
 
@@ -65,7 +65,6 @@ The binding code is a chunk of its own, loaded the first time a page binds. So `
 | `allowLeave` | let the app's `history.back()` / `go(-n)` go past the entries this page's bindings made | `false` |
 | `title` | mirror the app's document title into the host's | `false` |
 | `filter(route)` | return `false` to refuse an app route for the host URL | |
-| `hostNavigation` | how the host's own navigations (`instance.navigate`, a host link or the host's router going to a URL of the binding) reach the app: `"pop"`, a `popstate` event in place; `"reload"`, the frame loads the route in place (`location.replace`, no history entry), and the app's router writes its own state for the entry. Use `"reload"` for Next.js static exports and SvelteKit apps without the SDK: their routers ignore a `popstate` whose state they did not write | `"pop"` |
 
 ### Path binding
 
@@ -147,7 +146,7 @@ function ProductsPage() {
 <graft-app app-id="com.acme.products" bind-path="/products" bind-host-params="lang,utm_*"></graft-app>
 ```
 
-`<graft-app>` takes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback`, `bind-host-navigation` and the boolean `bind-allow-leave` and `bind-title`; or `history="isolated"`. A bound element ignores `route`; changing a `bind-*` attribute binds again (or releases), and setting `element.adapter` binds again with that adapter. A binding that fails (`E_EXISTS`) is a `graft-error` event. In the framework components, `bind` together with `route` or `history` is a `TypeError`.
+`<graft-app>` takes `bind-path` or `bind-param`, with `bind-host-params` (comma-separated), `bind-param-prefix`, `bind-search`, `bind-hash`, `bind-scope`, `bind-trailing-slash`, `bind-fallback` and the boolean `bind-allow-leave` and `bind-title`; or `history="isolated"`. A bound element ignores `route`; changing a `bind-*` attribute binds again (or releases), and setting `element.adapter` binds again with that adapter. A binding that fails (`E_EXISTS`) is a `graft-error` event. In the framework components, `bind` together with `route` or `history` is a `TypeError`.
 
 An adapter for Angular's router, for a route such as `{ path: "products", component: ProductsPage, children: [{ path: "**", component: Empty }] }`:
 
