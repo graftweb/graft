@@ -33,6 +33,19 @@ describe("injectScripts", () => {
     expect(injectScripts("<script>x()</script><p>", SELF, o, nonce)!.html).toBe(tag + "<script>x()</script><p>");
   });
 
+  test("long runs of comments, heads or meta tags without an end take linear time", () => {
+    const o = { early: true };
+    const tag = '<script src="/__graft/early.js"></script>';
+    const comments = "<!--" + "--><!--".repeat(50_000);
+    expect(injectScripts(comments, SELF, o, nonce)!.html).toBe(tag + comments);
+    const empty = "<!---->".repeat(50_000) + "<!doctype html>";
+    expect(injectScripts(empty, SELF, o, nonce)!.html).toBe(empty + tag);
+    const heads = "<head ".repeat(50_000);
+    expect(injectScripts(heads, SELF, o, nonce)!.html).toBe(tag + heads);
+    const metas = '<meta http-equiv=content-security-policy"'.repeat(50_000);
+    expect(injectScripts(metas, SELF, o, nonce)!.html).toBe(tag + metas);
+  }, 2_000);
+
   test("a policy that refuses same-origin scripts gets a nonce, in the header and on the tags", () => {
     const csp = "default-src 'self'; script-src 'strict-dynamic' 'sha256-abc'; frame-ancestors https://host.example";
     const r = injectScripts(doc, csp, { history: "spa", early: true }, nonce)!;
