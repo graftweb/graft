@@ -9,6 +9,12 @@ const only = process.env.TARGETS ? process.env.TARGETS.split(",") : null;
 mkdirSync(new URL("./results/", import.meta.url), { recursive: true });
 const PRODUCTS = "com.e2e.ha.products";
 const PANEL = "com.e2e.ha.panel";
+/** Host URLs compared as the binding compares them: the query parameters decoded (vue-router writes ?panel=/a?x=1). */
+const sameUrl = (a, b) => {
+  const x = new URL(a, "http://h.invalid");
+  const y = new URL(b, "http://h.invalid");
+  return x.pathname === y.pathname && x.hash === y.hash && JSON.stringify([...x.searchParams]) === JSON.stringify([...y.searchParams]);
+};
 const frameOf = (page, appId) => page.frameLocator(`[data-graft-app="${appId}"] iframe, graft-app[app-id="${appId}"] iframe`);
 
 for (const t of targets.filter((t) => !only || only.includes(t.name))) {
@@ -33,7 +39,7 @@ for (const t of targets.filter((t) => !only || only.includes(t.name))) {
       let got;
       for (;;) {
         got = { url: await hostUrl(), products: await route(products), panel: await route(panel) };
-        const ok = got.url === url && (want.products === undefined || got.products === want.products) && (want.panel === undefined || got.panel === want.panel);
+        const ok = sameUrl(got.url, url) && (want.products === undefined || got.products === want.products) && (want.panel === undefined || got.panel === want.panel);
         if (ok || Date.now() > deadline) break;
         await page.waitForTimeout(100);
       }
@@ -44,7 +50,7 @@ for (const t of targets.filter((t) => !only || only.includes(t.name))) {
         return { len: history.length, mounts: L.mounts, frames, events: L.events.splice(0), blocked: L.blocked, note: L.note };
       });
       const step = { label, want: { ...want, url }, got, ...s, rsc: rsc.splice(0) };
-      step.ok = got.url === url && (want.products === undefined || got.products === want.products) && (want.panel === undefined || got.panel === want.panel) && (want.len === undefined || s.len === want.len);
+      step.ok = sameUrl(got.url, url) && (want.products === undefined || got.products === want.products) && (want.panel === undefined || got.panel === want.panel) && (want.len === undefined || s.len === want.len);
       step.known = !step.ok && !!t.known?.[browserName]?.includes(label);
       if (!step.ok && !step.known) fails++;
       out.steps.push(step);
