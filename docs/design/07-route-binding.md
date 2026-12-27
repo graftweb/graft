@@ -174,9 +174,14 @@ const inst = host.mount("com.acme.products", el, { bind: { path: "/products", ho
 const side = host.mount("com.acme.chat", el2, { bind: { param: "chat" } });
 
 // 对已有实例
-const binding = host.bindings.bind(inst, { path: "/products", adapter });
+const binding = await host.bindings.bind(inst, { path: "/products", adapter });
 binding.release();
 ~~~
+
+- 绑定核心、URL 映射与默认 historyAdapter 在按需加载的块里（`@graftweb/host/bind`），Host 核心只含接入代码：第一次 `mount({ bind })`、`mount({ history: "isolated" })` 或 `host.bindings.bind` 时加载，与读注册表并行。
+- `host.mount({ bind })` 仍同步返回实例；`instance.binding` 在块加载后才有值（实例在建 iframe 之前等它，所以种子不受影响）。绑定失败（`E_EXISTS`、`E_UNSUPPORTED_OPERATION`、选项的 TypeError）不同步抛出，而是实例进入 crashed：`instance.ready` 以原错误码 reject，框架组件走现有的崩溃路径（errorFallback、onCrash、`graft-error`）。
+- `host.bindings.bind(instance, opts)` 返回 `Promise<Binding>`；`host.bindings.get(key)` / `list()` 列出本页的绑定。
+- `bind` 与 `route` 同时给出、`bind` 与 `history: "isolated"` 同时给出时 `mount` 抛 TypeError。
 
 ### 4.3 多个绑定共用 Host 历史
 
@@ -195,6 +200,7 @@ binding.release();
 - **经典同步脚本，在 App 的任何脚本之前执行**：Solid Router 在模块求值时就调用 replaceState，vue-router、TanStack 在创建 history 时读写 state，npm 引入的 SDK 无法保证先于它们。
 - **激活条件**：iframe 的 name 带绑定种子（§6）。没有种子（未绑定、旧 Host、标签页模式）时 shim 立即返回，App 行为与今天完全相同（SDK 的 watchRoute 照常上报）。
 - vite-plugin 的开发服务器以 `transformIndexHtml` 注入同一脚本；Tauri 的协议处理器与 SW 同法注入。
+- 源码在 `@graftweb/protocol/history-shim`：`installHistoryShim(window, { mode, seed })`，无副作用；运行域构建时把它打成经典脚本 `/__graft/history.js`，App SDK 的 `@graftweb/app/history` 子入口（§5.2）调用同一个函数。runtime 与 app 都只依赖 protocol，这是两者唯一的共同依赖。
 - 体积目标：min+gzip ≤ 3 KB（原型约 350 行）。
 
 ### 5.2 CSP 判定与退化
@@ -202,8 +208,8 @@ binding.release();
 | App 的 CSP | 做法 |
 |---|---|
 | script-src（或 default-src）含 `'self'` 且无 `'strict-dynamic'`（Graft 默认生成的策略属此类） | 直接注入同源脚本 |
-| 只认 nonce，或含 `'strict-dynamic'` | 响应头的 CSP 由 SW 生成：SW 为这次响应生成一个 nonce，同时写进 CSP 头的 script-src 与注入的标签 |
-| App 的 HTML 里另有 `<meta http-equiv="Content-Security-Policy">` 且它拒绝该脚本 | 无法注入。退化：App 若引入了 SDK，SDK 的子入口 `@graftweb/app/history`（作为入口文件的第一条 import）在模块阶段安装同一个 shim——对在模块求值时就改历史的路由器（Solid）不够早，其余路由器可用；没有 SDK 时实例收不到 `ready`，绑定按 §10.4 退化为镜像模式或失败，并诊断 `history-shim-blocked` |
+| 只认 nonce，或含 `'strict-dynamic'` | 响应头的 CSP 由 SW 生成：SW 为这次响应生成一个 nonce，同时写进 CSP 头的 script-src 与注入的标签；这样的响应不带 ETag、`Cache-Control: no-store`（304 会复用旧 nonce）。加入 nonce 会使 App 依赖的 `'unsafe-inline'` 失效时（CSP 中出现 nonce 即忽略 `'unsafe-inline'`）不注入，按下一行退化 |
+| App 的 HTML 里另有 `<meta http-equiv="Content-Security-Policy">` 且它拒绝该脚本 | 无法注入。退化：App 若引入了 SDK，SDK 的子入口 `@graftweb/app/history`（作为入口文件的第一条 import）在模块阶段安装同一个 shim——对在模块求值时就改历史的路由器（Solid）不够早，其余路由器可用；没有 SDK 时实例收不到 `ready`，绑定按 §10.4 退化为镜像模式或失败，并诊断 `history-shim-missing` |
 
 ### 5.3 机制
 
@@ -228,8 +234,36 @@ shim 修改的全局：`History` 实例的 pushState / replaceState / back / for
 
 ### 5.4 SDK 的增强（可选）
 
-- shim 激活时在 `globalThis.__graftHistory` 上暴露一个只读接口（`bound`、`index`、`length`、`onPop(fn)`、`stop()`）。SDK 连接后检测到它：关闭自己的 watchRoute（路由由 shim 上报，避免重复）；`app.onNavigate(fn, { pop: true })` 让 App 自己处理 pop（shim 不再合成 popstate）；`app.history`（新增，只读：`bound`、`index`、`length`）。
-- 未绑定时 SDK 行为不变；`useGraftRouteSync` 等不需要改。
+shim 激活时在 `globalThis.__graftHistory` 上定义一个不可写的接口：
+
+~~~ts
+interface GraftHistoryShim {
+  readonly v: 1;
+  readonly mode: "host" | "isolated";
+  readonly bound: boolean;          // mode === "host"
+  readonly index: number;           // App 看到的 index / length（Host 的 sync 后更新）
+  readonly length: number;
+  /**
+   * 接管 pop：shim 收到 Host 的 pop 时先 replaceState(state, "", route)（location 与 history.state 与条目一致），
+   * 然后调用 fn，而不是派发合成 popstate / hashchange；fn 返回（或 resolve）后照常恢复滚动。
+   * traverse 为 false 时只接管 cause "host" 的 pop，后退/前进仍合成 popstate。同时只有一个接管者（后注册的替换先注册的）。
+   */
+  onPop(fn: (e: { route: string; state: unknown; cause: "traverse" | "host" }) => void | Promise<void>, opts?: { traverse?: boolean }): () => void;
+  /** index / length 变化（push、pop、sync）。 */
+  onChange(fn: () => void): () => void;
+}
+~~~
+
+SDK 连接后检测到它（`v === 1`）：
+
+- 关闭自己的 watchRoute（路由由 shim 上报，避免重复）；
+- `app.onNavigate(fn, { pop })`：fn 的签名为 `(route, info: { cause: "navigate" | "host" | "traverse", state? })`；同时注册生命周期的 navigate 与 `onPop(…, { traverse: pop })`，带 `{ pop: true }` 时后退/前进也交给 App；
+- `app.history`（只读）：`{ bound, mode, index, length }`，未绑定时 `mode` 为 null、index / length 取原生 history；
+- `app.context.binding`：welcome.context 的 `{ mode: "path" | "param" | "isolated" } | null`。
+
+未绑定时 SDK 行为不变；`useGraftRouteSync` 等不需要改。App SDK core 的体积预算因此调到 10.5 KB（04 §SDK.2）。
+
+**不带 SDK 的 App 的 ready**：绑定（或 isolated）实例收到 shim 的 `ready` 后，Host 停掉"等 hello、到时重载"的计时；该文档的 frame load 事件之后再过 1 s 仍没有 App 的 hello（SDK 的 `connect()` 在模块求值时就发 hello，早于或接近 load），实例按"无 SDK"进入 ready（`instance.timings` 标出，诊断中 `sdk: false`）；对它的方法调用照常等到超时。有 SDK 的 App 不受影响：hello 先到就走原路径。未绑定的实例仍需要 SDK。
 
 ## 6. 同步种子（frame name）
 
@@ -241,7 +275,8 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 ```
 
 - 现有 frame name `graft:<appId>` 保持为前缀（appId 不含换行），种子是换行后的一段 JSON。只用前缀的代码（按名称找 frame、`target="graft:…"`）不受影响。
-- 字段：`route`（当前条目对应的 App 路由）、`state`（当前条目的 App state）、`ref`（为 true 时 state 过大或不是纯 JSON、未带）、`i` / `length`（Host 条目的 index 与联合历史长度，供虚拟 length）、`host`（Host 源）、`mode`（`"host"` 绑定 / `"isolated"`）。
+- 字段：`route`（当前条目对应的 App 路由）、`state`（当前条目的 App state）、`ref`（为 true 时 state 过大或不是纯 JSON、未带）、`i` / `length`（Host 条目的 index 与联合历史长度，供虚拟 length）、`host`（Host 源）、`mode`（`"host"` 绑定 / `"isolated"`）、`seq`（Host 最后发出的 pop 的 seq：没收到过那个 pop 的新文档——多页站点的下一页、Host 以 `location.replace` 换出的文档——从它开始 ack，§7.3）。
+- 编解码：`encodeFrameName(appId, seed)` / `decodeFrameName(name)`（@graftweb/protocol）；state 不是纯 JSON（Date、Map、稀疏数组、非有限数）或超过 32 KiB 时自动改为 `ref: true`。
 - 上限：整个 name ≤ 40 KiB（state ≤ 32 KiB，见 §3.5）。
 
 ### 6.2 时机
@@ -287,7 +322,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 ### 7.3 seq / ack
 
-- Host 每发一个 pop，seq + 1；shim 在每条上报中带 `ack` = 它最后应用的 seq。
+- Host 每发一个 pop，seq + 1；shim 在每条上报中带 `ack` = 它最后应用的 seq；新文档的初值为种子的 `seq`（§6.1）。
 - Host 丢弃 `ack < seq` 的 push / replace（它们基于 App 已过时的位置：例如 App 的 push 在途时用户按了后退）。App 应用新 pop 后会再上报与 Host 条目一致的状态，系统收敛到 Host URL。
 - `go` 在 Host 有遍历未完成（已发 `history.go`、尚未收到 popstate）时累加，popstate 后再发，避免各引擎合并规则不同。
 
@@ -298,7 +333,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 ### 7.5 Host 侧校验与限速
 
-窗口级 history 消息每实例每秒 ≤ 100 条（超出丢弃并诊断），单条 ≤ 1 MiB（state 另按 §3.4），字段类型不符即丢弃；未绑定实例的 history 消息丢弃。
+窗口级 history 消息每实例每秒 ≤ 100 条（超出丢弃并诊断），单条 ≤ 1 MiB（state 另按 §3.5），字段类型不符即丢弃；未绑定实例的 history 消息丢弃。
 
 ## 8. 时序
 
@@ -392,7 +427,17 @@ export interface GraftEntryState { v: 2; b: Record<string, GraftSlot> }
 export interface GraftSlot { app: string; id: string; route: string; state?: unknown; ref?: string; scroll?: { x: number; y: number }; i: number }
 ~~~
 
-适配器放在 `@graftweb/host/bind`（按需 chunk）；同一 window 上的 historyAdapter 是单例（多个绑定共用，包装只装一次，dispose 按引用计数）；框架相关的放在各框架绑定包中，只接收路由库的对象或函数，不依赖路由库。
+适配器放在 `@graftweb/host/bind`（按需 chunk）；同一 window 上的 historyAdapter 是单例（多个绑定共用，包装只装一次，dispose 按引用计数）；被别人再次包装时 dispose 不拆掉对方的包装。`@graftweb/host/bind` 另导出 `graftStateOf(state)` / `withGraftState(state, graft)`，供其他路由器的适配器读写条目中的 `graft` 键并保留其他键。
+
+框架相关的放在各框架绑定包的 `/host` 入口中，只接收路由库的对象或函数，不依赖路由库：
+
+| 包 | 函数 |
+|---|---|
+| `@graftweb/react/host` | `useHostHistoryAdapter({ location, navigationType, navigate, basename? })`（react-router 的 hooks 的值）；`useNextHistoryAdapter({ pathname: usePathname(), searchParams: useSearchParams() })`（Next.js App Router：独立模块，模块顶层以捕获阶段注册 popstate，原生 pushState / replaceState 建条目，Next 重取页面后补回槽） |
+| `@graftweb/vue/host` | `useHostHistoryAdapter(router)`（vue-router；同一 router 只包装一次 push / replace，引用计数，setup 结束时 dispose） |
+| `@graftweb/svelte/host` | `useHostHistoryAdapter({ goto, afterNavigate, page, popFallbackMs? })`（SvelteKit；浅路由 + persistState，popstate 100 ms 兜底） |
+
+Angular 没有绑定包：Host 指南给出基于 `router.navigateByUrl` 与路由事件的适配器示例。
 
 | Host 路由器 | 建条目 | 监听与区分 | 槽 | Graft 组件的位置 | 实测要点 |
 |---|---|---|---|---|---|
@@ -447,17 +492,53 @@ Safari 的后退按钮跳过"没有用户交互时由脚本添加的条目"（Ho
 | `AppInstance.route` | App 当前路由（App 空间），由 Host URL 推出、随上报更新 |
 | `instance.on("navigate", fn)` | 保留，回调增加第二个参数 `{ kind: "push" \| "replace" \| "pop", hostUrl }` |
 | `instance.navigate(route)` | 未绑定：发 `graft.lifecycle.navigate`，未处理时就地 `location.replace`（§9.6）。绑定：改 Host URL，App 经 `pop { cause: "host" }` 跟随 |
-| 新增 `instance.binding` | 当前绑定或 null：`mode`（`"path"` / `"param"`）、`key`、`hostUrlFor(route)`、`routeFor(url)`、`release()` |
-| React / Vue / Svelte 的 `<GraftApp>` / `use:graftApp` | 新增 `bind`；与受控 `route` 同时给出时报错 |
-| `<graft-app>` | 新增属性 `bind-path` 或 `bind-param`，以及 `bind-host-params`（逗号分隔）、`bind-param-prefix`、`bind-search`、`bind-hash`；默认 historyAdapter，`element.adapter = …` 可换 |
+| 新增 `instance.binding` | 当前绑定或 null（`mount({ bind })` 后在绑定块加载后才有值，§4.2）：`mode`（`"path"` / `"param"`）、`key`、`route`、`hostUrlFor(route)`、`routeFor(url)`、`release()`；`instance.historyMode` 为 `"path" \| "param" \| "isolated" \| null` |
+| React / Vue / Svelte 的 `<GraftApp>` / `use:graftApp` | 新增 `bind` 与 `history`；`bind` 与 `route` 或 `history` 同时给出时报 TypeError。挂载时 `mount({ bind })`；选项（JSON 与 adapter 身份）变化时 `host.bindings.bind` 重绑或 release，失败交给 onAppError；卸载时先 release 再休眠或终止 |
+| `<graft-app>` | 新增属性 `bind-path` 或 `bind-param`，以及 `bind-host-params`（逗号分隔）、`bind-param-prefix`、`bind-search`、`bind-hash`、`bind-scope`、`bind-trailing-slash`、`bind-fallback`、布尔属性 `bind-allow-leave` 与 `bind-title`；`history="isolated"`。默认 historyAdapter，设置 `element.adapter` 即以它重绑。绑定时忽略 `route`；`bind-*` 变化即重绑或释放；元素移除时先 release；绑定失败派发 `graft-error` |
 | 休眠 / 恢复 / keepAlive | 绑定保留；iframe 移除时没有 iframe 条目可坏；resume 以当前 Host URL 推出的路由与当前条目的种子创建 iframe |
 | reload / 版本更新 | 以当前路由与种子重建；Host 条目不变 |
 | 崩溃 / autoRestart | 同上 |
 | bfcache | Safari 与 Chrome 命中 bfcache 时 iframe 完整恢复，无需动作；WebKit 未命中时会把子 frame 恢复到历史中的 URL，在本方案下它等于 Host 记录的路由，不冲突 |
 | 标签页模式 | 不支持，`bind` 报 `E_UNSUPPORTED_OPERATION` |
 | Tauri | 同一模型；协议处理器注入 shim；需验证三种 WebView 的历史行为 |
-| vite-plugin 模拟 Host | `graft({ devHost: { bind: "/app" } })`：模拟 Host 挂在 `/__graft/dev/app/**`，开发服务器注入 shim，日志区显示每条 history 消息 |
-| devtools | "Bindings"面板：绑定键、实例、Host URL ↔ App 路由、条目数、最近 100 条 history 消息与被丢弃的原因（过时 ack、限速、越界、槽不一致、晚到文档） |
+| vite-plugin 模拟 Host | `graft({ devHost: { bind: "/app" } })`：模拟 Host 挂在 `/__graft/dev/app/**`，开发服务器注入 shim，日志区显示每条 history 消息。它不经 `host.mount`，用 `@graftweb/host/internal` 的 `createBindingController({ appId, instanceId, origin, frame, options, … })`：建 iframe 时写 `frameName()`，插入后 `frameCreated()`，load 时 `frameLoaded()`，router 的 `history` 通道事件交给 `receive(data)` |
+| devtools | "Bindings"面板：读 `host.diagnostics().bindings`（§9.8）：绑定键、实例、Host URL ↔ App 路由、可后退/前进的条目数、shim 状态、各诊断的计数、最近 100 条 history 消息（倒序，诊断高亮，可过滤） |
+
+### 9.8 诊断
+
+`host.diagnostics().bindings` 列出本页的绑定与 isolated 实例：
+
+~~~ts
+interface BindingDiagnostics {
+  key: string;                  // "path:/products" | "param:panel" | "isolated:<instanceId>"
+  mode: "path" | "param" | "isolated";
+  appId: string; instanceId: string;
+  route: string; hostUrl: string;          // isolated 时 hostUrl 为 ""
+  shim: "waiting" | "active" | "mirror";   // fallback "refuse" 超时即 release，不再出现在列表里
+  seq: number;
+  entries: { back: number; forward: number };   // go 可夹到的条目数（本页所有绑定）
+  counts: Partial<Record<BindingDiag, number>>;
+  messages: BindingLogEntry[];  // 最近 100 条
+}
+interface BindingLogEntry { at: number; dir: "in" | "out" | "host"; t: string; route?: string; seq?: number; ack?: number; delta?: number; diag?: BindingDiag }
+~~~
+
+`dir: "host"` 是 Host 自己的位置变化（t 为 traverse / push / replace / unknown）。`diag` 表示消息被丢弃或被改变（push 降为 replace 时 t 为 "push"、diag 为 "unattended-push"）：
+
+| BindingDiag | 含义 |
+|---|---|
+| `stale-ack` | ack 落后于 seq 的上报，丢弃（§7.3） |
+| `rate-limited` | 超出令牌桶，push 降为 replace（§3.5） |
+| `unattended-push` | 无用户交互的 push，降为 replace（§9.5） |
+| `out-of-scope` · `filtered` | App 路由不在 scope 下 / 被 `filter` 拒绝，Host URL 不变 |
+| `invalid-route` · `too-large` | 不是合法路由（含参数绑定中不合法的参数值，按根处理）/ 超出限额 |
+| `state-dropped` | state 超过 1 MiB 或旁表已满，App 得到 null（§9.4） |
+| `slot-mismatch` | 遍历后槽的 route 与 URL 推出的不符，丢弃槽（§7.4） |
+| `late-document` | 晚到文档的 ready 与条目不符，重发 pop（§7.4） |
+| `go-clamped` | App 的 go 越过本页绑定的条目，被夹取 |
+| `message-flood` | 每秒超过 100 条 history 消息，丢弃（§7.5） |
+| `history-shim-missing` · `seed-missing` | 等不到 shim 的 ready，按 `fallback` 处理 / 文档读不到种子，补发带种子的 sync（§6.2） |
+| `host-navigation-failed` | 适配器的 navigate 失败或被 Host 守卫拒绝，App 被拉回 Host URL |
 
 ## 10. 清单、协议与兼容
 
@@ -473,15 +554,15 @@ Safari 的后退按钮跳过"没有用户交互时由脚本添加的条目"（Ho
 
 App 只声明能否绑定。是否绑定、绑定到路径还是参数、scope、search 与 hash 的归属、参数前缀都由 Host 在 `bind` 中决定（§3）：同一个 App 在不同 Host、甚至同一 Host 的不同页面上可以有不同的绑定方式。
 
-校验（写入 `ResolvedManifest.routing`，加入 KNOWN）：`routing` 为对象；`bindable` 为布尔；其他键按清单的未知键规则给 warning。放在顶层 `routing` 而不是 `routes`：`routes` 编译进 SW 运行索引，绑定是 Host 侧行为；SW 只需要知道"是否注入"，由 PackageIndex 的 policy 带一个 `history: boolean`，多页站点由 `routes.mode === "static"` 推出。
+校验（写入 `ResolvedManifest.routing`，加入 KNOWN）：`routing` 为对象；`bindable` 为布尔；其他键按清单的未知键规则给 warning。放在顶层 `routing` 而不是 `routes`：`routes` 编译进 SW 运行索引，绑定是 Host 侧行为；SW 只需要知道"是否注入"，由启动计划的 BootPolicy 带一个 `history: boolean`（Host 的加载器按 `routing.bindable` 置位），多页站点由 `routes.mode === "static"` 推出。
 
 ### 10.2 协议
 
 | 位置 | 变化 |
 |---|---|
-| 窗口级消息 | 新增 `{ graft: "history", … }`（§7.2）；02 §3.1 的窗口级消息改为 hello、diag、history 三种 |
+| 窗口级消息 | 新增 `{ graft: "history", … }`（§7.2）；02 §3.1 的窗口级消息改为 hello、diag、history 三种。类型与形状校验在 @graftweb/protocol：`isHistoryAppMessage` / `isHistoryHostMessage`、`HISTORY_VERSION`、`HISTORY_LIMITS`；Host 的 router 把通过 e.source + e.origin 校验的 history 消息作为通道事件 `history` 交给该实例的绑定，单独限速，不占 hello / diag 的配额 |
 | frame name | `graft:<appId>` 后可接换行与种子 JSON（§6） |
-| 运行域 | 新文件 `/__graft/history.js`；SW 的 HTML 改写增加 history 注入与按需 nonce；env.json 增加 `caps: ["history"]` |
+| 运行域 | 新文件 `/__graft/history.js`；SW 的 HTML 改写增加 history 注入与按需 nonce；env.json 增加 `caps: ["history"]`（`RUNTIME_CAPS.history`）；BootPolicy 增加 `history: boolean`，Host 的加载器按清单 `routing.bindable` 置位 |
 | welcome.context | `binding: { mode: "path" \| "param" \| "isolated" } \| null`（SDK 据此决定是否接管） |
 | App SDK | 检测 `globalThis.__graftHistory`，绑定时关闭 watchRoute；`app.onNavigate(fn, { pop: true })`；`app.history`；子入口 `@graftweb/app/history`（CSP 退化路径） |
 | `graft.lifecycle.navigate` | 未绑定实例照旧；绑定实例不用它（由 pop 代替） |
@@ -492,7 +573,7 @@ App 只声明能否绑定。是否绑定、绑定到路径还是参数、scope�
 |---|---|---|---|
 | 任意 | 旧 | 任意 | 现状：旧 Host 不写种子，shim 不激活 |
 | 旧（无 history.js） | 新 | true | 收不到 ready（Host 等待 readyTimeoutMs 的一半）→ 按 `fallback` 选项：`"mirror"`（默认，§10.4）或 `"refuse"`；诊断 `history-shim-missing` |
-| 新 | 新 | false / 缺省 | 不能绑定：`bind` 报 `E_UNSUPPORTED_OPERATION`（`reason: "not-bindable"`）；`history: "isolated"` 同样需要 bindable |
+| 新 | 新 | false / 缺省 | 不能绑定：`bind` 报 `E_UNSUPPORTED_OPERATION`（`reason: "not-bindable"`；另有 `"tab"`：标签页模式，`"no-history"`：没有页面历史的 Host）；`history: "isolated"` 同样需要 bindable |
 | 新 | 新 | true，CSP 允许注入 | 完整绑定，**不需要 SDK** |
 | 新 | 新 | true，CSP 拒绝注入 | App 有 SDK 且导入了 `@graftweb/app/history`：绑定（Solid 等在模块求值时改历史的路由器除外）；否则同"旧运行域"一行 |
 
@@ -540,7 +621,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 
 1. 协议与清单：`routing.bindable` 的类型、校验、Schema 与文档；窗口级 `history` 消息的类型与校验函数；frame name 种子的编码/解码（含上限）；env.json 的 caps。
 2. URL 映射纯函数（`@graftweb/host/bind`）：路径与参数两种绑定的 canonicalRoute / toHostUrl / fromHostUrl / sameRoute，含 hostParams 与前缀规则，按运行域路由向量的做法建 JSON 测试向量。
-3. 运行域：`/__graft/history.js`（由原型 shim 整理）；SW 的 HTML 改写统一 early 与 history 两种注入，按需 nonce；Tauri 协议处理器与 vite-plugin 同法注入；PackageIndex policy 增加 `history`。
+3. 运行域：`/__graft/history.js`（由原型 shim 整理）；SW 的 HTML 改写统一 early 与 history 两种注入，按需 nonce；Tauri 协议处理器与 vite-plugin 同法注入；BootPolicy 增加 `history`。
 4. Host 绑定核心：绑定表与唯一性（一个路径绑定 + 多个参数绑定）、多绑定槽、isolated、种子维护（dom.createFrame 写 name、条目变化时更新）、history 消息处理（seq/ack、回声抑制、限速与合并、go 夹取与累加、以条目为准、槽校验）、state 内联与旁表、无交互 push 降级、镜像降级；`host.mount({ bind })`、`host.bindings`、`instance.binding`。
 5. 就地换路由：`AppInstance.navigate` 的回退改为 `contentWindow.location.replace`。
 6. Host 适配器：historyAdapter（observeHostCalls）、navigationAdapter（可选）；React / Vue / Svelte 的 `useHostHistoryAdapter` 与 `bind` prop；`<graft-app>` 属性；Next / SvelteKit / Angular 的示例与文档要求（layout 放置、persistState、canceledNavigationResolution）。
@@ -558,4 +639,4 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 | App 侧路由器兼容（17 种路由器/模式，含 MPA） | 深链接、push/replace、后退/前进、App 内 back 与 go(-2)、刷新、阻止离开、连续后退、滚动、location.hash；无 Navigation API 与逐项消融作为回退路径测试 |
 | Host 路由器适配器（7 种接法） | 槽保留、kind 区分、不重挂载、Next RSC 与深链接、Host 守卫 |
 
-另有：URL 映射测试向量（单元，含参数绑定与前缀可逆性）；一页一个路径绑定加多个参数绑定的条目与遍历；端到端的 seq/ack 竞态（push 在途时后退）、限速与合并、go 夹取、槽不一致、晚到文档重发、state 旁表与超限；isolated；CSP 三种情形；旧运行域 / 旧 Host 的兼容矩阵；休眠恢复与版本更新后的种子对齐；Tauri 一轮；真实 Safari 与 iOS 模拟器跑代表性子集（有、无 Navigation API 各一轮）；真实 Chrome 后退按钮与 iOS 实机手势人工复核。
+另有：URL 映射测试向量（`packages/host/test/bind-url-vectors.json`，单元，含参数绑定与前缀可逆性，其他实现可读同一文件）；一页一个路径绑定加多个参数绑定的条目与遍历；端到端的 seq/ack 竞态（push 在途时后退）、限速与合并、go 夹取、槽不一致、晚到文档重发、state 旁表与超限；isolated；CSP 三种情形（含 Chromium 中 iframe `csp` 属性下带 nonce 的响应 CSP 能否被判定为 subsume）；旧运行域 / 旧 Host 的兼容矩阵；休眠恢复与版本更新后的种子对齐；Tauri 一轮；真实 Safari 与 iOS 模拟器跑代表性子集（有、无 Navigation API 各一轮）；真实 Chrome 后退按钮与 iOS 实机手势人工复核。

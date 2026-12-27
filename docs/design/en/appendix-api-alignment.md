@@ -1,4 +1,4 @@
-<!-- source: ../appendix-api-alignment.md sha256:1c8577b39dca -->
+<!-- source: ../appendix-api-alignment.md sha256:1fb3c799b621 -->
 > English translation of [appendix-api-alignment.md](../appendix-api-alignment.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # Appendix · API/protocol alignment table
@@ -66,7 +66,7 @@
 | E_SERIALIZE | Arguments/return value not cloneable, or schema validation failed (detail.issues) |
 | E_REMOTE | The other side's handler threw a plain Error (name/message kept) |
 | E_RESERVED | Registering/defining `graft.*` |
-| E_EXISTS | A method registered twice under the same name in one instance |
+| E_EXISTS | A method registered twice under the same name in one instance; a route binding's path prefix or parameter already taken by another instance (07 §4.1) |
 | E_INVALID_NAME | A method/event name not matching the regular expression, or too long |
 | E_BACKPRESSURE | Local queue/in-flight limit/rate exceeded |
 | E_MESSAGE_TOO_LARGE | A single message's estimated cloned size exceeds the host's limit (`policy.maxMessageBytes`, 64 MiB by default; transferred buffers do not count; detail: { size, limit }) |
@@ -77,6 +77,7 @@
 | E_CRASHED | The instance's ready timed out, or it was lost (`instance.ready` rejects) |
 | E_RUNTIME_UNSUPPORTED | The runtime origin is unusable (`detail.reason`: sw-unavailable / storage-blocked …, 01 §9) |
 | E_SINGLE_INSTANCE | The manifest has `instances.multiple: false` and the host policy refuses a second instance (the default is returning the existing instance) |
+| E_UNSUPPORTED_OPERATION | The instance cannot do this in its mode: hibernate / moveTo of a tab instance; route binding (07) `detail.reason`: `tab`, `not-bindable` (the manifest does not declare `routing.bindable`), `no-history` (the host has no page history) |
 | E_STORAGE_* (NOT_FOUND/EXISTS/NOT_DIR/IS_DIR/NOT_EMPTY/INVALID/DENIED/BUSY/CONFLICT/QUOTA/CLOSED/IO/UNSUPPORTED) | Storage, with `detail.errno` giving the POSIX name (defined in 03) |
 
 ## 5. Units and naming conventions
@@ -102,6 +103,7 @@
 | Basic manifest fields | `"$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json"`, `"graft": 1`, `"entry": "/index.html"` (default) |
 | Manifest diagnostics | `boolean \| { errors?: boolean, console?: boolean, early?: boolean }`: errors true by default (captured by the SDK), console false by default, early false by default (the SW injects early.js) |
 | Manifest update | `"reload" \| "prompt" \| "next-launch"`; running instances receive `graft.lifecycle.update` (01 §8.1) |
+| Manifest routing | `{ bindable?: boolean }` (false by default); other keys get the unknown-key warning. scope, search and hash are the host's binding options, not manifest fields (07 §10.1) |
 | iframe allow | `permissions.browser` approved by the Grant ∩ `runtime.allow` (the host's upper bound, empty by default) |
 | Storage backend | `createHost({ storage: webObjectBackend() \| idbBackend() \| memoryBackend() \| tauriBackend({ root }) })`, detected automatically when omitted (03 §3.4.2) |
 | Single instance | `instances.multiple: false` → mounting again returns the existing instance (moveTo when the container differs); the host policy can change it to `E_SINGLE_INSTANCE` |
@@ -113,3 +115,22 @@
 - `policy.sharedStorage` defaults to `"acl"`; shared domains not declared in the manifest are always refused.
 - `useStorageFile` wraps `file.watch()` and does not depend on the event name `graft.fs.change` directly.
 - Transfer for storage writes: the standard form is `f.write(transfer(bytes))`; `f.write(bytes, { transfer: true })` is a shorthand specific to the storage API (03 §3.5.1).
+
+## 8. Route binding (07)
+
+| Item | Final form |
+|---|---|
+| Ways to bind | path binding `bind: { path }` (at most one per page; nested ones conflict too), parameter binding `bind: { param }` (unique per parameter name, several allowed), the instance option `history: "isolated"`; all require the manifest's `routing.bindable` |
+| Binding options | shared: `adapter, scope, hash, fallback: "mirror" \| "refuse", allowLeave, title, filter(route)`; path bindings also `search: "app" \| "host", hostParams, paramPrefix (default "app."), trailingSlash: "never" \| "always"`; a parameter binding's `hash` can only be `"host"` |
+| Binding key | `"path:<normalized path>"` / `"param:<parameter name>"`; an isolated instance is `"isolated:<instanceId>"` in diagnostics |
+| Host API | `host.mount(appId, el, { bind \| history: "isolated" })` (returns the instance synchronously; a binding error makes the instance crash); `host.bindings.bind(instance, opts): Promise<Binding>`, `get(key)`, `list()`; `instance.binding`, `instance.historyMode`; `host.diagnostics().bindings` |
+| Binding | `mode, key, instanceId, appId, route, hostUrlFor(route), routeFor(url), release()` |
+| Adapter | `HostHistoryAdapter { current, navigate(url, { replace, state }), listen(fn), go?, stateful?, dispose? }`; `HostLocation { pathname, search, hash, state? }`; `graft` in the entry state: `GraftEntryState { v: 2, b: { [key]: GraftSlot } }`, `GraftSlot { app, id, route, state?, ref?, scroll?, i }` |
+| Adapter functions | `@graftweb/host/bind`: `historyAdapter({ observeHostCalls })`, `navigationAdapter()`, `graftStateOf`, `withGraftState`; the framework packages' `/host`: `useHostHistoryAdapter` (React / Vue / Svelte), `useNextHistoryAdapter` (React) |
+| URL mapping | `resolveMapping, bindingKey, mappingsConflict, canonicalRoute, toHostUrl, fromHostUrl, sameRoute` of `@graftweb/host/bind` |
+| Window-level message | `{ graft: "history", t }`: app→host `ready / push / replace / go`, host→app `pop / sync`; `isHistoryAppMessage` / `isHistoryHostMessage` |
+| Seed | frame name `graft:<appId>\n<JSON>`: `{ v: 1, route, state? \| ref: true, i, length, host, mode: "host" \| "isolated", seq? }`; `encodeFrameName` / `decodeFrameName` |
+| Runtime origin | `/__graft/history.js`; BootPolicy `history`; env.json `caps: ["history"]` |
+| App SDK | `globalThis.__graftHistory` (`v, mode, bound, index, length, onPop(fn, { traverse }), onChange`); `app.history`, `app.onNavigate(fn, { pop })`, `app.context.binding: { mode: "path" \| "param" \| "isolated" } \| null`; the subpath `@graftweb/app/history` |
+| `<graft-app>` attributes | `bind-path \| bind-param, bind-host-params, bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-allow-leave, bind-title`; `history="isolated"`; `element.adapter` |
+| Diagnostic codes | `stale-ack, rate-limited, unattended-push, out-of-scope, filtered, invalid-route, too-large, state-dropped, slot-mismatch, late-document, go-clamped, message-flood, history-shim-missing, seed-missing, host-navigation-failed` (07 §9.8) |
