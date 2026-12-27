@@ -69,7 +69,7 @@ describe("tauriRuntime", () => {
     expect(spec).toMatchObject({ src: origin + "/orders/1", origin });
     expect(plugin.packages.size).toBe(3);
     const key = origin.slice("graft://".length);
-    expect(plugin.bindings.get(key)).toMatchObject({ appId: "com.acme.t", contentHash: index.contentHash, csp: "default-src 'self'", env: { hostOrigins: ["tauri://localhost"] } });
+    expect(plugin.bindings.get(key)).toMatchObject({ appId: "com.acme.t", contentHash: index.contentHash, csp: "default-src 'self'", env: { hostOrigins: ["tauri://localhost"], caps: ["history"] }, early: false, history: false });
     // A second frame pushes nothing.
     plugin.calls.length = 0;
     await rt.frameFor(app.appId, { grant: requestedGrant(app.manifest), pkg });

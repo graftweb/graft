@@ -1,4 +1,4 @@
-import { GraftError } from "@graftweb/protocol";
+import { GraftError, RUNTIME_CAPS } from "@graftweb/protocol";
 import { allowFor, originKey, safeRoute, sandboxFor } from "@graftweb/host";
 import type { FrameOptions, FrameSpec, RuntimeProvider } from "@graftweb/host";
 import { asError, cmd, tauriInvoke, type Invoke } from "./invoke.js";
@@ -62,7 +62,10 @@ export function tauriRuntime(opts: TauriRuntimeOptions = {}): RuntimeProvider {
           .filter((h) => Object.keys(h.headers).length > 0),
         files: i.files,
         csp: o.pkg.csp,
-        env: { hostOrigins: o.pkg.hostOrigins, appId: i.appId, version: i.version, contentHash: i.contentHash, runtimeVersion: "tauri" },
+        env: { hostOrigins: o.pkg.hostOrigins, appId: i.appId, version: i.version, contentHash: i.contentHash, runtimeVersion: "tauri", caps: [RUNTIME_CAPS.history] },
+        // The runtime's scripts in HTML documents, as the service worker inserts them.
+        early: i.manifest.diagnostics.early,
+        history: i.manifest.routing.bindable,
       };
       await invoke(cmd("pkg_bind"), { key, binding }).catch((e) => { throw asError(e); });
       return { src: origin + safeRoute(o.route), origin, sandbox: sandboxFor(o.grant), allow: allowFor(o.grant, o.coi), name: "graft:" + appId, referrerPolicy: "no-referrer" };
