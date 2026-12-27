@@ -152,6 +152,14 @@ export class AppInstance {
   #frame: FrameLike | null = null;
   /** The plan of the current frame: its app attribute comes back when the loader is ready (FramePlan.appCsp). */
   #plan: FramePlan | null = null;
+  /** Documents that announced themselves (hello, the shim's ready or arrival), and how many there were at the last load. */
+  #docStarts = 0;
+  #docStartsAtLoad = 0;
+  /** The last load had no announcement before it: the next one is its document's. */
+  #docAwaited = false;
+  #docTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The next start goes through the runtime's loader page. */
+  #viaLoader = false;
   #container: unknown | null = null;
   #attrs: FrameAttributes;
   #boot = new Deferred();
@@ -434,7 +442,9 @@ export class AppInstance {
         await this.#startTab(this.#tab, app, gen);
         return;
       }
-      const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route });
+      const viaLoader = this.#viaLoader;
+      this.#viaLoader = false;
+      const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route, ...(viaLoader ? { loader: true } : {}) });
       if (gen !== this.#generation) return;
       this.#mountFrame(plan, app.name, container);
       this.#armReadyTimer();
@@ -460,6 +470,7 @@ export class AppInstance {
     this.#origin = plan.origin;
     if (hasLoadEvents(frame)) {
       const onLoad = () => {
+        this.#watchDocument(frame);
         this.#binding?.frameLoaded();
         // The document may still have been loading its scripts: the SDK's hello can come later than the shim's ready.
         if (this.#sdkWait) this.#waitForSdk();
@@ -531,6 +542,37 @@ export class AppInstance {
     this.#crash(err);
   }
 
+  /**
+   * A new document of a running instance whose frame has the app's csp attribute (FramePlan.appCsp, fallback): when the
+   * runtime origin lost the package, the document is the loader page, which Chromium refuses under that attribute.
+   * Nothing announces itself then (no hello, no shim): the instance loads again through the loader, sooner than the
+   * ready timer a lost SDK channel arms.
+   */
+  #watchDocument(frame: FrameLike): void {
+    const started = this.#docStarts > this.#docStartsAtLoad;
+    this.#docStartsAtLoad = this.#docStarts;
+    this.#docAwaited = !started;
+    const p = this.#plan;
+    // Only documents after the instance was ready once: the first is the hello retry's.
+    if (started || this.#timings.appReady === undefined || !(p?.appCsp || p?.fallback)) return;
+    clearTimeout(this.#docTimer);
+    this.#docTimer = setTimeout(() => {
+      if (this.#frame !== frame || !this.live) return;
+      this.#env.logger.warn("graft: instance " + this.id + ": the frame's new document said nothing; loading it again through the runtime's loader");
+      this.#viaLoader = true;
+      void this.reload().catch(() => undefined);
+    }, this.#env.policy.readyTimeoutMs * HELLO_RETRY_SHARE);
+  }
+
+  #docStarted(): void {
+    this.#docStarts++;
+    if (!this.#docAwaited) return;
+    // The document of the last load (its announcement came after the load event).
+    this.#docAwaited = false;
+    this.#docStartsAtLoad = this.#docStarts;
+    clearTimeout(this.#docTimer);
+  }
+
   /** The loader has the package and navigates to the app next: the frame's attribute becomes the app's. */
   loaderReady(): void {
     if (this.#frame && this.#plan?.appCsp) this.#env.dom.setCsp?.(this.#frame, this.#plan.appCsp);
@@ -564,6 +606,7 @@ export class AppInstance {
   #channel(ev: ChannelEvent): void {
     switch (ev.type) {
       case "connected":
+        this.#docStarted();
         if (ev.role === "loader") {
           this.#mark("loaderConnected");
         } else {
@@ -601,6 +644,8 @@ export class AppInstance {
       case "history": {
         const h = this.#binding ?? this.#isolated;
         if (!h) break;
+        const t = (ev.data as { t?: unknown; arrived?: unknown } | null)?.t;
+        if (t === "ready" || (t === "push" && (ev.data as { arrived?: unknown }).arrived === true)) this.#docStarted();
         h.receive(ev.data);
         // ready, or the push a new document of a multi-page app sends first.
         this.#shimReady();
@@ -829,6 +874,7 @@ export class AppInstance {
   }
 
   #teardown(reason: string): void {
+    clearTimeout(this.#docTimer);
     this.#unresponsive = false;
     this.#sdkWait = false;
     this.#noSdk = false;

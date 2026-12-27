@@ -228,7 +228,8 @@ export interface FramePlan {
 }
 
 export interface Runtime {
-  plan(app: InstalledApp, opts: { instanceId: InstanceId; version: string; route: string }): Promise<FramePlan>;
+  /** loader: through the runtime's loader page, whatever the delivery hint says. */
+  plan(app: InstalledApp, opts: { instanceId: InstanceId; version: string; route: string; loader?: boolean }): Promise<FramePlan>;
   /** Push the package and activate the service worker of this app's origin (docs/design/01 §11). */
   prewarm(app: InstalledApp): Promise<void>;
   /** Can apps run in frames here? A hidden probe frame on the runtime origin (host.checkRuntime). */
