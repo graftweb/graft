@@ -17,7 +17,7 @@ import { defaultPort, harnessOf, scenario, stepsOf } from "./scenario.mjs";
 // @ts-expect-error: plain JavaScript, shared with setup.ts
 import { ablate, kind, label, nonav, options } from "./run-options.mjs";
 
-type App = { dir: string; guard?: boolean; hash?: boolean; mpa?: boolean; assignHash?: boolean; fallback?: string };
+type App = { dir: string; guard?: boolean; hash?: boolean; mpa?: boolean; assignHash?: boolean; form?: boolean; navapi?: boolean; fallback?: string };
 type Rec = { step: string; ok: boolean; info?: boolean; [k: string]: unknown };
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const apps: Record<string, App> = JSON.parse(readFileSync(here("./apps.json"), "utf8"));
@@ -48,11 +48,17 @@ function driver(page: Page) {
   };
 }
 
+// Known limitations (docs/design/07 §13), recorded but not failed: without the Navigation API a `location.hash =`
+// makes a real entry of the frame, and Firefox's back from it does not reach the app.
+const known = [{ nonav: true, browser: "firefox", app: "hash", step: "back from location.hash" }];
+const isKnown = (app: string, browser: string, step: string) => known.some((k) => k.nonav === nonav && k.browser === browser && k.app === app && k.step === step);
+
 const names = Object.keys(apps).filter((n) => (!only || only.includes(n)) && existsSync(here("./" + apps[n].dir)));
 
 for (const name of names) {
   test(name, async ({ page, browserName }) => {
     const a = apps[name];
+    test.skip(nonav && !!a.navapi, "the app's router needs the Navigation API");
     if (options) await page.addInitScript((v) => { if (location.hostname === "localhost") localStorage.setItem("rb-options", v); }, options);
     if (ablate) await page.addInitScript((v) => { if (location.hostname === "localhost") localStorage.setItem("rb-ablate", v); }, ablate);
     if (nonav) await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }));
@@ -71,7 +77,7 @@ for (const name of names) {
     const diag = bad && kind === "graft" ? await page.evaluate(() => (globalThis as unknown as { rbHost?: { diagnostics(): { bindings: { messages: unknown[] }[] } } }).rbHost?.diagnostics().bindings.map((b) => ({ ...b, messages: b.messages.slice(-60) }))).catch(() => null) : undefined;
     appendFileSync(here("./results/" + label + "-" + browserName + ".jsonl"), JSON.stringify({ app: name, browser: browserName, label, rec, errors: errors.slice(0, 8), ...(diag ? { diag } : {}) }) + "\n");
     if (observe) return;
-    const failed = rec.filter((r) => !r.ok && !r.info).map((r) => r.step + " " + JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
+    const failed = rec.filter((r) => !r.ok && !r.info && !isKnown(name, browserName, r.step)).map((r) => r.step + " " + JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
     expect(failed, "failed steps").toEqual([]);
     expect(rec.map((r) => r.step)).toEqual(stepsOf(a));
   });

@@ -45,7 +45,8 @@
   },
   "preact-iso-navapi": {
     "build": "vite",
-    "dir": "apps/vite/dist/preact-iso-navapi"
+    "dir": "apps/vite/dist/preact-iso-navapi",
+    "navapi": true
   },
   "wouter-preact": {
     "build": "vite",
@@ -64,7 +65,8 @@
   "angular22-navapi": {
     "build": "ng22",
     "dir": "apps/ng22/dist/ng22-navapi",
-    "guard": true
+    "guard": true,
+    "navapi": true
   },
   "hash": {
     "build": "vite",

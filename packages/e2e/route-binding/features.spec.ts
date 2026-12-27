@@ -237,13 +237,13 @@ test.describe("CSP", () => {
   });
 
   test("a meta policy in the app's HTML that refuses the shim: mirror, or refuse", async ({ page }) => {
-    // The policy lets the app's own scripts and the App SDK in, not /__graft/history.js. Without the shim the binding
-    // mirrors the route the SDK reports, or with fallback "refuse" fails.
+    // The policy lets the app's own scripts in by their nonce (the App SDK's modules inherit it), not
+    // /__graft/history.js. Without the shim the binding mirrors the route the SDK reports, or with fallback "refuse"
+    // fails. (A wildcard host source such as http://*.localhost:5300/probe.js does not match in Firefox.)
     await open(page, "/f/p", { readyTimeoutMs: 6000 });
-    const rt = origin.replace("localhost", "*.localhost");
-    const meta = '<meta http-equiv="Content-Security-Policy" content="script-src ' + rt + "/probe.js " + rt + "/boot.js " + rt + '/__graft/sdk/">';
+    const meta = '<meta http-equiv="Content-Security-Policy" content="script-src \'nonce-meta\'">';
     const files = {
-      "index.html": '<!doctype html><html><head><meta charset="utf-8">' + meta + '<title>probe</title><script src="/probe.js" defer></script><script type="module" src="/boot.js"></script></head><body><p id="where">?</p><p id="state"></p></body></html>',
+      "index.html": '<!doctype html><html><head><meta charset="utf-8">' + meta + '<title>probe</title><script nonce="meta" src="/probe.js" defer></script><script nonce="meta" type="module" src="/boot.js"></script></head><body><p id="where">?</p><p id="state"></p></body></html>',
       "boot.js": 'import { connect } from "/__graft/sdk/app.js";\n(await connect()).ready();\n',
     };
     const idM = await page.evaluate((files) => rbf.install("probe", { as: "m", files }), files);
