@@ -60,7 +60,8 @@ function devBind(bind: string | DevBindOptions | undefined): DevBindOptions | un
   if (bind === undefined) return undefined;
   const o: DevBindOptions = typeof bind === "string" ? { path: bind } : { ...bind };
   if ("path" in o) {
-    const p = o.path.replace(/\/+$/, "");
+    let p = o.path;
+    while (p.endsWith("/")) p = p.slice(0, -1);
     if (!p.startsWith("/") || p.startsWith("//")) throw new Error(`[graft] dev.bind: "${o.path}" must be a path such as "/app"`);
     o.path = DEV_PATH + p;
   }
