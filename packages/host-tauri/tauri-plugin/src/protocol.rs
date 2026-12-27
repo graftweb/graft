@@ -1,6 +1,7 @@
 //! graft://<key>/<path>: an app's package, served like the service worker serves it (docs/design/01 §5.4, §10.2).
 
-use crate::routes::{decode_path, resolve_route, CompiledRoutes, RouteResult};
+use crate::inject::inject_scripts;
+use crate::routes::{decode_path, resolve_route, CompiledRoutes, Mode, RouteResult};
 use crate::store::Store;
 use regex::Regex;
 use serde::Deserialize;
@@ -35,6 +36,12 @@ pub struct Binding {
     pub csp: String,
     #[serde(default)]
     pub env: Option<serde_json::Value>,
+    /// Insert /__graft/early.js into HTML documents (manifest diagnostics.early).
+    #[serde(default)]
+    pub early: bool,
+    /// Insert /__graft/history.js into HTML documents (manifest routing.bindable).
+    #[serde(default)]
+    pub history: bool,
 }
 
 #[derive(Default)]
@@ -105,9 +112,27 @@ fn range(h: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
     Ok(Some((start, end)))
 }
 
-/// The app SDK for apps without a build step (/__graft/sdk/app.js and its chunks): the host application ships the
-/// files of @graftweb/runtime's dist/site/__graft/sdk/ among its frontend assets, at the same path.
+/// The runtime's scripts (/__graft/history.js, /__graft/early.js) and the app SDK for apps without a build step
+/// (/__graft/sdk/app.js and its chunks): the host application ships these files of @graftweb/runtime's dist/site/__graft/
+/// among its frontend assets, at the same paths.
 pub type SdkAsset<'a> = &'a dyn Fn(&str) -> Option<(Vec<u8>, String)>;
+
+const RUNTIME_SCRIPTS: [&str; 2] = ["/__graft/history.js", "/__graft/early.js"];
+
+fn is_html(t: &str) -> bool {
+    t.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("text/html")
+}
+
+/// A nonce for a document's inserted scripts: 128 bits from the standard library's randomly keyed hashers.
+fn nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let part = || {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64));
+        format!("{:016x}", h.finish())
+    };
+    part() + &part()
+}
 
 /// The origin key of a request. On macOS, iOS and Linux apps are on graft://<key>/. On Windows and Android Tauri serves
 /// a custom scheme as http(s)://<scheme>.localhost/ and hands the protocol every request whose URL starts with
@@ -123,8 +148,9 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
     let map = bindings.0.read().unwrap();
     let Some(b) = map.get(key) else { return plain(StatusCode::NOT_FOUND, "no app is bound to this origin") };
     let Some(path) = decode_path(uri.path()) else { return plain(StatusCode::BAD_REQUEST, "bad path") };
-    if let Some(rest) = path.strip_prefix("/__graft/sdk/") {
-        if rest.split('/').any(|s| s.is_empty() || s == "..") {
+    let sdk_path = path.strip_prefix("/__graft/sdk/");
+    if sdk_path.is_some() || RUNTIME_SCRIPTS.contains(&path.as_str()) {
+        if sdk_path.is_some_and(|rest| rest.split('/').any(|s| s.is_empty() || s == "..")) {
             return plain(StatusCode::BAD_REQUEST, "bad path");
         }
         return match sdk(&path[1..]) {
@@ -134,7 +160,7 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
                 .header("x-content-type-options", "nosniff")
                 .body(bytes)
                 .unwrap(),
-            None => plain(StatusCode::NOT_FOUND, "the host application does not ship the app SDK at /__graft/sdk/"),
+            None => plain(StatusCode::NOT_FOUND, "the host application does not ship this file of the runtime under /__graft/"),
         };
     }
     if path == "/__graft/env.json" {
@@ -158,19 +184,39 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
         RouteResult::NotFound => plain(StatusCode::NOT_FOUND, "not found"),
         RouteResult::File { path, status } => {
             let f = &b.files[&path];
-            let Ok(bytes) = std::fs::read(store.package_path(&f.h)) else {
+            let Ok(mut bytes) = std::fs::read(store.package_path(&f.h)) else {
                 return plain(StatusCode::SERVICE_UNAVAILABLE, "file missing from the package store");
             };
-            let mut res = Response::builder()
-                .header(header::CONTENT_TYPE, f.t.as_str())
-                .header(header::ETAG, format!("\"{}\"", f.h))
-                .header(header::CACHE_CONTROL, "no-cache")
-                .header("x-content-type-options", "nosniff")
-                .header("referrer-policy", "no-referrer")
-                .header(header::ACCEPT_RANGES, "bytes");
             // As the service worker does (packages/runtime/src/serve.ts): the app's CSP on every type that renders as a
             // document able to run script, frame-ancestors alone on everything else.
-            res = res.header("content-security-policy", if is_document(&f.t) { b.csp.clone() } else { frame_ancestors(b) });
+            let mut csp = if is_document(&f.t) { b.csp.clone() } else { frame_ancestors(b) };
+            let mut etag = Some(format!("\"{}\"", f.h));
+            let mut cache = "no-cache";
+            let history = b.history.then_some(if b.routes.mode == Mode::Static { "mpa" } else { "spa" });
+            if (history.is_some() || b.early) && is_html(&f.t) {
+                if let Some(r) = std::str::from_utf8(&bytes).ok().and_then(|html| inject_scripts(html, &csp, history, b.early, nonce)) {
+                    bytes = r.html.into_bytes();
+                    csp = r.csp;
+                    if r.nonce {
+                        // Every response differs: nothing to revalidate, nothing to keep.
+                        etag = None;
+                        cache = "no-store";
+                    } else {
+                        let kind = match history { Some("mpa") => "m", Some(_) => "h", None => "" };
+                        etag = Some(format!("\"{}-{}{}\"", f.h, kind, if b.early { "e" } else { "" }));
+                    }
+                }
+            }
+            let mut res = Response::builder()
+                .header(header::CONTENT_TYPE, f.t.as_str())
+                .header(header::CACHE_CONTROL, cache)
+                .header("x-content-type-options", "nosniff")
+                .header("referrer-policy", "no-referrer")
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header("content-security-policy", csp);
+            if let Some(e) = etag {
+                res = res.header(header::ETAG, e);
+            }
             for rule in &b.headers {
                 if Regex::new(&rule.source).is_ok_and(|r| r.is_match(&path)) {
                     for (k, v) in &rule.headers {
@@ -195,7 +241,51 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
 
 #[cfg(test)]
 mod tests {
-    use super::{is_document, key_of, range};
+    use super::{is_document, key_of, range, serve, Binding, Bindings};
+    use crate::store::Store;
+    use sha2::{Digest, Sha256};
+    use tauri::http::{header, Request};
+
+    /// An origin serving one index.html; what it answers for a navigation to /.
+    fn page(html: &str, binding: serde_json::Value) -> (String, Option<String>, Option<String>, Option<String>) {
+        let dir = std::env::temp_dir().join(format!("graft-protocol-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let store = Store::new(dir).unwrap();
+        let h = format!("{:x}", Sha256::digest(html.as_bytes()));
+        store.pkg_put(&h, html.as_bytes()).unwrap();
+        let mut b = serde_json::json!({
+            "appId": "com.acme.app", "version": "1.0.0", "contentHash": "c",
+            "routes": { "mode": "spa", "fallback": "/index.html", "exclude": [], "cleanUrls": true, "trailingSlash": "auto", "rewrites": [] },
+            "files": { "/index.html": { "h": h, "s": html.len(), "t": "text/html; charset=utf-8" } },
+            "csp": "default-src 'self'; script-src 'self'",
+        });
+        b.as_object_mut().unwrap().extend(binding.as_object().unwrap().clone());
+        let bindings = Bindings::default();
+        bindings.bind("k".into(), serde_json::from_value::<Binding>(b).unwrap());
+        let req = Request::builder().uri("graft://k/").header(header::ACCEPT, "text/html").body(Vec::new()).unwrap();
+        let res = serve(&store, &bindings, &|_| None, req);
+        let get = |k: &str| res.headers().get(k).map(|v| v.to_str().unwrap().to_string());
+        (String::from_utf8(res.body().clone()).unwrap(), get("content-security-policy"), get("etag"), get("cache-control"))
+    }
+
+    #[test]
+    fn documents_get_the_runtime_scripts() {
+        let html = "<!doctype html><html><head><title>t</title></head></html>";
+        let (body, csp, etag, _) = page(html, serde_json::json!({}));
+        assert_eq!(body, html);
+        assert!(etag.unwrap().ends_with("\""));
+        let (body, _, etag, _) = page(html, serde_json::json!({ "history": true, "early": true }));
+        assert!(body.starts_with("<!doctype html><html><head><script src=\"/__graft/history.js\"></script><script src=\"/__graft/early.js\"></script><title>"), "{body}");
+        assert!(etag.unwrap().ends_with("-he\""));
+        assert_eq!(csp.unwrap(), "default-src 'self'; script-src 'self'");
+        let mut mpa = serde_json::json!({ "history": true });
+        mpa["routes"] = serde_json::json!({ "mode": "static", "fallback": "/index.html", "exclude": [], "cleanUrls": true, "trailingSlash": "auto", "rewrites": [] });
+        assert!(page(html, mpa).0.contains("<script src=\"/__graft/history.js\" data-mode=\"mpa\"></script>"));
+        let (body, csp, etag, cache) = page(html, serde_json::json!({ "history": true, "csp": "script-src 'strict-dynamic' 'sha256-x'" }));
+        let nonce = csp.as_deref().and_then(|c| c.split("'nonce-").nth(1)).and_then(|n| n.split('\'').next()).unwrap().to_string();
+        assert_eq!(nonce.len(), 32);
+        assert!(body.contains(&format!("<script src=\"/__graft/history.js\" nonce=\"{nonce}\"></script>")));
+        assert_eq!((etag, cache.as_deref()), (None, Some("no-store")));
+    }
 
     #[test]
     fn keys() {
