@@ -259,24 +259,48 @@ describe("binding through the host", () => {
     expect(host.diagnostics().bindings).toMatchObject([{ key: "isolated:" + inst.id, mode: "isolated", route: "/next" }]);
   });
 
-  test("a bound app without the SDK is ready a moment after its document loads", async () => {
+  test("a bound app without the SDK is ready a moment after its shim's ready, or after a later load", async () => {
     vi.useFakeTimers();
     const { host, router, frames } = await setup();
     const inst = host.mount("a", "box", { bind: { path: "/products" } });
     await vi.advanceTimersByTimeAsync(0);
     router.history(inst.id, { t: "ready", route: "/42", mode: "host", v: 1 });
-    // The frame is not loaded again for want of a hello.
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(frames.length).toBe(1);
-    expect(inst.state).toBe("loading");
+    await vi.advanceTimersByTimeAsync(800);
     frames[0]!.load();
     await vi.advanceTimersByTimeAsync(999);
     expect(inst.state).toBe("loading");
     await vi.advanceTimersByTimeAsync(1);
     expect(inst.state).toBe("ready");
+    // Not loaded again for want of a hello.
+    expect(frames.length).toBe(1);
     expect(inst.timings.shimReady).toBeDefined();
     expect(inst.timings.appConnected).toBeUndefined();
     vi.useRealTimers();
+  });
+
+  test("ready without the SDK survives its loader's channel going away", async () => {
+    vi.useFakeTimers();
+    const { host, router } = await setup();
+    const inst = host.mount("a", "box", { bind: { path: "/products" } });
+    await vi.advanceTimersByTimeAsync(0);
+    router.channel(inst.id, { type: "connected", instanceId: inst.id, role: "loader", docSeq: 1 });
+    router.history(inst.id, { t: "ready", route: "/42", mode: "host", v: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(inst.state).toBe("ready");
+    router.channel(inst.id, { type: "disconnected", instanceId: inst.id });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(inst.state).toBe("ready");
+    vi.useRealTimers();
+  });
+
+  test("a binding that fails before the app is found still fails the boot", async () => {
+    const { host } = await setup();
+    const a = host.mount("a", "box", { bind: { param: "x" } });
+    await settle();
+    await settle();
+    const b = host.mount("b", "box2", { bind: { param: "x" } });
+    await expect(b.ready).rejects.toMatchObject({ code: "E_EXISTS" });
+    expect(a.binding?.key).toBe("param:x");
   });
 
   test("with the SDK, its hello wins", async () => {

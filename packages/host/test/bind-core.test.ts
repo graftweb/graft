@@ -268,6 +268,27 @@ describe("route binding core", () => {
     expect(table.entries).toEqual([]);
   });
 
+  test("messages over the per-second limit: the last route still reaches the host, as a replace", () => {
+    vi.useFakeTimers();
+    const { b } = bind({ path: "/products" });
+    ready(b, "/42");
+    for (let i = 0; i < 120; i++) b.receive(msg({ t: "replace", route: "/n/" + i, ack: 0 }));
+    vi.advanceTimersByTime(1001);
+    expect(history.url).toBe("/products/n/119?lang=zh");
+    // ready and 99 replaces in the second; the other 21 merged.
+    expect(b.diagnostics().counts["message-flood"]).toBe(21);
+  });
+
+  test("a new document's first push counts as its shim's start", () => {
+    vi.useFakeTimers();
+    const { b, inst } = bind({ path: "/products" });
+    push(b, "/43", { arrived: true });
+    b.frameLoaded();
+    vi.advanceTimersByTime(1000);
+    expect(b.diagnostics().shim).toBe("active");
+    expect(inst.posts.filter((p) => (p as { seed?: unknown }).seed)).toEqual([]);
+  });
+
   test("release stops following the host and disposes the adapter", () => {
     const { b, inst } = bind({ path: "/products" });
     b.release();
