@@ -71,6 +71,8 @@ inst.on("state", (state) => console.log(state));      // loading → booting →
 console.log(await inst.call("hello.ping"));            // calls wait until the app is ready
 ```
 
+To give the app's routes host URLs, so that back and forward, reloads and links reach them, bind it: `host.mount("com.acme.products", el, { bind: { path: "/products" } })` or `{ bind: { param: "panel" } }`; see [Route binding](route-binding.md).
+
 `mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
 
 Some browser settings block the runtime origin in frames (Firefox blocking all third-party cookies): the instance then fails with `E_RUNTIME_UNSUPPORTED`. `host.checkRuntime()` finds out before the user opens an app, and `host.openTab(appId)`, from a click, runs an app the host trusts in a tab of its own; see [When the browser blocks the runtime origin](runtime-unsupported.md).

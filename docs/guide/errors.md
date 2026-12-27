@@ -108,10 +108,11 @@ A method, event or contract namespace is in `graft.*`, which Graft keeps for its
 
 ### E_EXISTS
 
-The same instance (or the host) exposes a method it already exposes, or an instance id is already in use.
+The same instance (or the host) exposes a method it already exposes, or an instance id is already in use. Route binding: another binding on the page already claims the path (the same, or one nested in it) or the query parameter.
 
-- **Raised by:** `expose` of the app SDK and of the host; the host's router.
-- **What to do:** Expose each method once; call the function `expose` returned before exposing the method again.
+- **Raised by:** `expose` of the app SDK and of the host; the host's router; `host.mount({ bind })` and `host.bindings.bind`.
+- **What to do:** Expose each method once; call the function `expose` returned before exposing the method again. For a binding, release the other one first (`instance.binding.release()`) or bind to another path or parameter.
+- **`detail`:** Route binding: `key` (`"path:/products"`, `"param:panel"`) and `holder` (`{ appId, instanceId }`) of the binding that claims it.
 
 ### E_INVALID_NAME
 
@@ -161,7 +162,7 @@ The host's registry, the runtime origin and running instances.
 | [`E_RUNTIME_UNSUPPORTED`](#e_runtime_unsupported) | This browser cannot run apps here: third-party storage blocked in the runtime origin's frame (Firefox blocking all third-party cookies), storage blocked for the host page itself (Safari blocking all cookies: `createHost` fails), no service worker (Firefox private windows), or, for `host.openTab`, no way to reach the tab. |
 | [`E_CRASHED`](#e_crashed) | The instance did not become ready in time (`policy.readyTimeoutMs`, 15 s by default: the app never called `app.ready()`), or it crashed. |
 | [`E_SINGLE_INSTANCE`](#e_single_instance) | The manifest says `instances.multiple: false`, an instance runs, and `policy.singleInstance` is `"reject"` (by default the host returns the running instance instead). |
-| [`E_UNSUPPORTED_OPERATION`](#e_unsupported_operation) | The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move. |
+| [`E_UNSUPPORTED_OPERATION`](#e_unsupported_operation) | The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move, nor a history to bind. |
 
 ### E_MANIFEST_INVALID
 
@@ -211,10 +212,11 @@ The manifest says `instances.multiple: false`, an instance runs, and `policy.sin
 
 ### E_UNSUPPORTED_OPERATION
 
-The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move.
+The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move, nor a history to bind. Route binding also needs an app whose manifest says `routing.bindable`.
 
-- **Raised by:** The host's instance: `hibernate()` and `moveTo()` of a tab instance.
-- **What to do:** Check `instance.mode` first. To end a tab instance, call `terminate()`, which closes its tab.
+- **Raised by:** The host's instance: `hibernate()` and `moveTo()` of a tab instance; `host.mount({ bind })`, `host.mount({ history: "isolated" })` and `host.bindings.bind`.
+- **What to do:** Check `instance.mode` first. To end a tab instance, call `terminate()`, which closes its tab. To bind an app, its manifest needs `"routing": { "bindable": true }`.
+- **`detail`:** `reason`: `"tab"`, `"not-bindable"` or `"no-history"` (a host without a page history) for route binding.
 
 ## Storage
 

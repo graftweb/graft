@@ -36,3 +36,8 @@ export { requestedGrant } from "./registry/index.js";
 export { buildCsp, embeddedCsp } from "./runtime/index.js";
 export { createHostWith } from "./host.js";
 export type { HostComponents } from "./host.js";
+export { createBindingController } from "./bind/controller.js";
+export type { BindingController, BindingControllerOptions } from "./bind/controller.js";
+export { BindingTable } from "./bind/table.js";
+export { browserBindEnv } from "./bind/env.js";
+export type { BindEnv, SessionLike } from "./bind/env.js";

@@ -34,6 +34,10 @@
       "types": "./dist/standard-schema.d.ts",
       "default": "./dist/standard-schema.js"
     },
+    "./history-shim": {
+      "types": "./dist/history-shim.d.ts",
+      "default": "./dist/history-shim.js"
+    },
     "./schema/graft.v1.json": "./schema/graft.v1.json"
   },
   "files": [

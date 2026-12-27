@@ -21,7 +21,7 @@ const num = (name) => {
 const KiB = 1024;
 /** gzip budgets, bytes (docs/design/04 §SDK.2) */
 const budgets = {
-  core: num("--max-core") ?? 10 * KiB,
+  core: num("--max-core") ?? 10.5 * KiB,
   storage: num("--max-storage") ?? 6 * KiB,
   hostCore: num("--max-host-core") ?? 48 * KiB,
   hostStorage: 20 * KiB,

@@ -306,3 +306,111 @@ describe("standalone endpoint", () => {
     await expect(ep.remote("a", X).half(3)).rejects.toMatchObject({ code: "E_SERIALIZE", detail: { issues: [{ at: "result" }] } });
   });
 });
+
+describe("history shim", () => {
+  function fakeShim(mode: "host" | "isolated" = "host") {
+    const pops: Array<{ fn: (e: { route: string; state: unknown; cause: "traverse" | "host" }) => unknown; traverse: boolean }> = [];
+    const shim = {
+      v: 1 as const,
+      mode,
+      bound: mode === "host",
+      index: 2,
+      length: 5,
+      // As the shim: one handler at a time, a later one replaces it.
+      onPop(fn: (e: { route: string; state: unknown; cause: "traverse" | "host" }) => unknown, o?: { traverse?: boolean }) {
+        const entry = { fn, traverse: o?.traverse !== false };
+        pops.splice(0, pops.length, entry);
+        return () => {
+          if (pops[0] === entry) pops.splice(0, 1);
+        };
+      },
+      onChange: () => () => {},
+    };
+    return { shim, pops };
+  }
+  const winWith = (shim: unknown) => {
+    const listeners = new Map<string, () => void>();
+    const history = { length: 3, pushState() {}, replaceState() {} };
+    return {
+      listeners,
+      win: {
+        __graftHistory: shim,
+        history,
+        location: { pathname: "/", search: "", hash: "" },
+        addEventListener: (n: string, fn: () => void) => listeners.set(n, fn),
+        removeEventListener: (n: string) => listeners.delete(n),
+      } as unknown as Window,
+    };
+  };
+
+  test("with a shim, ready() does not watch history: the shim reports routes", async () => {
+    const { shim } = fakeShim();
+    const { win, listeners } = winWith(shim);
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { window: win, diagnostics: false });
+    app.ready();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(listeners.size).toBe(0);
+    expect(ep.calls.filter((c) => c.method === "graft.app.route")).toEqual([]);
+  });
+
+  test("app.history reads the shim, or the window's history without one", () => {
+    const { shim } = fakeShim();
+    const bound = new GraftApp(asEndpoint(new FakeEndpoint()), { window: winWith(shim).win, autoRoute: false, diagnostics: false });
+    expect({ ...bound.history }).toEqual({ bound: true, mode: "host", index: 2, length: 5 });
+    const plain = new GraftApp(asEndpoint(new FakeEndpoint()), { window: winWith(undefined).win, autoRoute: false, diagnostics: false });
+    expect({ ...plain.history }).toEqual({ bound: false, mode: null, index: 2, length: 3 });
+  });
+
+  test("onNavigate takes host pops; with { pop: true } traversals too; the unsubscribe removes both", async () => {
+    const { shim, pops } = fakeShim();
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { window: winWith(shim).win, autoRoute: false, diagnostics: false });
+    const seen: unknown[] = [];
+    const off = app.onNavigate((route, info) => void seen.push([route, info]));
+    expect(pops.map((p) => p.traverse)).toEqual([false]);
+    await pops[0]!.fn({ route: "/7", state: { s: 1 }, cause: "host" });
+    await ep.fire("graft.lifecycle.navigate", { route: "/8" }, { await: true });
+    expect(seen).toEqual([
+      ["/7", { route: "/7", cause: "host", state: { s: 1 } }],
+      ["/8", { cause: "navigate" }],
+    ]);
+    off();
+    expect(pops).toEqual([]);
+    await expect(ep.fire("graft.lifecycle.navigate", { route: "/9" }, { await: true })).resolves.toBeUndefined();
+    app.onNavigate(() => {}, { pop: true });
+    expect(pops.map((p) => p.traverse)).toEqual([true]);
+  });
+
+  test("several onNavigate hooks share the shim's one handler: host pops go to all, traversals to those with pop", async () => {
+    const { shim, pops } = fakeShim();
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { window: winWith(shim).win, autoRoute: false, diagnostics: false });
+    const seen: string[] = [];
+    const offA = app.onNavigate((r, i) => void seen.push("a " + r + " " + i.cause));
+    const offB = app.onNavigate((r, i) => void seen.push("b " + r + " " + i.cause), { pop: true });
+    expect(pops.map((p) => p.traverse)).toEqual([true]);
+    await pops[0]!.fn({ route: "/h", state: null, cause: "host" });
+    await pops[0]!.fn({ route: "/t", state: null, cause: "traverse" });
+    await ep.fire("graft.lifecycle.navigate", { route: "/n" }, { await: true });
+    expect(seen).toEqual(["a /h host", "b /h host", "b /t traverse", "a /n navigate", "b /n navigate"]);
+    offB();
+    expect(pops.map((p) => p.traverse)).toEqual([false]);
+    seen.length = 0;
+    await pops[0]!.fn({ route: "/h2", state: null, cause: "host" });
+    expect(seen).toEqual(["a /h2 host"]);
+    offA();
+    expect(pops).toEqual([]);
+    await expect(ep.fire("graft.lifecycle.navigate", { route: "/x" }, { await: true })).resolves.toBeUndefined();
+  });
+
+  test("the context tells how the host binds the app", () => {
+    const ep = new FakeEndpoint();
+    expect(new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false }).context.binding).toBeNull();
+    ep.context = { ...ep.context, binding: { mode: "param" } };
+    expect(new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false }).context.binding).toEqual({ mode: "param" });
+    ep.context = { ...ep.context, binding: { mode: "tab" } };
+    expect(new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false }).context.binding).toBeNull();
+  });
+});
+

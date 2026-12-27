@@ -40,6 +40,10 @@ import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
 import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf, type MethodRef } from "@graftweb/protocol";
 import { checkedImpl } from "./checked.js";
+import type { BindingContext, BindingDiagnostics, HostBinding } from "./bind/binding.js";
+import type { Binding, BindOptions, HostHistoryAdapter } from "./bind/types.js";
+
+type BindModule = typeof import("./bind/load.js");
 
 export interface HostContext {
   /** Shown to apps as app.context.host.name. */
@@ -78,6 +82,8 @@ export interface HostComponents {
   runtime: Runtime;
   storage: HostStorage;
   dom: Dom;
+  /** The adapter a binding uses when it names none (bind.adapter). */
+  historyAdapter?: () => HostHistoryAdapter;
 }
 
 export interface LaunchOptions {
@@ -92,6 +98,24 @@ export interface LaunchOptions {
 }
 export interface MountOptions extends LaunchOptions {
   frame?: FrameAttributes;
+  /**
+   * Bind the instance to a host path or query parameter (docs/design/07): the host owns its history, and its
+   * route follows the host URL (so route cannot be given too). The app's manifest must say routing.bindable.
+   */
+  bind?: BindOptions;
+  /** "isolated": the app's navigations make no history entries; the host URL stays as it is. Needs routing.bindable too. */
+  history?: "isolated";
+}
+
+/** The route bindings of the host page (docs/design/07 §4). */
+export interface HostBindings {
+  /**
+   * Bind an instance; its next document starts bound. Resolves once the binding code has loaded; rejects with E_EXISTS
+   * when another binding claims the path or parameter.
+   */
+  bind(instance: AppInstance, opts: BindOptions): Promise<Binding>;
+  get(key: string): Binding | undefined;
+  list(): Binding[];
 }
 /** host.openTab: the app in a tab of its own (docs/guide/runtime-unsupported.md). */
 export interface TabOptions extends Omit<LaunchOptions, "prefetchOnly" | "keepAlive"> {
@@ -136,6 +160,7 @@ export interface InstanceDiagnostics {
 }
 export interface HostDiagnostics {
   instances: InstanceDiagnostics[];
+  bindings: BindingDiagnostics[];
   router: ReturnType<Router["stats"]>;
   policy: ResolvedPolicy;
 }
@@ -176,6 +201,10 @@ export class GraftHost {
   #offs: Unsubscribe[] = [];
   #disposed = false;
   #check: Promise<RuntimeCheck> | undefined;
+  #bindCtx: BindingContext | undefined;
+  #bindMod: Promise<BindModule> | undefined;
+  #bindings = new Map<string, HostBinding>();
+  #historyAdapter: (() => HostHistoryAdapter) | undefined;
 
   /** @internal createHost() makes it. */
   constructor(options: CreateHostOptions, parts: HostComponents, installed: InstalledApp[]) {
@@ -187,6 +216,7 @@ export class GraftHost {
     this.#registry = parts.registry;
     this.#runtime = parts.runtime;
     this.storage = parts.storage;
+    this.#historyAdapter = parts.historyAdapter;
     this.#router = parts.router({
       policy: routerPolicy(this.policy),
       watchdogMs: this.policy.watchdog.timeoutMs,
@@ -198,11 +228,72 @@ export class GraftHost {
     this.#offs.push(this.#registry.subscribe((e) => this.#registryEvent(e)));
     const offLoad = this.#runtime.onLoadError?.((id, e) => this.#instances.get(id)?.fail(e));
     if (offLoad) this.#offs.push(offLoad);
+    const offLoader = this.#runtime.onLoaderReady?.((id) => this.#instances.get(id)?.loaderReady());
+    if (offLoader) this.#offs.push(offLoader);
     this.#exposeBuiltins();
   }
 
   get instances(): ReadonlyMap<InstanceId, AppInstance> {
     return this.#instances;
+  }
+
+  /** Route bindings: host paths and query parameters bound to instances (docs/design/07). */
+  readonly bindings: HostBindings = {
+    bind: (instance, opts) => this.#bind(instance, opts),
+    get: (key) => this.#bindings.get(key),
+    list: () => [...this.#bindings.values()],
+  };
+
+  /** The binding code, loaded on first use. */
+  #bindModule(): Promise<BindModule> {
+    return (this.#bindMod ??= import("./bind/load.js"));
+  }
+
+  async #bind(inst: AppInstance, opts: BindOptions): Promise<HostBinding> {
+    const mod = await this.#bindModule();
+    return this.#bindNow(mod, inst, opts);
+  }
+
+  #bindNow(mod: BindModule, inst: AppInstance, opts: BindOptions): HostBinding {
+    this.#assertAlive();
+    if (this.#instances.get(inst.id) !== inst || inst.state === "terminated") throw new GraftError("E_TARGET_UNAVAILABLE", "the instance is not running on this host");
+    if (inst.mode === "tab") {
+      throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" }, hint: "The tab has a URL of its own." });
+    }
+    this.#assertBindable(inst.appId);
+    const key = mod.bindingKey(mod.resolveMapping(opts));
+    const current = inst.binding as HostBinding | null;
+    if (current?.key === key && current.options.adapter === opts.adapter) return current;
+    const ctx = this.#bindingContext(mod);
+    const binding = inst.attachBinding((bound) => new mod.HostBinding(ctx, bound, opts));
+    this.#bindings.set(binding.key, binding);
+    binding.onReleased(() => {
+      if (this.#bindings.get(binding.key) === binding) this.#bindings.delete(binding.key);
+    });
+    return binding;
+  }
+
+  #assertBindable(appId: AppId): void {
+    const app = this.#manifests.get(appId);
+    if (app && (app.manifest as { routing?: { bindable?: boolean } }).routing?.bindable !== true) {
+      throw new GraftError("E_UNSUPPORTED_OPERATION", appId + " does not support route binding", {
+        detail: { reason: "not-bindable" },
+        hint: 'The app\'s manifest must say "routing": { "bindable": true }.',
+      });
+    }
+  }
+
+  #bindingContext(mod: BindModule): BindingContext {
+    if (this.#bindCtx) return this.#bindCtx;
+    const env = this.#dom.bindEnv?.() ?? (typeof window === "undefined" ? null : mod.browserBindEnv(window));
+    if (!env) throw new GraftError("E_UNSUPPORTED_OPERATION", "this host has no page history to bind to", { detail: { reason: "no-history" } });
+    return (this.#bindCtx = {
+      table: new mod.BindingTable(env),
+      logger: this.#logger,
+      defaultAdapter: () => (this.#historyAdapter ?? mod.historyAdapter)(),
+      // Half the ready timeout: an app without the shim still has time to become ready, mirrored.
+      shimTimeoutMs: this.policy.readyTimeoutMs / 2,
+    });
   }
 
   // —— apps and instances ——
@@ -270,6 +361,26 @@ export class GraftHost {
 
   #open(appId: AppId, container: unknown | null, opts: MountOptions): AppInstance {
     this.#assertAlive();
+    if (opts.bind && opts.route !== undefined) throw new TypeError("mount: a bound instance's route comes from the host URL; leave route out");
+    if (opts.bind && opts.history === "isolated") throw new TypeError('mount: bind and history: "isolated" exclude each other');
+    const before = new Set(this.#instances.keys());
+    const inst = this.#openOrCreate(appId, container, opts);
+    const bind = opts.bind;
+    if (bind || (opts.history === "isolated" && !inst.historyMode)) {
+      const pending = this.#bindModule().then((mod) => {
+        if (bind) return void this.#bindNow(mod, inst, bind);
+        this.#assertBindable(appId);
+        const env = this.#bindingContext(mod).table.env;
+        inst.attachIsolated((bound) => new mod.IsolatedHistory(bound, env, () => inst.route));
+      });
+      // A new instance waits for it before it makes its frame, and does not run unbound when it fails: it crashes.
+      if (!before.has(inst.id)) inst.awaitHistory(pending);
+      else pending.catch((e) => this.#logger.warn("graft: binding " + inst.id + " failed", e));
+    }
+    return inst;
+  }
+
+  #openOrCreate(appId: AppId, container: unknown | null, opts: MountOptions): AppInstance {
     if (opts.instanceId) {
       const existing = this.#instances.get(opts.instanceId);
       if (existing && existing.state !== "terminated") {
@@ -566,6 +677,10 @@ export class GraftHost {
         }
         return d;
       }),
+      bindings: [
+        ...[...this.#bindings.values()].map((b) => b.diagnostics()),
+        ...[...this.#instances.values()].flatMap((i) => i.isolatedDiagnostics() ?? []),
+      ],
       router: stats,
       policy: this.policy,
     };
@@ -684,7 +799,16 @@ export class GraftHost {
 
   /** app.context (docs/design/04 §SDK.4.1), sent in the welcome of each document. */
   #instanceContext(inst: AppInstance): Record<string, unknown> {
-    return { appId: inst.appId, instanceId: inst.id, version: inst.version, params: inst.params, route: inst.route, ...this.#publicContext() };
+    const mode = inst.historyMode;
+    return {
+      appId: inst.appId,
+      instanceId: inst.id,
+      version: inst.version,
+      params: inst.params,
+      route: inst.route,
+      binding: mode ? { mode } : null,
+      ...this.#publicContext(),
+    };
   }
 
   #publicContext() {

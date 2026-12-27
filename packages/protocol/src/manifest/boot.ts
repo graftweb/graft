@@ -30,7 +30,20 @@ export interface BootPolicy {
   corp: boolean;
   /** Insert /__graft/early.js into HTML documents: errors before the app connects reach the host (manifest diagnostics.early). */
   early?: boolean;
+  /** Insert /__graft/history.js into HTML documents: the app can be bound to a host URL (manifest routing.bindable). */
+  history?: boolean;
+  /**
+   * The frame carries the app's CSP in its csp attribute (CSP Embedded Enforcement): a document's own CSP must still
+   * subsume it, so the service worker adds no nonce of its own to it.
+   */
+  embedded?: boolean;
 }
+
+/** Capabilities of a runtime origin, listed in env.json's caps. */
+export const RUNTIME_CAPS = {
+  /** Serves /__graft/history.js and inserts it when the boot policy says history. */
+  history: "history",
+} as const;
 
 /** What /__graft/env.json answers. */
 export interface RuntimeEnv {
@@ -39,6 +52,8 @@ export interface RuntimeEnv {
   version: string;
   contentHash: Hash;
   runtimeVersion: string;
+  /** What this runtime origin can do (RUNTIME_CAPS); absent from runtimes older than route binding. */
+  caps?: string[];
 }
 
 export interface BootPlan {

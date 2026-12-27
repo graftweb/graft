@@ -59,7 +59,9 @@ export type ChannelEvent =
   | { type: "disconnected"; instanceId: InstanceId; reason?: string }
   | { type: "unresponsive"; instanceId: InstanceId; silentMs?: number }
   | { type: "responsive"; instanceId: InstanceId; silentMs?: number }
-  | { type: "diag"; instanceId: InstanceId; items: DiagEntry[] };
+  | { type: "diag"; instanceId: InstanceId; items: DiagEntry[] }
+  /** A window-level history message from the instance's document (route binding); its content is not checked yet. */
+  | { type: "history"; instanceId: InstanceId; data: unknown };
 
 export interface DiagEntry {
   kind: "error" | "unhandledrejection" | "console";
@@ -216,16 +218,26 @@ export interface FramePlan {
   direct: boolean;
   /** The frame's csp attribute: the CSP the browser requires of every document in it (docs/design/01 §6.3). */
   csp?: string;
+  /**
+   * The attribute for the app's documents, when csp is the one for the runtime's loader page (loaderCsp): it takes
+   * csp's place once the loader is ready, before it navigates to the app.
+   */
+  appCsp?: string;
+  /** A direct plan whose frame may meet the loader page anyway (an origin that lost the package): the plan to retry with. */
+  fallback?: FramePlan;
 }
 
 export interface Runtime {
-  plan(app: InstalledApp, opts: { instanceId: InstanceId; version: string; route: string }): Promise<FramePlan>;
+  /** loader: through the runtime's loader page, whatever the delivery hint says. */
+  plan(app: InstalledApp, opts: { instanceId: InstanceId; version: string; route: string; loader?: boolean }): Promise<FramePlan>;
   /** Push the package and activate the service worker of this app's origin (docs/design/01 §11). */
   prewarm(app: InstalledApp): Promise<void>;
   /** Can apps run in frames here? A hidden probe frame on the runtime origin (host.checkRuntime). */
   check?(): Promise<RuntimeCheck>;
   /** The loader of an instance reported that it cannot load the app (E_RUNTIME_UNSUPPORTED, E_STORAGE_QUOTA, ...). */
   onLoadError?(fn: (instanceId: InstanceId, error: import("@graftweb/protocol").GraftError) => void): Unsubscribe;
+  /** The loader of an instance has the package in place and is about to navigate to the app (FramePlan.appCsp). */
+  onLoaderReady?(fn: (instanceId: InstanceId) => void): Unsubscribe;
 }
 
 /**
@@ -262,6 +274,8 @@ export interface Dom {
   /** Move a live frame without reloading it when the browser can (Element.moveBefore); false otherwise. */
   move(frame: FrameLike, container: unknown): boolean;
   remove(frame: FrameLike): void;
+  /** Change a frame's csp attribute: the frame's next navigation requires the new one. */
+  setCsp?(frame: FrameLike, csp: string): void;
   /**
    * Tab mode (host.openTab): open an empty tab, synchronously, from the user's click; null when the browser blocked
    * it. guard: while the tab is open, leaving the host page asks the user first.
@@ -270,6 +284,8 @@ export interface Dom {
   /** The host page's Cross-Origin-Opener-Policy cuts its tabs off (same-origin): tab mode cannot reach them. */
   openerBlocked?(): Promise<boolean>;
   isVisible(frame: FrameLike): boolean;
+  /** What route bindings need of the host page (its history, sessionStorage, user input). */
+  bindEnv?(): import("./bind/env.js").BindEnv;
   now(): number;
   deviceMemory(): number | undefined;
 }

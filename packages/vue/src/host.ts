@@ -29,6 +29,7 @@ import {
   type MountOptions,
   type SubscribeOptions,
 } from "@graftweb/host";
+import type { BindOptions } from "@graftweb/host/bind";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
@@ -140,12 +141,16 @@ export function useHostEvent(name: string, fn: (payload: any, ev: EventContext) 
   onBeforeUnmount(() => sub());
 }
 
+/** What tells two bind options apart, besides the adapter: the options as JSON. */
+const bindKey = (b: BindOptions | undefined) => (b ? JSON.stringify(b, (k, v) => (k === "adapter" || typeof v === "function" ? undefined : v)) : "");
+
 /** Instances whose component unmounted; ended after a tick unless a remount takes them back. */
 const parting = new Map<AppInstance, ReturnType<typeof setTimeout>>();
 
 /**
  * An app instance in a container that fills this element (the counterpart of React's <GraftApp>).
- * Props: appId, params (a change goes to the app), route (controlled), keepAlive, instanceId,
+ * Props: appId, params (a change goes to the app), route (controlled), bind (a host path or query parameter the
+ * app's routes are bound to, while mounted; not with route), history ("isolated"), keepAlive, instanceId,
  * version, autoRestart, title. Events: ready, state-change, route-change, app-error.
  * Slots: fallback (until ready), error({ error, retry }).
  */
@@ -155,6 +160,8 @@ export const GraftApp = defineComponent({
     appId: { type: String, required: true },
     params: { type: Object as PropType<Record<string, JsonValue>>, default: undefined },
     route: { type: String, default: undefined },
+    bind: { type: Object as PropType<BindOptions>, default: undefined },
+    history: { type: String as PropType<"isolated">, default: undefined },
     keepAlive: { type: Boolean, default: false },
     instanceId: { type: String, default: undefined },
     version: { type: String, default: undefined },
@@ -176,10 +183,14 @@ export const GraftApp = defineComponent({
     const state = useInstanceState(instance);
     let restarts = 0;
     let offs: (() => void)[] = [];
+    // Binding changes run in order: a release waits for a bind still loading.
+    let binding: Promise<unknown> = Promise.resolve();
 
     const start = () => {
       const el = container.value;
       if (!el) return;
+      if (props.bind && props.route !== undefined) throw new TypeError("<GraftApp>: a bound app's route comes from the host URL; give bind or route, not both");
+      if (props.bind && props.history) throw new TypeError('<GraftApp>: bind and history="isolated" exclude each other');
       const instanceId = props.instanceId ?? (props.keepAlive ? props.appId : undefined);
       const previous = instance.value;
       let inst: AppInstance;
@@ -196,6 +207,8 @@ export const GraftApp = defineComponent({
         if (props.route !== undefined) opts.route = props.route;
         if (props.keepAlive) opts.keepAlive = true;
         if (props.version !== undefined) opts.version = props.version;
+        if (props.bind) opts.bind = props.bind;
+        if (props.history) opts.history = props.history;
         opts.frame = props.title !== undefined ? { title: props.title } : {};
         inst = host.mount(props.appId, el, opts);
         restarts = 0;
@@ -232,7 +245,12 @@ export const GraftApp = defineComponent({
         inst,
         setTimeout(() => {
           parting.delete(inst);
-          void (keepAlive ? inst.hibernate() : inst.terminate("unmounted"));
+          // A binding follows the component: it ends with it (after a bind still loading), the host URL left as it is.
+          const end = () => {
+            inst.binding?.release();
+            void (keepAlive ? inst.hibernate() : inst.terminate("unmounted"));
+          };
+          void binding.then(end, end);
         }, 0),
       );
     };
@@ -261,6 +279,18 @@ export const GraftApp = defineComponent({
         if (inst && r !== undefined && r !== inst.route) void inst.navigate(r);
       },
     );
+    // Bind options that changed while mounted: bind again (or release). The mount bound the first ones.
+    watch(
+      [() => bindKey(props.bind), () => props.bind?.adapter],
+      () => {
+        const inst = instance.value;
+        if (!inst) return;
+        const bind = props.bind;
+        binding = binding
+          .then<unknown>(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
+          .catch((e: unknown) => emit("app-error", { message: String((e as Error)?.message ?? e) }, inst));
+      },
+    );
     const retry = () => {
       failure.value = undefined;
       restarts = 0;
@@ -278,3 +308,6 @@ export const GraftApp = defineComponent({
       ]);
   },
 });
+
+export { useHostHistoryAdapter } from "./bind.js";
+export type { VueRouterLike } from "./bind.js";

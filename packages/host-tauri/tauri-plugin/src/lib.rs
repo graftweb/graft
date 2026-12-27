@@ -6,6 +6,7 @@
 //! and the capability "graft:default" for the host's window.
 
 mod error;
+mod inject;
 mod protocol;
 mod routes;
 mod store;

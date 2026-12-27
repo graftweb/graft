@@ -62,3 +62,60 @@ describe("<graft-app>", () => {
     expect(only().calls).toEqual(["hibernate"]);
   });
 });
+
+describe("<graft-app> binding", () => {
+  test("bind-* attributes become bind options; changes bind again; removal releases", async () => {
+    const el = document.createElement("graft-app-test") as HTMLElement & { adapter?: unknown };
+    el.setAttribute("app-id", "com.acme.products");
+    el.setAttribute("bind-path", "/products");
+    el.setAttribute("bind-host-params", "lang, utm_*");
+    el.setAttribute("bind-param-prefix", "p.");
+    el.setAttribute("bind-search", "app");
+    el.setAttribute("bind-allow-leave", "");
+    el.setAttribute("bind-host-navigation", "reload");
+    el.setAttribute("route", "/ignored");
+    document.body.append(el);
+    expect(host.mounts[0]!.opts.bind).toEqual({ path: "/products", hostNavigation: "reload", search: "app", paramPrefix: "p.", hostParams: ["lang", "utm_*"], allowLeave: true });
+    expect(host.mounts[0]!.opts.route).toBeUndefined();
+    const adapter = { current: () => ({ pathname: "/", search: "", hash: "" }), navigate() {}, listen: () => () => {} };
+    el.adapter = adapter;
+    await tick();
+    expect(host.binds.at(-1)!.opts.adapter).toBe(adapter);
+    el.removeAttribute("bind-path");
+    el.setAttribute("bind-param", "panel");
+    await tick();
+    expect(host.binds.at(-1)!.opts).toMatchObject({ param: "panel", adapter });
+    expect(host.binds.at(-1)!.opts.hostParams).toBeUndefined();
+    el.removeAttribute("bind-param");
+    await tick();
+    expect(only().binding).toBeNull();
+    // Bound, then removed while the bind is still loading: released after it.
+    el.setAttribute("bind-param", "panel");
+    el.remove();
+    await tick();
+    expect(only().calls.slice(-2)).toEqual(["release:param:panel", "terminate"]);
+    host.binds.length = 0;
+  });
+
+  test("history=isolated goes to mount; a mount that throws is a graft-error", async () => {
+    const el = document.createElement("graft-app-test");
+    el.setAttribute("app-id", "a");
+    el.setAttribute("history", "isolated");
+    document.body.append(el);
+    expect(host.mounts[0]!.opts.history).toBe("isolated");
+    el.remove();
+    const mount = host.mount;
+    host.mount = () => {
+      throw new Error("E_EXISTS: taken");
+    };
+    const bad = document.createElement("graft-app-test");
+    bad.setAttribute("app-id", "b");
+    bad.setAttribute("bind-path", "/x");
+    const errors: string[] = [];
+    bad.addEventListener("graft-error", (e) => errors.push((e as CustomEvent).detail.message));
+    document.body.append(bad);
+    host.mount = mount;
+    expect(errors).toEqual(["E_EXISTS: taken"]);
+  });
+});
+

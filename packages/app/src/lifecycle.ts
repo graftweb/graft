@@ -8,8 +8,14 @@ export type SuspendHook = () => void | Promise<void>;
 export type ResumeHook = (snapshot?: JsonValue) => void;
 /** Return false to keep running the current version for now. */
 export type UpdateHook = (e: { version: string }) => void | boolean | Promise<void | boolean>;
+/** Where a navigation handed to the hook comes from, and the entry's state when it is a bound app's entry. */
+export interface NavigateInfo {
+  /** navigate: the host asked (instance.navigate); host: the host navigated a bound app; traverse: back / forward. */
+  cause: "navigate" | "host" | "traverse";
+  state?: unknown;
+}
 /** Change the app's route in place (a router adapter); the host reloads the app at the route otherwise. */
-export type NavigateHook = (route: string) => void | Promise<void>;
+export type NavigateHook = (route: string, info: NavigateInfo) => void | Promise<void>;
 
 function add<T>(set: Set<T>, fn: T): Unsubscribe {
   set.add(fn);
@@ -109,7 +115,7 @@ export class Lifecycle {
   async #onNavigate(p: { route: string }): Promise<unknown> {
     const nav = this.#navigate;
     if (!nav || typeof p?.route !== "string") return undefined;
-    await nav(p.route);
+    await nav(p.route, { cause: "navigate" });
     return { route: p.route, handled: true };
   }
 

@@ -39,6 +39,13 @@ import { useHostMethod } from "@graftweb/vue/host";
 useHostMethod("erp.getOrder", (id: string) => orders.get(id));
 ```
 
+To tie the app's routes to the host URL, pass `:bind` instead of `:route`, with vue-router's adapter (on a route such as `/products/:rest(.*)*`); see [Route binding](route-binding.md):
+
+```html
+<!-- const adapter = useHostHistoryAdapter(useRouter()), from @graftweb/vue/host -->
+<GraftApp app-id="com.acme.products" keep-alive :bind="{ path: '/products', adapter, hostParams: ['lang'] }" />
+```
+
 Also: `provideGraftHost(host)` (for a host created elsewhere), `useGraftHost()`, `useInstance(appIdOrInstanceId)` → `{ instance, state }` refs, `useInstanceState(instance)`, `useHostEvent(name, fn, opts)`. Events of `<GraftApp>`: `ready`, `state-change`, `route-change`, `app-error`.
 
 ### App
@@ -84,6 +91,19 @@ Plain modules, for Svelte 4 and 5: an action for the host side, stores and funct
                   onCrash: (e, instance) => showRetry(() => instance.resume()) }}
 />
 {#if state !== "ready"}<Skeleton />{/if}
+```
+
+To tie the app's routes to the host URL, pass `bind` instead of `route`. In SvelteKit, bind in the layout of the bound path (`src/routes/products/+layout.svelte`) with SvelteKit's adapter; see [Route binding](route-binding.md):
+
+```svelte
+<script>
+  import { goto, afterNavigate } from "$app/navigation";
+  import { page } from "$app/state";
+  import { graftApp, useHostHistoryAdapter } from "@graftweb/svelte/host";
+  const adapter = useHostHistoryAdapter({ goto, afterNavigate, page });
+</script>
+
+<div style="height: 600px" use:graftApp={{ host, appId: "com.acme.products", keepAlive: true, bind: { path: "/products", adapter } }} />
 ```
 
 The element gets `data-state`; `params` and `route` changes go to the instance; another `appId` or `instanceId` is another instance; removing the element ends it (`keepAlive`: hibernates). Stores: `instanceOf(appIdOrInstanceId)`, `instanceState(instance)`; `onHostEvent(name, fn, opts)`.

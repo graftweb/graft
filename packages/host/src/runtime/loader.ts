@@ -51,6 +51,8 @@ export interface LoaderServiceOptions {
   /** COEP to use for app documents when coi (credentialless where supported). */
   coep?: "credentialless" | "require-corp";
   baselineCsp?: Record<string, string[]>;
+  /** Frames carry the app's CSP in their csp attribute (policy.enforceCsp): the boot policy says so. */
+  enforceCsp?: boolean;
   onError?(caller: Source, report: BootErrorReport): void;
   onReady?(caller: Source, contentHash: string): void;
 }
@@ -108,6 +110,8 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
           csp: buildCsp(grant, opts.hostOrigins, opts.baselineCsp),
           corp: !!opts.coi,
           ...(m.diagnostics.early ? { early: true } : {}),
+          ...(m.routing.bindable ? { history: true } : {}),
+          ...(opts.enforceCsp ? { embedded: true } : {}),
           ...(opts.coi ? { coep: opts.coep ?? "credentialless" } : {}),
         },
         env: { hostOrigins: opts.hostOrigins, appId: index.appId, version: index.version, contentHash: index.contentHash, runtimeVersion: RUNTIME_VERSION },

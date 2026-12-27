@@ -63,7 +63,7 @@
 | E_SERIALIZE | 参数/返回值不可克隆，或 schema 校验失败（detail.issues）|
 | E_REMOTE | 对方处理函数抛出普通 Error（保留 name/message）|
 | E_RESERVED | 注册/定义 `graft.*` |
-| E_EXISTS | 同一实例重名注册方法 |
+| E_EXISTS | 同一实例重名注册方法；路由绑定的路径前缀或参数已被另一实例占用（07 §4.1） |
 | E_INVALID_NAME | 方法/事件名不合正则或超长 |
 | E_BACKPRESSURE | 本地队列/在途上限/速率超出 |
 | E_MESSAGE_TOO_LARGE | 单条消息估算克隆体积超过 Host 上限（`policy.maxMessageBytes`，默认 64 MiB；转移的 buffer 不计；detail: { size, limit }）|
@@ -74,6 +74,7 @@
 | E_CRASHED | 实例 ready 超时或失联（`instance.ready` reject）|
 | E_RUNTIME_UNSUPPORTED | 运行域不可用（`detail.reason`: sw-unavailable / storage-blocked …，01 §9）|
 | E_SINGLE_INSTANCE | 清单 `instances.multiple: false` 且 Host 策略拒绝第二个实例（默认是返回已有实例）|
+| E_UNSUPPORTED_OPERATION | 实例在其模式下不能做这件事：标签页实例的 hibernate / moveTo；路由绑定（07）`detail.reason`：`tab`、`not-bindable`（清单未声明 `routing.bindable`）、`no-history`（Host 没有页面历史）|
 | E_STORAGE_*（NOT_FOUND/EXISTS/NOT_DIR/IS_DIR/NOT_EMPTY/INVALID/DENIED/BUSY/CONFLICT/QUOTA/CLOSED/IO/UNSUPPORTED）| 存储，`detail.errno` 给 POSIX 名（03 定义）|
 
 ## 5. 单位与命名约定
@@ -99,6 +100,7 @@
 | 清单基础字段 | `"$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json"`、`"graft": 1`、`"entry": "/index.html"`（默认） |
 | 清单 diagnostics | `boolean \| { errors?: boolean, console?: boolean, early?: boolean }`：errors 默认 true（SDK 捕获），console 默认 false，early 默认 false（SW 注入 early.js） |
 | 清单 update | `"reload" \| "prompt" \| "next-launch"`；运行中实例收到 `graft.lifecycle.update`（01 §8.1） |
+| 清单 routing | `{ bindable?: boolean }`（默认 false）；其余键按未知键 warning。scope、search、hash 是 Host 的绑定选项，不是清单字段（07 §10.1） |
 | iframe allow | Grant 批准的 `permissions.browser` ∩ `runtime.allow`（Host 上限，默认空） |
 | 存储后端 | `createHost({ storage: webObjectBackend() \| idbBackend() \| memoryBackend() \| tauriBackend({ root }) })`，省略时自动探测（03 §3.4.2） |
 | 单实例 | `instances.multiple: false` → 再次 mount 返回已有实例（容器不同则 moveTo），Host 策略可改为 `E_SINGLE_INSTANCE` |
@@ -110,3 +112,22 @@
 - `policy.sharedStorage` 默认 `"acl"`；未在清单声明的共享域一律拒绝。
 - `useStorageFile` 封装 `file.watch()`，不直接依赖事件名 `graft.fs.change`。
 - 存储写入的转移：标准写法 `f.write(transfer(bytes))`；`f.write(bytes, { transfer: true })` 为存储 API 专有简写（03 §3.5.1）。
+
+## 8. 路由绑定（07）
+
+| 项 | 定稿 |
+|---|---|
+| 绑定方式 | 路径绑定 `bind: { path }`（每页至多一个，嵌套也冲突）、参数绑定 `bind: { param }`（按参数名唯一，可多个）、实例选项 `history: "isolated"`；都要求清单 `routing.bindable` |
+| 绑定选项 | 共用 `adapter, scope, hash, fallback: "mirror" \| "refuse", allowLeave, title, filter(route), hostNavigation: "pop" \| "reload"`；路径绑定另有 `search: "app" \| "host", hostParams, paramPrefix (默认 "app."), trailingSlash: "never" \| "always"`；参数绑定的 `hash` 只能是 `"host"` |
+| 绑定键 | `"path:<规范化的 path>"` / `"param:<参数名>"`；isolated 实例在诊断中为 `"isolated:<instanceId>"` |
+| Host API | `host.mount(appId, el, { bind \| history: "isolated" })`（同步返回实例，绑定错误使实例 crash）；`host.bindings.bind(instance, opts): Promise<Binding>`、`get(key)`、`list()`；`instance.binding`、`instance.historyMode`；`host.diagnostics().bindings` |
+| Binding | `mode, key, instanceId, appId, route, hostUrlFor(route), routeFor(url), release()` |
+| 适配器 | `HostHistoryAdapter { current, navigate(url, { replace, state }), listen(fn), go?, stateful?, dispose? }`；`HostLocation { pathname, search, hash, state? }`；条目 state 中的 `graft`：`GraftEntryState { v: 2, b: { [key]: GraftSlot } }`，`GraftSlot { app, id, route, state?, ref?, scroll?, i }` |
+| 适配器函数 | `@graftweb/host/bind`：`historyAdapter({ observeHostCalls })`、`navigationAdapter()`、`graftStateOf`、`withGraftState`；框架包 `/host`：`useHostHistoryAdapter`（React / Vue / Svelte）、`useNextHistoryAdapter`（React） |
+| URL 映射 | `@graftweb/host/bind` 的 `resolveMapping, bindingKey, mappingsConflict, canonicalRoute, toHostUrl, fromHostUrl, sameRoute` |
+| 窗口级消息 | `{ graft: "history", t }`：App→Host `ready / push / replace / go`，Host→App `pop / sync`；`isHistoryAppMessage` / `isHistoryHostMessage` |
+| 种子 | frame name `graft:<appId>\n<JSON>`：`{ v: 1, route, state? \| ref: true, i, length, host, mode: "host" \| "isolated", seq? }`；`encodeFrameName` / `decodeFrameName` |
+| 运行域 | `/__graft/history.js`；BootPolicy `history`；env.json `caps: ["history"]` |
+| App SDK | `globalThis.__graftHistory`（`v, mode, bound, index, length, onPop(fn, { traverse }), onChange`）；`app.history`、`app.onNavigate(fn, { pop })`、`app.context.binding: { mode: "path" \| "param" \| "isolated" } \| null`；子入口 `@graftweb/app/history` |
+| `<graft-app>` 属性 | `bind-path \| bind-param, bind-host-params, bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-host-navigation, bind-allow-leave, bind-title`；`history="isolated"`；`element.adapter` |
+| 诊断码 | `stale-ack, rate-limited, unattended-push, out-of-scope, filtered, invalid-route, too-large, state-dropped, slot-mismatch, late-document, go-clamped, message-flood, history-shim-missing, seed-missing, host-navigation-failed`（07 §9.8） |

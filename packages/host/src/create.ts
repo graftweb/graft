@@ -118,11 +118,13 @@ export function capRuntime(runtime: Runtime, caps: { sandbox?: string; allow?: s
     plan: async (app, o) => capPlan(await runtime.plan(app, o), caps),
     ...(runtime.check ? { check: () => runtime.check!() } : {}),
     ...(runtime.onLoadError ? { onLoadError: (fn: Parameters<NonNullable<Runtime["onLoadError"]>>[0]) => runtime.onLoadError!(fn) } : {}),
+    ...(runtime.onLoaderReady ? { onLoaderReady: (fn: Parameters<NonNullable<Runtime["onLoaderReady"]>>[0]) => runtime.onLoaderReady!(fn) } : {}),
   };
 }
 
 export function capPlan(plan: FramePlan, caps: { sandbox?: string; allow?: string }): FramePlan {
   const out = { ...plan };
+  if (plan.fallback) out.fallback = capPlan(plan.fallback, caps);
   if (caps.sandbox !== undefined) {
     const allowed = new Set(caps.sandbox.split(/\s+/).filter(Boolean));
     out.sandbox = plan.sandbox

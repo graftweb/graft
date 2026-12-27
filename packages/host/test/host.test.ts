@@ -711,6 +711,92 @@ describe("tab mode", () => {
     expect(inst.state).toBe("crashed");
   });
 
+  test("the loader's ready gives the frame the app's csp attribute back; a refused direct load starts over through the loader", async () => {
+    vi.useFakeTimers();
+    try {
+      let ready: ((id: string) => void) | undefined;
+      const set: string[] = [];
+      const via = { src: "https://a.run.test/__graft/init?to=%2F", origin: "https://a.run.test", sandbox: "allow-scripts", allow: "", name: "graft:a", direct: false, csp: "script-src 'self'", appCsp: "script-src 'strict-dynamic' 'nonce-n'" };
+      const start = async (direct: boolean) => {
+        const rt: Runtime = {
+          ...runtime,
+          plan: async () => (direct ? { ...via, src: "https://a.run.test/", direct: true, csp: via.appCsp, fallback: via } : via),
+          onLoaderReady: (fn) => ((ready = fn), () => (ready = undefined)),
+        };
+        const dom = Object.assign(fakeDom(), { setCsp: (_f: FrameLike, csp: string) => void set.push(csp) });
+        const host = await createHostWith(
+          { logger: silent, policy: { readyTimeoutMs: 10_000 } },
+          { router: () => new FakeRouter(), registry: Object.assign(new FakeRegistry(), { apps: new Map([["a", app("a")]]) }) as unknown as Registry, runtime: rt, storage: {} as HostStorage, dom },
+        );
+        const inst = host.mount("a", "box");
+        await vi.advanceTimersByTimeAsync(0);
+        return { dom, inst };
+      };
+      const cold = await start(false);
+      expect(cold.dom.frames.map((f) => f.src)).toEqual([via.src]);
+      ready!(cold.inst.id);
+      expect(set).toEqual([via.appCsp]);
+      const warm = await start(true);
+      expect(warm.dom.frames.map((f) => f.src)).toEqual(["https://a.run.test/"]);
+      // Nothing heard from the frame (the loader page met the app's attribute and was refused): via the loader.
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(warm.dom.frames.map((f) => f.src)).toEqual([via.src]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a running instance whose new document says nothing under the app's attribute loads again through the loader", async () => {
+    vi.useFakeTimers();
+    try {
+      const via = { src: "https://a.run.test/__graft/init?to=%2F", origin: "https://a.run.test", sandbox: "allow-scripts", allow: "", name: "graft:a", direct: false, csp: "script-src 'self'", appCsp: "script-src 'strict-dynamic' 'nonce-n'" };
+      const asked: (boolean | undefined)[] = [];
+      const rt: Runtime = {
+        ...runtime,
+        plan: async (_a, o) => (asked.push(o.loader), o.loader ? via : { ...via, src: "https://a.run.test/", direct: true, csp: via.appCsp, fallback: via }),
+      };
+      class LoadingFrame extends FakeFrame {
+        load?: () => void;
+        addEventListener(_t: string, fn: () => void) { this.load = fn; }
+        removeEventListener() {}
+      }
+      const dom = Object.assign(fakeDom(), { createFrame(plan: { src: string }) { const fr = new LoadingFrame(plan.src); dom.frames.push(fr); return fr; } });
+      const router = new FakeRouter();
+      const host = await createHostWith(
+        { logger: silent, policy: { readyTimeoutMs: 6000 } },
+        { router: () => router, registry: Object.assign(new FakeRegistry(), { apps: new Map([["a", app("a")]]) }) as unknown as Registry, runtime: rt, storage: {} as HostStorage, dom },
+      );
+      const inst = host.mount("a", "box");
+      await vi.advanceTimersByTimeAsync(0);
+      const first = dom.frames[0] as LoadingFrame;
+      router.boot(inst.id);
+      first.load!();
+      await inst.ready;
+      // The app reloads itself and says hello again (before or after its load event): nothing to do.
+      router.boot(inst.id);
+      first.load!();
+      first.load!();
+      router.boot(inst.id);
+      await vi.advanceTimersByTimeAsync(7000);
+      expect(dom.frames).toEqual([first]);
+      // A document of its own without the SDK, its channel still there (a PDF): left alone.
+      first.load!();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(dom.frames).toEqual([first]);
+      // A document that says nothing, its channel gone (the loader page, refused): through the loader. The router may
+      // learn that the channel went away only after the load.
+      first.load!();
+      router.channel(inst.id, { type: "disconnected", instanceId: inst.id, docSeq: 3 } as never);
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(dom.frames).toEqual([first]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(asked).toEqual([undefined, true]);
+      expect(dom.frames.map((fr) => fr.src)).toEqual([via.src]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("checkRuntime probes once per host; without a probe the runtime is fine", async () => {
     const { host } = await setup([app("a")]);
     await expect(host.checkRuntime()).resolves.toEqual({ frame: "ok" });

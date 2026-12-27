@@ -2,7 +2,7 @@
  * The Graft plugin for Vite (docs/design/04 §SDK.7.4): graft.json, a simulated host
  * at /__graft/dev during development, and a .graft package after build.
  */
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -13,7 +13,7 @@ import { buildCsp, embeddedCsp, requestedGrant } from "@graftweb/host/internal";
 import { formatIssues } from "@graftweb/pack";
 import { packDirectory } from "@graftweb/pack/node";
 import { validateManifest } from "@graftweb/protocol/manifest";
-import { isDocumentType } from "@graftweb/runtime/node";
+import { injectScripts, isDocumentType, type InjectOptions } from "@graftweb/runtime/node";
 import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";
 
@@ -38,7 +38,34 @@ export interface GraftPluginOptions {
      * dev host page.
      */
     appOrigin?: "subdomain" | "same";
+    /**
+     * Bind the app's routes to the simulated host's URL (docs/design/07), as a host page would: a path such as "/app"
+     * puts the simulated host at /__graft/dev/app/**, with the app's route after it; { param: "panel" } keeps it at
+     * /__graft/dev and carries the route in ?panel=. The other bind options (hostParams, search, hash, scope, …) may
+     * be given too. Needs routing.bindable in the manifest. The log shows every history message.
+     */
+    bind?: string | DevBindOptions;
   };
+}
+
+/** bind options of the simulated host, without the adapter (it uses historyAdapter()). */
+export type DevBindOptions =
+  | { path: string; scope?: string; search?: "app" | "host"; hash?: "app" | "host"; hostParams?: string[]; paramPrefix?: string; trailingSlash?: "never" | "always"; fallback?: "mirror" | "refuse"; hostNavigation?: "pop" | "reload"; title?: boolean }
+  | { param: string; scope?: string; hash?: "app" | "host"; fallback?: "mirror" | "refuse"; hostNavigation?: "pop" | "reload"; title?: boolean };
+
+const DEV_PATH = "/__graft/dev";
+
+/** The simulated host's bind options: a path binding lives below /__graft/dev. */
+function devBind(bind: string | DevBindOptions | undefined): DevBindOptions | undefined {
+  if (bind === undefined) return undefined;
+  const o: DevBindOptions = typeof bind === "string" ? { path: bind } : { ...bind };
+  if ("path" in o) {
+    let p = o.path;
+    while (p.endsWith("/")) p = p.slice(0, -1);
+    if (!p.startsWith("/") || p.startsWith("//")) throw new Error(`[graft] dev.bind: "${o.path}" must be a path such as "/app"`);
+    o.path = DEV_PATH + p;
+  }
+  return o;
 }
 
 const DEV_HOST_URL = "/__graft/dev-host.js";
@@ -53,14 +80,23 @@ const here = dirname(fileURLToPath(import.meta.url));
 interface AppPolicy {
   frame: { sandbox: string; allow: string; csp: string };
   csp(hostOrigins: string[]): string;
+  /** The runtime's scripts in the app's HTML documents, as the service worker inserts them. */
+  inject: InjectOptions;
 }
 
 function appPolicy(manifest: Record<string, unknown>): AppPolicy | undefined {
   const v = validateManifest(manifest);
   if (!v.ok) return undefined;
-  const grant = requestedGrant(v.manifest);
-  return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts) };
+  const m = v.manifest;
+  const grant = requestedGrant(m);
+  // The dev host's frame carries the csp attribute too.
+  const inject = { history: m.routing.bindable ? (m.routes.mode === "static" ? "mpa" : "spa") : undefined, early: m.diagnostics.early, embedded: true } as const;
+  return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts), inject };
 }
+
+/** The runtime's scripts the dev server serves to the app, from @graftweb/runtime's built site. */
+const RUNTIME_SCRIPTS = new Set(["/__graft/history.js", "/__graft/early.js"]);
+
 
 /** A request for the app's own origin, {app}.localhost: the dev host's origin is the same name without its first label. */
 function devHostOf(req: IncomingMessage, https: boolean): string | undefined {
@@ -107,6 +143,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
   let resolved: ResolvedAppManifest;
   let policy: AppPolicy | undefined;
   const devHost = options.dev?.host !== false;
+  const bind = devBind(options.dev?.bind);
 
   const stubsFile = (root: string): string | undefined => {
     const names = options.dev?.stubs ? [options.dev.stubs] : ["graft.dev.ts", "graft.dev.js", "graft.dev.mjs"];
@@ -138,6 +175,14 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         c.logger.warn(`[graft] base is "${c.base}": a Graft app is served at the root of its origin; use base "/" or "./".`);
       }
     },
+    transformIndexHtml: {
+      order: "post",
+      handler(html) {
+        if (config.command !== "serve" || !policy) return undefined;
+        // The policy's own nonce where it needs one: the frame enforces the policy, so no other nonce is added.
+        return injectScripts(html, policy.csp([]), policy.inject, () => "")?.html;
+      },
+    },
     buildStart() {
       if (!resolved.ok) this.error("graft.json is not valid:\n" + formatIssues(resolved.issues.filter((i) => i.severity === "error")));
     },
@@ -157,7 +202,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         return [
           `import { startDevHost } from ${JSON.stringify(client)};`,
           stubs ? `import * as stubs from ${JSON.stringify(stubs)};` : "const stubs = {};",
-          `await startDevHost({ ...${JSON.stringify({ manifest: resolved.manifest, appOrigin: options.dev?.appOrigin ?? "subdomain", frame: policy?.frame })}, stubs: stubs.default ?? stubs });`,
+          `await startDevHost({ ...${JSON.stringify({ manifest: resolved.manifest, appOrigin: options.dev?.appOrigin ?? "subdomain", frame: policy?.frame, ...(bind ? { bind } : {}) })}, stubs: stubs.default ?? stubs });`,
           "",
         ].join("\n");
       }
@@ -173,10 +218,25 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
           const origin = hostOrigin ?? `${https ? "https" : "http"}://${req.headers.host}`;
           res.setHeader("Content-Type", "application/json");
           res.setHeader("Cache-Control", "no-store");
-          res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev" }));
+          res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev", caps: ["history"] }));
           return;
         }
-        if (devHost && !hostOrigin && (url === "/__graft/dev" || url === "/__graft/dev/")) {
+        if (url && RUNTIME_SCRIPTS.has(url)) {
+          let body: Buffer;
+          try {
+            body = readFileSync(require.resolve("@graftweb/runtime/site" + url));
+          } catch {
+            res.statusCode = 404;
+            res.end("@graftweb/runtime is not built");
+            return;
+          }
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.end(body);
+          return;
+        }
+        const bound = !!bind && "path" in bind && !!url && (url === bind.path || url.startsWith(bind.path + "/"));
+        if (devHost && !hostOrigin && (url === DEV_PATH || url === DEV_PATH + "/" || bound)) {
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.end(devHostPage(String(resolved.manifest.name ?? resolved.manifest.id ?? "App")));
           return;
@@ -188,7 +248,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         server.printUrls = () => {
           print();
           const url = server.resolvedUrls?.local[0];
-          if (url) config.logger.info(`  ➜  Graft dev host: ${new URL("__graft/dev", url).href}`);
+          if (url) config.logger.info(`  ➜  Graft dev host: ${new URL(bind && "path" in bind ? bind.path.slice(1) : "__graft/dev", url).href}`);
         };
       }
     },

@@ -74,6 +74,14 @@ Path patterns (`routes.exclude`, rewrite sources, header sources) become regular
 | `isolation` | `"app"`: instances share an origin; `"instance"`: an origin per instance | `"app"` |
 | `diagnostics` | `true`, `false`, or `{ errors, console, early }`: report uncaught errors (default on), `console.error/warn` (off), errors before `connect()` (off; the service worker injects a small script) | `{ errors: true }` |
 
+## Routing
+
+| Field | | Default |
+|---|---|---|
+| `routing.bindable` | a host may bind the app's routes to its own URL: the service worker inserts the history script into the app's HTML documents, single-page and multi-page alike. How, and whether, the app is bound is the host's choice; see [Route binding](route-binding.md) | `false` |
+
+Other fields under `routing` are reported as unknown. `scope`, `search` and `hash` are not manifest fields: the host sets them when it binds the app.
+
 ## Checking
 
 `host.apps.validate(source)`, `checkPackage(files)` from `@graftweb/pack` and `graft check <dir>` run the same checks as install. Each issue has a `severity`, a `path` (such as `routes.fallback`), a `code`, a `message` and usually a `hint`. Unknown fields are kept and reported as warnings.

@@ -3,6 +3,7 @@ import { BOOT_METHODS } from "@graftweb/protocol";
 import type { Source } from "@graftweb/protocol";
 import { createRegistry, memoryContentStore, requestedGrant } from "../src/registry/index.js";
 import { RUNTIME_VERSION, buildCsp, embeddedCsp, createLoaderService, memoryHints, originKey, swRuntime } from "../src/runtime/index.js";
+import { loaderCsp } from "../src/runtime/csp.js";
 
 const files = { "graft.json": JSON.stringify({ graft: 1, id: "com.acme.app", version: "1.0.0", csp: { "connect-src": ["https://api.acme.com"] }, permissions: { browser: ["camera"], popups: false } }), "index.html": "<p>x</p>" };
 
@@ -45,6 +46,13 @@ describe("runtime provider", () => {
     expect(required).not.toMatch(/frame-ancestors|base-uri|form-action/);
     expect(csp.startsWith(required)).toBe(true);
   });
+
+  test("loaderCsp: script lists without nonces, hashes and 'strict-dynamic', with 'self'", () => {
+    expect(loaderCsp("default-src 'self'; script-src 'self' blob:; connect-src 'self'")).toBeNull();
+    expect(loaderCsp("default-src 'self'; script-src 'self' 'strict-dynamic' 'nonce-a' 'sha256-b'; connect-src 'self'")).toBe("default-src 'self'; script-src 'self'; connect-src 'self'");
+    expect(loaderCsp("default-src 'nonce-a'; script-src-elem 'strict-dynamic'")).toBe("default-src 'self'; script-src-elem 'self'");
+    expect(loaderCsp("script-src 'none' 'sha384-x' https://cdn.example")).toBe("script-src 'self' https://cdn.example");
+  });
 });
 
 describe("loader service", () => {
@@ -69,6 +77,7 @@ describe("loader service", () => {
     expect(plan).toMatchObject({ appId: "com.acme.app", version: "1.0.0", entry: "/index.html", env: { hostOrigins: ["https://erp.example"] } });
     expect(plan.policy.csp).toContain("https://api.acme.com");
     expect(plan.policy.corp).toBe(false);
+    expect(plan.policy.history).toBeUndefined();
     const h = plan.files["/index.html"]!.h;
     const [b] = (await svc.methods[BOOT_METHODS.blobs]!([h], { caller: me })) as Blob[];
     expect(await b!.text()).toBe("<p>x</p>");
@@ -76,6 +85,24 @@ describe("loader service", () => {
     expect(hints.get(await runtime.originFor("com.acme.app"))).toBe(plan.contentHash);
     expect(ready).toEqual([plan.contentHash]);
     expect((await registry.get("com.acme.app"))!.contentHash).toBe(plan.contentHash);
+  });
+
+  test("a bindable app's documents get the history shim", async () => {
+    const { svc, registry } = await setup();
+    await registry.install({ files: { ...files, "graft.json": JSON.stringify({ ...JSON.parse(files["graft.json"]), version: "1.1.0", routing: { bindable: true } }) } });
+    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graftweb/protocol").BootPlan;
+    expect([plan.version, plan.policy.history, plan.policy.embedded]).toEqual(["1.1.0", true, undefined]);
+  });
+
+  test("frames that enforce the CSP say so in the boot policy", async () => {
+    const registry = createRegistry({ store: memoryContentStore() });
+    await registry.install({ files });
+    const svc = createLoaderService({
+      registry, runtime: swRuntime({ origin: "https://{app}.run.example" }), hints: memoryHints(), hostOrigins: ["https://erp.example"], enforceCsp: true,
+      resolve: (c) => (c.kind === "app" && c.instanceId === "i1" ? { appId: "com.acme.app" } : undefined),
+    });
+    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graftweb/protocol").BootPlan;
+    expect(plan.policy.embedded).toBe(true);
   });
 
   test("refuses other callers and files outside the plan", async () => {

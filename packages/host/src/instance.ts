@@ -23,6 +23,11 @@ import {
 } from "./deps.js";
 import type { ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
+import { safeRoute } from "./runtime/provider.js";
+import type { BoundInstance, HostBinding, NavigateInfo } from "./bind/binding.js";
+import type { IsolatedHistory } from "./bind/isolated.js";
+import type { Binding } from "./bind/types.js";
+import { FRAME_NAME_PREFIX, type HistoryHostMessage } from "@graftweb/protocol";
 
 /** docs/design/04 §SDK.3.4 */
 export type InstanceState = "loading" | "booting" | "ready" | "hibernated" | "crashed" | "terminated";
@@ -39,7 +44,12 @@ export interface InstanceTimings {
   loaderConnected?: number;
   appConnected?: number;
   appReady?: number;
+  /** The history shim of a bound or isolated app said ready. An app without the SDK is ready without appConnected. */
+  shimReady?: number;
 }
+
+/** After the shim's ready, and after each load event of the frame since, how long the host waits for the SDK's hello. */
+const SDK_GRACE_MS = 1_000;
 
 export interface AppRuntimeError extends DiagEntry {
   instanceId: InstanceId;
@@ -54,7 +64,8 @@ export interface WatchdogReport {
 export interface LocalEvents {
   state: (state: InstanceState, prev: InstanceState) => void;
   error: (e: AppRuntimeError) => void;
-  navigate: (route: string) => void;
+  /** The app's route changed: info.kind says how; info.hostUrl is the host URL a binding wrote for it (else null). */
+  navigate: (route: string, info: NavigateInfo) => void;
   title: (title: string) => void;
   /** The app's document left a ping unanswered for policy.watchdog.timeoutMs. */
   unresponsive: (e: WatchdogReport) => void;
@@ -139,6 +150,18 @@ export class AppInstance {
   #version: string;
   #pinnedVersion: string | undefined;
   #frame: FrameLike | null = null;
+  /** The plan of the current frame: its app attribute comes back when the loader is ready (FramePlan.appCsp). */
+  #plan: FramePlan | null = null;
+  /** Documents that announced themselves (hello, the shim's ready or arrival), and how many there were at the last load. */
+  #docStarts = 0;
+  #docStartsAtLoad = 0;
+  /** The last load had no announcement before it: the next one is its document's. */
+  #docAwaited = false;
+  /** The SDK's channel went away and no document connected since: what a refused document follows. */
+  #channelLost = false;
+  #docTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The next start goes through the runtime's loader page. */
+  #viaLoader = false;
   #container: unknown | null = null;
   #attrs: FrameAttributes;
   #boot = new Deferred();
@@ -155,6 +178,17 @@ export class AppInstance {
   #attached = false;
   #tab: TabLike | null;
   #tabPoll: ReturnType<typeof setInterval> | undefined;
+  #binding: HostBinding | null = null;
+  #isolated: IsolatedHistory | null = null;
+  #origin = "";
+  #offLoad: (() => void) | undefined;
+  /** A binding or isolated history still loading: the frame waits for it. */
+  #historyReady: Promise<void> | null = null;
+  /** The shim said ready and no SDK said hello yet. */
+  #sdkWait = false;
+  #sdkTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Ready without the SDK: no app channel to lose. */
+  #noSdk = false;
 
   /** @internal host.mount() and host.launch() make instances. */
   constructor(env: InstanceEnv, init: InstanceInit) {
@@ -169,6 +203,108 @@ export class AppInstance {
     this.#attrs = init.frame ?? {};
     this.#tab = init.tab ?? null;
     this.lastActive = env.dom.now();
+  }
+
+  /** The host path or query parameter the instance is bound to (docs/design/07), or null. */
+  get binding(): Binding | null {
+    return this.#binding;
+  }
+
+  /** How the instance's history works: bound ("path", "param"), "isolated", or null (the app's frame keeps its own entries). */
+  get historyMode(): "path" | "param" | "isolated" | null {
+    return this.#binding?.mode ?? (this.#isolated ? "isolated" : null);
+  }
+
+  /** @internal host.diagnostics() of an isolated instance. */
+  isolatedDiagnostics(): import("./bind/binding.js").BindingDiagnostics | null {
+    return this.#isolated?.diagnostics(this) ?? null;
+  }
+
+  /** @internal The binding code is loading: the next frame waits for it; when it fails, the boot crashes. */
+  awaitHistory(p: Promise<void>): void {
+    // A failure stays until a boot sees it: the instance must not start unbound.
+    const ready = p.then(() => {
+      if (this.#historyReady === ready) this.#historyReady = null;
+    });
+    ready.catch(() => {});
+    this.#historyReady = ready;
+  }
+
+  /** @internal history: "isolated". */
+  attachIsolated(make: (inst: BoundInstance) => IsolatedHistory): void {
+    if (this.#tab) throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" } });
+    this.#isolated = make(this.#bound());
+    if (this.#frame) this.#setFrameName(this.#isolated.frameName());
+  }
+
+  /** @internal host.bindings.bind attaches a binding; its release detaches it. */
+  attachBinding(make: (inst: BoundInstance) => HostBinding): HostBinding {
+    if (this.#tab) throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" } });
+    const old = this.#binding;
+    let b: HostBinding;
+    try {
+      b = make(this.#bound());
+    } catch (e) {
+      // In the way of its own new binding (a nested path): it goes first. Any other failure keeps it.
+      if (!old || !(e instanceof GraftError) || e.code !== "E_EXISTS" || (e.detail as { holder?: { instanceId?: string } })?.holder?.instanceId !== this.id) throw e;
+      old.release();
+      b = make(this.#bound());
+    }
+    if (old && this.#binding === old) old.release();
+    this.#binding = b;
+    this.#isolated = null;
+    b.onReleased(() => {
+      if (this.#binding !== b) return;
+      this.#binding = null;
+      this.#setFrameName(FRAME_NAME_PREFIX + this.appId);
+    });
+    this.route = b.route;
+    if (this.#frame) {
+      // Bound while running: the next document starts bound; a shim waiting in the current one gets the seed now.
+      this.#setFrameName(b.frameName());
+      b.frameCreated();
+      b.frameLoaded();
+    }
+    return b;
+  }
+
+  #bound(): BoundInstance {
+    return {
+      id: this.id,
+      appId: this.appId,
+      postHistory: (msg: HistoryHostMessage) => {
+        const w = this.#frame?.contentWindow as { postMessage?(m: unknown, origin: string): void } | null | undefined;
+        if (!w?.postMessage || !this.#origin) return false;
+        try {
+          w.postMessage(msg, this.#origin);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      setFrameName: (name) => this.#setFrameName(name),
+      replaceLocation: (route) => this.#replaceLocation(route),
+      routed: (route, info) => {
+        this.route = route;
+        this.#fire("navigate", route, info);
+      },
+    };
+  }
+
+  #setFrameName(name: string): void {
+    if (this.#frame) (this.#frame as { name?: string }).name = name;
+  }
+
+  /** Load a route in the frame in place: no history entry, unlike setting src (docs/design/07 §9.6). */
+  #replaceLocation(route: string): boolean {
+    const w = this.#frame?.contentWindow as { location?: { replace(url: string): void } } | null | undefined;
+    if (!w?.location || !this.#origin) return false;
+    try {
+      w.location.replace(this.#origin + safeRoute(route));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** "tab": the app runs in a tab of its own (host.openTab), without a frame; it cannot hibernate or move. */
@@ -283,12 +419,34 @@ export class AppInstance {
     try {
       app = await this.#env.getApp(this.appId);
       if (gen !== this.#generation) return;
+      if (this.#historyReady) {
+        try {
+          await this.#historyReady;
+        } catch (e) {
+          throw e instanceof GraftError
+            ? e
+            : new GraftError("E_UNSUPPORTED_OPERATION", "the instance could not be bound: " + (e instanceof Error ? e.message : String(e)), { cause: e, detail: { reason: "invalid-options" } });
+        }
+        if (gen !== this.#generation) return;
+        this.#historyReady = null;
+      }
       this.#version = this.#pinnedVersion ?? app.activeVersion;
+      if ((this.#binding || this.#isolated) && (app.manifest as { routing?: { bindable?: boolean } }).routing?.bindable !== true) {
+        this.#binding?.release();
+        this.#isolated = null;
+        throw new GraftError("E_UNSUPPORTED_OPERATION", this.appId + " does not support route binding", {
+          detail: { reason: "not-bindable" },
+          hint: 'The app\'s manifest must say "routing": { "bindable": true }.',
+        });
+      }
+      if (this.#binding) this.route = this.#binding.route;
       if (this.#tab) {
         await this.#startTab(this.#tab, app, gen);
         return;
       }
-      const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route });
+      const viaLoader = this.#viaLoader;
+      this.#viaLoader = false;
+      const plan = await this.#env.runtime.plan(app, { instanceId: this.id, version: this.#version, route: this.route, ...(viaLoader ? { loader: true } : {}) });
       if (gen !== this.#generation) return;
       this.#mountFrame(plan, app.name, container);
       this.#armReadyTimer();
@@ -297,7 +455,8 @@ export class AppInstance {
         if (gen !== this.#generation || this.#state !== "loading" || this.#timings.loaderConnected !== undefined || this.#timings.appConnected !== undefined) return;
         this.#env.logger.warn("graft: instance " + this.id + " heard nothing from its frame; loading it again");
         this.#unmountFrame("retry");
-        this.#mountFrame(plan, app.name, container);
+        // A direct load that met the loader page under the app's attribute was refused: through the loader this time.
+        this.#mountFrame(plan.fallback ?? plan, app.name, container);
       }, this.#env.policy.readyTimeoutMs * HELLO_RETRY_SHARE);
     } catch (e) {
       if (gen === this.#generation) this.#crash(e instanceof GraftError ? e : new GraftError("E_RUNTIME_UNREACHABLE", String(e), { cause: e }));
@@ -305,8 +464,27 @@ export class AppInstance {
   }
 
   #mountFrame(plan: FramePlan, name: string, container: unknown | null): void {
-    const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? name });
+    // The seed goes into the frame name before the frame is in the document: the shim reads it before the app's router starts.
+    const history = this.#binding ?? this.#isolated;
+    const frame = this.#env.dom.createFrame(history ? { ...plan, name: history.frameName() } : plan, { ...this.#attrs, title: this.#attrs.title ?? name });
     this.#frame = frame;
+    this.#plan = plan;
+    // A new frame: announcements of the one before are not its documents'.
+    this.#docStartsAtLoad = this.#docStarts;
+    this.#docAwaited = false;
+    this.#channelLost = false;
+    this.#origin = plan.origin;
+    if (hasLoadEvents(frame)) {
+      const onLoad = () => {
+        this.#watchDocument(frame);
+        this.#binding?.frameLoaded();
+        // The document may still have been loading its scripts: the SDK's hello can come later than the shim's ready.
+        if (this.#sdkWait) this.#waitForSdk();
+      };
+      frame.addEventListener("load", onLoad);
+      this.#offLoad = () => frame.removeEventListener("load", onLoad);
+    }
+    this.#binding?.frameCreated();
     this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
     // An iframe has a contentWindow only once it is in the document; its hello comes later, in another task.
     this.#env.dom.place(frame, container);
@@ -324,6 +502,8 @@ export class AppInstance {
   }
 
   #unmountFrame(reason: string): void {
+    this.#offLoad?.();
+    this.#offLoad = undefined;
     this.#offChannel?.();
     this.#offChannel = undefined;
     if (this.#attached) {
@@ -368,6 +548,44 @@ export class AppInstance {
     this.#crash(err);
   }
 
+  /**
+   * A new document of a running instance whose frame has the app's csp attribute (FramePlan.appCsp, fallback): when the
+   * runtime origin lost the package, the document is the loader page, which Chromium refuses under that attribute.
+   * Nothing announces itself then (no hello, no shim): the instance loads again through the loader, sooner than the
+   * ready timer a lost SDK channel arms.
+   */
+  #watchDocument(frame: FrameLike): void {
+    const started = this.#docStarts > this.#docStartsAtLoad;
+    this.#docStartsAtLoad = this.#docStarts;
+    this.#docAwaited = !started;
+    const p = this.#plan;
+    // Only documents after the instance was ready once: the first is the hello retry's.
+    if (started || this.#timings.appReady === undefined || !(p?.appCsp || p?.fallback)) return;
+    clearTimeout(this.#docTimer);
+    this.#docTimer = setTimeout(() => {
+      // An app with the SDK whose channel is still there shows a document of its own without the SDK: left alone. (The
+      // router may learn that the channel went away only on this load, or later: so it is asked now.)
+      if (this.#frame !== frame || !this.live || (!this.#noSdk && !this.#channelLost)) return;
+      this.#env.logger.warn("graft: instance " + this.id + ": the frame's new document said nothing; loading it again through the runtime's loader");
+      this.#viaLoader = true;
+      void this.reload().catch(() => undefined);
+    }, this.#env.policy.readyTimeoutMs * HELLO_RETRY_SHARE);
+  }
+
+  #docStarted(): void {
+    this.#docStarts++;
+    if (!this.#docAwaited) return;
+    // The document of the last load (its announcement came after the load event).
+    this.#docAwaited = false;
+    this.#docStartsAtLoad = this.#docStarts;
+    clearTimeout(this.#docTimer);
+  }
+
+  /** The loader has the package and navigates to the app next: the frame's attribute becomes the app's. */
+  loaderReady(): void {
+    if (this.#frame && this.#plan?.appCsp) this.#env.dom.setCsp?.(this.#frame, this.#plan.appCsp);
+  }
+
   /** Bring the app to the user: its tab (tab mode) or its frame. */
   focus(): void {
     if (this.#tab) this.#tab.focus();
@@ -396,10 +614,15 @@ export class AppInstance {
   #channel(ev: ChannelEvent): void {
     switch (ev.type) {
       case "connected":
+        this.#docStarted();
+        this.#channelLost = false;
         if (ev.role === "loader") {
           this.#mark("loaderConnected");
         } else {
           this.#mark("appConnected");
+          this.#noSdk = false;
+          this.#sdkWait = false;
+          clearTimeout(this.#sdkTimer);
           if (this.#state === "loading" || this.#state === "ready") {
             // A new document (first load, or a full-page navigation of a ready app).
             if (this.#state === "ready") this.#armReadyTimer();
@@ -408,8 +631,10 @@ export class AppInstance {
         }
         break;
       case "disconnected":
+        this.#channelLost = true;
         // A document went away; a navigation brings a new one with a new hello. If none comes, the ready timer fires.
-        if (this.#state === "ready") {
+        // An app ready without the SDK has no channel: what went away was its loader's.
+        if (this.#state === "ready" && !this.#noSdk) {
           this.#setState("booting");
           this.#armReadyTimer();
         }
@@ -426,7 +651,41 @@ export class AppInstance {
       case "diag":
         for (const entry of ev.items) this.reportDiag(entry);
         break;
+      case "history": {
+        const h = this.#binding ?? this.#isolated;
+        if (!h) break;
+        const t = (ev.data as { t?: unknown; arrived?: unknown } | null)?.t;
+        if (t === "ready" || (t === "push" && (ev.data as { arrived?: unknown }).arrived === true)) this.#docStarted();
+        h.receive(ev.data);
+        // ready, or the push a new document of a multi-page app sends first.
+        this.#shimReady();
+        break;
+      }
     }
+  }
+
+  /**
+   * A bound app's document runs (its history shim said ready). An app may run without the SDK: if no hello comes in a
+   * moment, nor in a moment after a load event of the frame, it is ready as it is. (Where the shim's message arrives
+   * after the load event, as in WebKit, the document has loaded already.)
+   */
+  #shimReady(): void {
+    if (this.#state !== "loading" || this.#timings.appConnected !== undefined || this.#sdkWait) return;
+    this.#mark("shimReady");
+    // The document is there: loading it again would not help.
+    clearTimeout(this.#helloTimer);
+    this.#sdkWait = true;
+    this.#waitForSdk();
+  }
+
+  #waitForSdk(): void {
+    clearTimeout(this.#sdkTimer);
+    this.#sdkTimer = setTimeout(() => {
+      this.#sdkWait = false;
+      if (this.#state !== "loading" || this.#timings.appConnected !== undefined) return;
+      this.#noSdk = true;
+      this.markReady();
+    }, SDK_GRACE_MS);
   }
 
   /** The app called app.ready(). */
@@ -446,20 +705,27 @@ export class AppInstance {
   }
 
   reportRoute(route: string): void {
+    // A bound app's route comes from the host URL; its SDK's reports only count when the binding mirrors them.
+    if (this.#binding) return this.#binding.appReported(route);
     if (route === this.route) return;
     this.route = route;
-    this.#fire("navigate", route);
+    this.#fire("navigate", route, { kind: "push", hostUrl: null });
   }
   reportTitle(title: string): void {
     this.title = title;
+    this.#binding?.titled(title);
     this.#fire("title", title);
   }
   reportDiag(entry: DiagEntry): void {
     this.#fire("error", { ...entry, instanceId: this.id });
   }
 
-  /** Ask the app to change route; an app that does not handle it is reloaded at that route. */
-  async navigate(route: string): Promise<void> {
+  /**
+   * Change the app's route. Bound: the host URL changes and the app follows (replace: no new host entry).
+   * Unbound: the app's onNavigate handler is asked; an app that does not handle it loads the route in place.
+   */
+  async navigate(route: string, opts: { replace?: boolean } = {}): Promise<void> {
+    if (this.#binding) return this.#binding.navigate(route, opts);
     if (this.#state === "ready") {
       try {
         const r = await this.#env.router.emit("graft.lifecycle.navigate", { route }, { await: true, to: this.id, timeoutMs: 3_000 });
@@ -468,11 +734,15 @@ export class AppInstance {
           return;
         }
       } catch {
-        // not handled: reload below
+        // not handled: load it in place below
       }
     }
     this.route = route;
-    if (this.live) await this.reload();
+    if (!this.live) return;
+    if (this.#tab) return this.reload();
+    if (this.#isolated) this.#setFrameName(this.#isolated.frameName());
+    // contentWindow.location.replace keeps the frame and makes no history entry (setting src makes one).
+    if (!this.#replaceLocation(route)) await this.reload();
   }
 
   /** Reload in place (same instance id); optionally switch version. */
@@ -531,6 +801,7 @@ export class AppInstance {
   async terminate(reason = "terminated"): Promise<void> {
     if (this.#state === "terminated") return;
     this.#generation++;
+    this.#binding?.release();
     this.#teardown(reason);
     clearInterval(this.#tabPoll);
     this.#tab?.close();
@@ -613,7 +884,11 @@ export class AppInstance {
   }
 
   #teardown(reason: string): void {
+    clearTimeout(this.#docTimer);
     this.#unresponsive = false;
+    this.#sdkWait = false;
+    this.#noSdk = false;
+    clearTimeout(this.#sdkTimer);
     clearTimeout(this.#readyTimer);
     clearTimeout(this.#helloTimer);
     this.#unmountFrame(reason);

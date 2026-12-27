@@ -4,7 +4,8 @@
  * app's methods and emit host events. Runs in the browser.
  */
 import { VERSION, originKey } from "@graftweb/host";
-import { createRouter, createStorageService, type ChannelEvent } from "@graftweb/host/internal";
+import { historyAdapter } from "@graftweb/host/bind";
+import { createBindingController, createRouter, createStorageService, type BindingController, type ChannelEvent } from "@graftweb/host/internal";
 
 export interface DevStubs {
   /** Host methods the app may call, by full name. */
@@ -54,6 +55,8 @@ export interface DevHostOptions {
   appOrigin?: "subdomain" | "same";
   /** The frame's attributes as a host gives them for the app's grant (absent when the manifest is not valid). */
   frame?: { sandbox: string; allow: string; csp: string };
+  /** Bind the app's routes to this page's URL (path below /__graft/dev, or a query parameter). */
+  bind?: Record<string, unknown>;
 }
 
 export async function startDevHost(options: DevHostOptions): Promise<void> {
@@ -123,7 +126,38 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
   if (own) write("note", "the app runs on its own origin, " + origin);
   else if (options.appOrigin !== "same") write("note", "the app runs on this page's origin: open the dev host on localhost to run it on its own");
 
+  // Route binding: this page's URL owns the app's history, as a bound host page's does.
+  let binding: BindingController | undefined;
+  if (options.bind) {
+    if ((manifest.routing as { bindable?: unknown } | undefined)?.bindable !== true) {
+      write("err", 'dev.bind: the manifest does not say "routing": { "bindable": true }; the app runs unbound');
+    } else {
+      try {
+        binding = createBindingController({
+          appId,
+          instanceId: INSTANCE,
+          origin,
+          frame,
+          options: options.bind as never,
+          defaultAdapter: () => historyAdapter(),
+          onRoute: (route, info) => write("note", `route ${route} (${info.kind}${info.hostUrl ? " → " + info.hostUrl : ""})`),
+          onLog: (e) =>
+            write(
+              e.diag ? "err" : e.dir === "in" ? "in" : e.dir === "out" ? "out" : "note",
+              `history ${e.dir === "in" ? "←" : e.dir === "out" ? "→" : "host"} ${e.t}${e.delta === undefined ? "" : " " + e.delta}${e.route === undefined ? "" : " " + e.route}${e.seq === undefined ? "" : " seq " + e.seq}${e.ack === undefined ? "" : " ack " + e.ack}${e.diag ? " (" + e.diag + ")" : ""}`,
+            ),
+        });
+        // The seed goes in the frame's name before the frame is in the document.
+        frame.name = binding.frameName();
+        write("note", `bound: ${binding.binding.key}; the app's route follows this page's URL`);
+      } catch (e) {
+        write("err", "dev.bind: " + String((e as Error)?.message ?? e));
+      }
+    }
+  }
+
   router.onChannel(INSTANCE, (e: ChannelEvent) => {
+    if (e.type === "history") binding?.receive(e.data);
     if (e.type === "connected") state.textContent = `connected (${e.role}, document ${e.docSeq})`;
     if (e.type === "ready") state.textContent = `ready (document ${e.docSeq})`;
     if (e.type === "disconnected") state.textContent = "disconnected: " + e.reason;
@@ -135,8 +169,9 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
     instanceId: INSTANCE,
     version,
     params: {},
-    route: entry,
+    route: binding ? binding.binding.route : entry,
     host: { name: "Graft dev host", sdkVersion: VERSION },
+    binding: binding ? { mode: binding.binding.mode } : null,
     diagnostics: manifest.diagnostics ?? { errors: true, console: false },
     ...stubs.context,
   });
@@ -195,5 +230,11 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
   );
 
   router.attach({ instanceId: INSTANCE, appId, version, window: frame.contentWindow, origin, context, frame });
-  frame.src = own ? origin + entry : entry;
+  const start = binding ? binding.binding.route : entry;
+  frame.src = own ? origin + start : start;
+  if (binding) {
+    const b = binding;
+    frame.addEventListener("load", () => b.frameLoaded());
+    b.frameCreated();
+  }
 }

@@ -147,3 +147,29 @@ describe("app helpers", () => {
     expect(onNav).toBeUndefined();
   });
 });
+
+describe("use:graftApp bind", () => {
+  const adapter = { current: () => ({ pathname: "/", search: "", hash: "" }), navigate() {}, listen: () => () => {} };
+  test("mounts bound, binds again on a change, releases on destroy", async () => {
+    const host = new FakeHost();
+    const node = document.createElement("div");
+    const action = graftApp(node, { host: asHost(host), appId: "a", bind: { path: "/p", adapter } });
+    expect(host.mounts[0]!.opts).toMatchObject({ bind: { path: "/p" } });
+    action.update({ host: asHost(host), appId: "a", bind: { path: "/p", adapter } });
+    expect(host.binds).toHaveLength(1);
+    action.update({ host: asHost(host), appId: "a", bind: { param: "x", adapter } });
+    await tick();
+    expect(host.binds).toHaveLength(2);
+    action.update({ host: asHost(host), appId: "a" });
+    await tick();
+    expect(only(host).binding).toBeNull();
+    // Destroyed while the bind is still loading: released after it.
+    action.update({ host: asHost(host), appId: "a", bind: { param: "x", adapter } });
+    action.destroy();
+    expect(only(host).calls).not.toContain("terminate");
+    await tick();
+    expect(only(host).calls.slice(-2)).toEqual(["release:param:x", "terminate"]);
+    expect(() => graftApp(document.createElement("div"), { host: asHost(host), appId: "b", route: "/r", bind: { path: "/q" } })).toThrow(/bind or route/);
+  });
+});
+
