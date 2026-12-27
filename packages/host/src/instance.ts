@@ -157,6 +157,8 @@ export class AppInstance {
   #docStartsAtLoad = 0;
   /** The last load had no announcement before it: the next one is its document's. */
   #docAwaited = false;
+  /** The SDK's channel went away since the last load: what a refused document follows. */
+  #channelLost = false;
   #docTimer: ReturnType<typeof setTimeout> | undefined;
   /** The next start goes through the runtime's loader page. */
   #viaLoader = false;
@@ -467,6 +469,10 @@ export class AppInstance {
     const frame = this.#env.dom.createFrame(history ? { ...plan, name: history.frameName() } : plan, { ...this.#attrs, title: this.#attrs.title ?? name });
     this.#frame = frame;
     this.#plan = plan;
+    // A new frame: announcements of the one before are not its documents'.
+    this.#docStartsAtLoad = this.#docStarts;
+    this.#docAwaited = false;
+    this.#channelLost = false;
     this.#origin = plan.origin;
     if (hasLoadEvents(frame)) {
       const onLoad = () => {
@@ -552,9 +558,12 @@ export class AppInstance {
     const started = this.#docStarts > this.#docStartsAtLoad;
     this.#docStartsAtLoad = this.#docStarts;
     this.#docAwaited = !started;
+    const lost = this.#channelLost;
+    this.#channelLost = false;
     const p = this.#plan;
-    // Only documents after the instance was ready once: the first is the hello retry's.
-    if (started || this.#timings.appReady === undefined || !(p?.appCsp || p?.fallback)) return;
+    // Only documents after the instance was ready once (the first is the hello retry's), and for an app with the SDK
+    // only after its channel went away: a document of its own that has no SDK (a PDF, about:blank) is left alone.
+    if (started || this.#timings.appReady === undefined || !(p?.appCsp || p?.fallback) || (!this.#noSdk && !lost)) return;
     clearTimeout(this.#docTimer);
     this.#docTimer = setTimeout(() => {
       if (this.#frame !== frame || !this.live) return;
@@ -622,6 +631,7 @@ export class AppInstance {
         }
         break;
       case "disconnected":
+        this.#channelLost = true;
         // A document went away; a navigation brings a new one with a new hello. If none comes, the ready timer fires.
         // An app ready without the SDK has no channel: what went away was its loader's.
         if (this.#state === "ready" && !this.#noSdk) {
