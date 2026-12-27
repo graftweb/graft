@@ -184,7 +184,9 @@ export type ChannelEvent =
   | { type: "unresponsive"; instanceId: string; docSeq: number; silentMs: number }
   /** An unresponsive app document answers again; silentMs is how long it was silent. */
   | { type: "responsive"; instanceId: string; docSeq: number; silentMs: number }
-  | { type: "diag"; instanceId: string; items: DiagEntry[] };
+  | { type: "diag"; instanceId: string; items: DiagEntry[] }
+  /** A window-level history message (route binding), passed on unchecked: the instance's binding checks and limits it. */
+  | { type: "history"; instanceId: string; data: unknown };
 
 /** An early error report from a document (sanitized: it comes from untrusted code). */
 export interface DiagEntry {
@@ -583,6 +585,12 @@ export class Router {
   private windowMessage(event: MessageEvent): void {
     const inst = event.source ? (this.byWindow.get(event.source) ?? this.reinserted(event.source)) : undefined;
     if (!inst || event.origin !== inst.origin) return;
+    const data = event.data as { graft?: unknown } | null;
+    if (data && typeof data === "object" && data.graft === "history") {
+      // Its own budget: an app's navigations must not starve its hellos, nor the reverse.
+      this.fire({ type: "history", instanceId: inst.id, data });
+      return;
+    }
     // Each hello makes a channel and replaces the current one: a window that floods them is ignored for the second.
     const second = Math.floor(Date.now() / 1000);
     if (second !== inst.windowSecond) {

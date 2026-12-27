@@ -59,7 +59,9 @@ export type ChannelEvent =
   | { type: "disconnected"; instanceId: InstanceId; reason?: string }
   | { type: "unresponsive"; instanceId: InstanceId; silentMs?: number }
   | { type: "responsive"; instanceId: InstanceId; silentMs?: number }
-  | { type: "diag"; instanceId: InstanceId; items: DiagEntry[] };
+  | { type: "diag"; instanceId: InstanceId; items: DiagEntry[] }
+  /** A window-level history message from the instance's document (route binding); its content is not checked yet. */
+  | { type: "history"; instanceId: InstanceId; data: unknown };
 
 export interface DiagEntry {
   kind: "error" | "unhandledrejection" | "console";
@@ -270,6 +272,8 @@ export interface Dom {
   /** The host page's Cross-Origin-Opener-Policy cuts its tabs off (same-origin): tab mode cannot reach them. */
   openerBlocked?(): Promise<boolean>;
   isVisible(frame: FrameLike): boolean;
+  /** What route bindings need of the host page (its history, sessionStorage, user input). */
+  bindEnv?(): import("./bind/env.js").BindEnv;
   now(): number;
   deviceMemory(): number | undefined;
 }

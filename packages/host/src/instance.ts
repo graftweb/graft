@@ -23,6 +23,12 @@ import {
 } from "./deps.js";
 import type { ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
+import { safeRoute } from "./runtime/provider.js";
+import type { BoundInstance, HostBinding, NavigateInfo } from "./bind/binding.js";
+import type { BindEnv } from "./bind/env.js";
+import { IsolatedHistory } from "./bind/isolated.js";
+import type { Binding } from "./bind/types.js";
+import { encodeFrameName, type HistoryHostMessage } from "@graftweb/protocol";
 
 /** docs/design/04 §SDK.3.4 */
 export type InstanceState = "loading" | "booting" | "ready" | "hibernated" | "crashed" | "terminated";
@@ -54,7 +60,8 @@ export interface WatchdogReport {
 export interface LocalEvents {
   state: (state: InstanceState, prev: InstanceState) => void;
   error: (e: AppRuntimeError) => void;
-  navigate: (route: string) => void;
+  /** The app's route changed: info.kind says how; info.hostUrl is the host URL a binding wrote for it (else null). */
+  navigate: (route: string, info: NavigateInfo) => void;
   title: (title: string) => void;
   /** The app's document left a ping unanswered for policy.watchdog.timeoutMs. */
   unresponsive: (e: WatchdogReport) => void;
@@ -77,6 +84,8 @@ export interface InstanceEnv {
   stateChanged(inst: AppInstance, state: InstanceState, prev: InstanceState): void;
   /** The watchdog's verdict changed; terminated: the policy terminates it now. */
   responsiveChanged(inst: AppInstance, unresponsive: boolean, report: WatchdogReport, terminated: boolean): void;
+  /** What bindings need of the host page; null where there is none (no DOM). */
+  bindEnv(): BindEnv | null;
 }
 
 export interface InstanceInit {
@@ -89,6 +98,8 @@ export interface InstanceInit {
   frame?: FrameAttributes;
   /** Tab mode (host.openTab): the app runs in this tab instead of a frame. */
   tab?: TabLike;
+  /** "isolated": the app's navigations make no history entries (its manifest must say routing.bindable). */
+  history?: "isolated";
 }
 
 const TAB_POLL_MS = 1_000;
@@ -155,6 +166,10 @@ export class AppInstance {
   #attached = false;
   #tab: TabLike | null;
   #tabPoll: ReturnType<typeof setInterval> | undefined;
+  #binding: HostBinding | null = null;
+  #isolated: IsolatedHistory | null = null;
+  #origin = "";
+  #offLoad: (() => void) | undefined;
 
   /** @internal host.mount() and host.launch() make instances. */
   constructor(env: InstanceEnv, init: InstanceInit) {
@@ -169,6 +184,75 @@ export class AppInstance {
     this.#attrs = init.frame ?? {};
     this.#tab = init.tab ?? null;
     this.lastActive = env.dom.now();
+    if (init.history === "isolated") {
+      const benv = env.bindEnv();
+      if (benv) this.#isolated = new IsolatedHistory(this.#bound(), benv, () => this.route);
+    }
+  }
+
+  /** The host path or query parameter the instance is bound to (docs/design/07), or null. */
+  get binding(): Binding | null {
+    return this.#binding;
+  }
+
+  /** @internal host.bindings.bind attaches a binding; its release detaches it. */
+  attachBinding(make: (inst: BoundInstance) => HostBinding): HostBinding {
+    if (this.#tab) throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" } });
+    this.#binding?.release();
+    const b = make(this.#bound());
+    this.#binding = b;
+    this.#isolated = null;
+    b.onReleased(() => {
+      if (this.#binding !== b) return;
+      this.#binding = null;
+      this.#setFrameName(encodeFrameName(this.appId) ?? "graft:" + this.appId);
+    });
+    this.route = b.route;
+    if (this.#frame) {
+      // Bound while running: the current document runs without the shim active; the next one starts bound.
+      this.#setFrameName(b.frameName());
+      b.frameCreated();
+    }
+    return b;
+  }
+
+  #bound(): BoundInstance {
+    return {
+      id: this.id,
+      appId: this.appId,
+      postHistory: (msg: HistoryHostMessage) => {
+        const w = this.#frame?.contentWindow as { postMessage?(m: unknown, origin: string): void } | null | undefined;
+        if (!w?.postMessage || !this.#origin) return false;
+        try {
+          w.postMessage(msg, this.#origin);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      setFrameName: (name) => this.#setFrameName(name),
+      replaceLocation: (route) => this.#replaceLocation(route),
+      routed: (route, info) => {
+        this.route = route;
+        this.#fire("navigate", route, info);
+      },
+    };
+  }
+
+  #setFrameName(name: string): void {
+    if (this.#frame) (this.#frame as { name?: string }).name = name;
+  }
+
+  /** Load a route in the frame in place: no history entry, unlike setting src (docs/design/07 §9.6). */
+  #replaceLocation(route: string): boolean {
+    const w = this.#frame?.contentWindow as { location?: { replace(url: string): void } } | null | undefined;
+    if (!w?.location || !this.#origin) return false;
+    try {
+      w.location.replace(this.#origin + safeRoute(route));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** "tab": the app runs in a tab of its own (host.openTab), without a frame; it cannot hibernate or move. */
@@ -284,6 +368,15 @@ export class AppInstance {
       app = await this.#env.getApp(this.appId);
       if (gen !== this.#generation) return;
       this.#version = this.#pinnedVersion ?? app.activeVersion;
+      if ((this.#binding || this.#isolated) && (app.manifest as { routing?: { bindable?: boolean } }).routing?.bindable !== true) {
+        this.#binding?.release();
+        this.#isolated = null;
+        throw new GraftError("E_UNSUPPORTED_OPERATION", this.appId + " does not support route binding", {
+          detail: { reason: "not-bindable" },
+          hint: 'The app\'s manifest must say "routing": { "bindable": true }.',
+        });
+      }
+      if (this.#binding) this.route = this.#binding.route;
       if (this.#tab) {
         await this.#startTab(this.#tab, app, gen);
         return;
@@ -305,8 +398,17 @@ export class AppInstance {
   }
 
   #mountFrame(plan: FramePlan, name: string, container: unknown | null): void {
-    const frame = this.#env.dom.createFrame(plan, { ...this.#attrs, title: this.#attrs.title ?? name });
+    // The seed goes into the frame name before the frame is in the document: the shim reads it before the app's router starts.
+    const history = this.#binding ?? this.#isolated;
+    const frame = this.#env.dom.createFrame(history ? { ...plan, name: history.frameName() } : plan, { ...this.#attrs, title: this.#attrs.title ?? name });
     this.#frame = frame;
+    this.#origin = plan.origin;
+    if (hasLoadEvents(frame)) {
+      const onLoad = () => this.#binding?.frameLoaded();
+      frame.addEventListener("load", onLoad);
+      this.#offLoad = () => frame.removeEventListener("load", onLoad);
+    }
+    this.#binding?.frameCreated();
     this.#offChannel = this.#env.router.onChannel(this.id, (ev) => this.#channel(ev));
     // An iframe has a contentWindow only once it is in the document; its hello comes later, in another task.
     this.#env.dom.place(frame, container);
@@ -324,6 +426,8 @@ export class AppInstance {
   }
 
   #unmountFrame(reason: string): void {
+    this.#offLoad?.();
+    this.#offLoad = undefined;
     this.#offChannel?.();
     this.#offChannel = undefined;
     if (this.#attached) {
@@ -426,6 +530,9 @@ export class AppInstance {
       case "diag":
         for (const entry of ev.items) this.reportDiag(entry);
         break;
+      case "history":
+        (this.#binding ?? this.#isolated)?.receive(ev.data);
+        break;
     }
   }
 
@@ -446,20 +553,27 @@ export class AppInstance {
   }
 
   reportRoute(route: string): void {
+    // A bound app's route comes from the host URL; its SDK's reports only count when the binding mirrors them.
+    if (this.#binding) return this.#binding.appReported(route);
     if (route === this.route) return;
     this.route = route;
-    this.#fire("navigate", route);
+    this.#fire("navigate", route, { kind: "push", hostUrl: null });
   }
   reportTitle(title: string): void {
     this.title = title;
+    this.#binding?.titled(title);
     this.#fire("title", title);
   }
   reportDiag(entry: DiagEntry): void {
     this.#fire("error", { ...entry, instanceId: this.id });
   }
 
-  /** Ask the app to change route; an app that does not handle it is reloaded at that route. */
-  async navigate(route: string): Promise<void> {
+  /**
+   * Change the app's route. Bound: the host URL changes and the app follows (replace: no new host entry).
+   * Unbound: the app's onNavigate handler is asked; an app that does not handle it loads the route in place.
+   */
+  async navigate(route: string, opts: { replace?: boolean } = {}): Promise<void> {
+    if (this.#binding) return this.#binding.navigate(route, opts);
     if (this.#state === "ready") {
       try {
         const r = await this.#env.router.emit("graft.lifecycle.navigate", { route }, { await: true, to: this.id, timeoutMs: 3_000 });
@@ -468,11 +582,15 @@ export class AppInstance {
           return;
         }
       } catch {
-        // not handled: reload below
+        // not handled: load it in place below
       }
     }
     this.route = route;
-    if (this.live) await this.reload();
+    if (!this.live) return;
+    if (this.#tab) return this.reload();
+    if (this.#isolated) this.#setFrameName(this.#isolated.frameName());
+    // contentWindow.location.replace keeps the frame and makes no history entry (setting src makes one).
+    if (!this.#replaceLocation(route)) await this.reload();
   }
 
   /** Reload in place (same instance id); optionally switch version. */
@@ -531,6 +649,7 @@ export class AppInstance {
   async terminate(reason = "terminated"): Promise<void> {
     if (this.#state === "terminated") return;
     this.#generation++;
+    this.#binding?.release();
     this.#teardown(reason);
     clearInterval(this.#tabPoll);
     this.#tab?.close();
