@@ -292,6 +292,10 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     w.requestAnimationFrame(step);
   };
 
+  // Routers that drive traversals from history.state alone ignore an entry without the state they wrote: Next.js
+  // returns on a null state, SvelteKit without its history index only updates its URL (and then takes no later
+  // traversal back to its own entries for one). Such an entry, which the host made, is a document of its own for them.
+  const stateDriven = () => "__next_f" in w || "__NEXT_DATA__" in w || Object.keys(w).some((k) => k.startsWith("__sveltekit_"));
   let pops = 0;
   let handler: { fn: (e: HistoryPopEvent) => void | Promise<void>; traverse: boolean } | null = null;
   // A traversal, or a host navigation that changed this app's route: the entry's route and state take the place of
@@ -302,7 +306,8 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     input = false;
     const to = new URL(m.route, loc.href);
     if (to.origin !== loc.origin) return;
-    if (mode === "mpa" && (to.pathname !== loc.pathname || to.search !== loc.search)) {
+    const elsewhere = to.pathname !== loc.pathname || to.search !== loc.search;
+    if (elsewhere && (mode === "mpa" || (m.state == null && !handler && stateDriven()))) {
       // Another document. A later traversal can arrive while it loads: the newest target is kept, and the document
       // that loads goes on to it.
       ss(POP_KEY, JSON.stringify({ href: to.href, ack, at: Date.now() }));
@@ -507,11 +512,11 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   else w.fetch("/__graft/env.json").then((r) => r.json()).then((env: { hostOrigins?: string[] }) => verified(!!env.hostOrigins?.includes(seed.host)), () => verified(false));
 
   // A new document goes on from where the one before it was: the last pop it applied (the seed may predate it), and
-  // in a multi-page site the newest traversal target, which wins over the document that was loading.
+  // the newest traversal target that sent a document elsewhere, which wins over the document that was loading.
   const handed = (r: { ack?: unknown } | null) => { if (r && num(r.ack) && r.ack > ack) ack = r.ack; };
   const target = late ? null : (taken(POP_KEY) as { href?: string; ack?: number } | null);
   handed(target);
-  if (mode === "mpa" && typeof target?.href === "string" && target.href !== loc.href) {
+  if (typeof target?.href === "string" && target.href !== loc.href) {
     ss(POP_KEY, JSON.stringify(target));
     return loc.replace(target.href);
   }
