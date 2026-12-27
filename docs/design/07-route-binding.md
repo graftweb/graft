@@ -625,7 +625,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 8. **CSP 的 meta 策略**拒绝注入且无 SDK 时只能镜像模式。
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。
 10. **无交互 push 的判定**（§9.5）依据自动化实测推断，Safari 与 Chrome 的真实后退按钮规则需人工复核；判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
-11. **ready 之后运行域的 SW 丢了包**（浏览器回收、运行域更新）——已处理：iframe 此时带完整的 csp 属性（§5.2），App 自己的整页导航（reload、多页站点的下一页、Host 的 `location.replace`）拿到的是运行域的加载页，在 Chromium 中被拒。实例因此在每次 frame load 时看这次 load 有没有文档宣告（SDK 的 hello、shim 的 `ready` 或 `push { arrived }`；晚于 load 到达的也算）：实例曾 ready、iframe 用两段属性（`enforceCsp` 且脚本策略带 nonce / hash / `'strict-dynamic'`），且这次 load 没有宣告时，readyTimeoutMs 的三分之一后经加载页重建 iframe（启动计划跳过直达），绑定与种子保留。误触发面：这类 App 若在自己的 frame 里打开非 HTML 文档（PDF、图片、下载失败页）或 `about:blank`（没有 hello，也没有 shim），实例同样会在 readyTimeoutMs 的三分之一后经加载页重载。默认策略的 App 不受影响。
+11. **ready 之后运行域的 SW 丢了包**（浏览器回收、运行域更新）——已处理：iframe 此时带完整的 csp 属性（§5.2），App 自己的整页导航（reload、多页站点的下一页、Host 的 `location.replace`）拿到的是运行域的加载页，在 Chromium 中被拒。实例因此在每次 frame load 时看这次 load 有没有文档宣告（SDK 的 hello、shim 的 `ready` 或 `push { arrived }`；晚于 load 到达的也算）：实例曾 ready、iframe 用两段属性（`enforceCsp` 且脚本策略带 nonce / hash / `'strict-dynamic'`），且这次 load 没有宣告时，readyTimeoutMs 的三分之一后经加载页重建 iframe（启动计划跳过直达），绑定与种子保留。带 SDK 的 App 还要求这次 load 之前其文档已断开 channel。误触发面：这类 App 在自己的 frame 里打开非 HTML 文档（PDF、图片、下载失败页）或 `about:blank` 时，不带 SDK 的会被重建，带 SDK 的在旧文档断开后同样会被重建。默认策略的 App 不受影响。
 
 ## 14. 实施步骤
 
