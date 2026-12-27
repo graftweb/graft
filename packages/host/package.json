@@ -40,6 +40,10 @@
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
     },
+    "./bind": {
+      "types": "./dist/bind/index.d.ts",
+      "default": "./dist/bind/index.js"
+    },
     "./internal": {
       "types": "./dist/internal.d.ts",
       "default": "./dist/internal.js"
