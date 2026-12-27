@@ -13,7 +13,7 @@ import { buildCsp, embeddedCsp, requestedGrant } from "@graftweb/host/internal";
 import { formatIssues } from "@graftweb/pack";
 import { packDirectory } from "@graftweb/pack/node";
 import { validateManifest } from "@graftweb/protocol/manifest";
-import { injectScripts, isDocumentType, makeNonce, scriptsAllowed, withNonce, type InjectOptions } from "@graftweb/runtime/node";
+import { injectScripts, isDocumentType, type InjectOptions } from "@graftweb/runtime/node";
 import { searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from "vite";
 import { resolveManifest, type ResolvedAppManifest } from "./manifest.js";
 
@@ -88,17 +88,14 @@ function appPolicy(manifest: Record<string, unknown>): AppPolicy | undefined {
   if (!v.ok) return undefined;
   const m = v.manifest;
   const grant = requestedGrant(m);
-  const inject = { history: m.routing.bindable ? (m.routes.mode === "static" ? "mpa" : "spa") : undefined, early: m.diagnostics.early } as const;
+  // The dev host's frame carries the csp attribute too.
+  const inject = { history: m.routing.bindable ? (m.routes.mode === "static" ? "mpa" : "spa") : undefined, early: m.diagnostics.early, embedded: true } as const;
   return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts), inject };
 }
 
 /** The runtime's scripts the dev server serves to the app, from @graftweb/runtime's built site. */
 const RUNTIME_SCRIPTS = new Set(["/__graft/history.js", "/__graft/early.js"]);
-/**
- * One nonce for the dev server's run: where the app's CSP refuses same-origin scripts, the service worker gives each
- * document a nonce of its own; here the CSP header and the transformed HTML are written apart.
- */
-const DEV_NONCE = makeNonce();
+
 
 /** A request for the app's own origin, {app}.localhost: the dev host's origin is the same name without its first label. */
 function devHostOf(req: IncomingMessage, https: boolean): string | undefined {
@@ -120,8 +117,7 @@ function secure(res: ServerResponse, policy: AppPolicy | undefined, hostOrigin: 
     const type = String(given ?? this.getHeader("content-type") ?? "");
     // A 304 updates the stored response's headers: leave its CSP as the 200 gave it.
     if (status !== 304 && !this.hasHeader("content-security-policy")) {
-      let csp = isDocumentType(type) && policy ? policy.csp([hostOrigin]) : "frame-ancestors " + hostOrigin;
-      if (/^text\/html\b/i.test(type) && policy && (policy.inject.history || policy.inject.early) && !scriptsAllowed(csp)) csp = withNonce(csp, DEV_NONCE) ?? csp;
+      const csp = isDocumentType(type) && policy ? policy.csp([hostOrigin]) : "frame-ancestors " + hostOrigin;
       this.setHeader("Content-Security-Policy", csp);
     }
     return (writeHead as (...a: unknown[]) => ServerResponse).call(this, status, ...rest);
@@ -182,7 +178,8 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
       order: "post",
       handler(html) {
         if (config.command !== "serve" || !policy) return undefined;
-        return injectScripts(html, policy.csp([]), policy.inject, () => DEV_NONCE)?.html;
+        // The policy's own nonce where it needs one: the frame enforces the policy, so no other nonce is added.
+        return injectScripts(html, policy.csp([]), policy.inject, () => "")?.html;
       },
     },
     buildStart() {

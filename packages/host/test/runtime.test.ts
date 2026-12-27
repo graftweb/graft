@@ -83,7 +83,18 @@ describe("loader service", () => {
     const { svc, registry } = await setup();
     await registry.install({ files: { ...files, "graft.json": JSON.stringify({ ...JSON.parse(files["graft.json"]), version: "1.1.0", routing: { bindable: true } }) } });
     const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graftweb/protocol").BootPlan;
-    expect([plan.version, plan.policy.history]).toEqual(["1.1.0", true]);
+    expect([plan.version, plan.policy.history, plan.policy.embedded]).toEqual(["1.1.0", true, undefined]);
+  });
+
+  test("frames that enforce the CSP say so in the boot policy", async () => {
+    const registry = createRegistry({ store: memoryContentStore() });
+    await registry.install({ files });
+    const svc = createLoaderService({
+      registry, runtime: swRuntime({ origin: "https://{app}.run.example" }), hints: memoryHints(), hostOrigins: ["https://erp.example"], enforceCsp: true,
+      resolve: (c) => (c.kind === "app" && c.instanceId === "i1" ? { appId: "com.acme.app" } : undefined),
+    });
+    const plan = (await svc.methods[BOOT_METHODS.begin]!({ runtime: RUNTIME_VERSION, have: [], op: "load", sw: "installing" }, { caller: me })) as import("@graftweb/protocol").BootPlan;
+    expect(plan.policy.embedded).toBe(true);
   });
 
   test("refuses other callers and files outside the plan", async () => {

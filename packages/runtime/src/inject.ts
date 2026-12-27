@@ -7,13 +7,18 @@ export interface InjectOptions {
   history?: "spa" | "mpa";
   /** /__graft/early.js (manifest diagnostics.early). */
   early?: boolean;
+  /**
+   * The frame enforces the policy as well (CSP Embedded Enforcement): a nonce of its own would make the document's CSP
+   * no longer subsume the frame's, so only a nonce the policy already has is used.
+   */
+  embedded?: boolean;
 }
 
 export interface Injected {
   html: string;
   /** The response's CSP: the given one, or with the nonce of the inserted scripts. */
   csp: string;
-  /** A nonce was added: the document differs on every response (no ETag, no caching). */
+  /** A fresh nonce was added: the document differs on every response (no ETag, no caching). */
   nonce: boolean;
 }
 
@@ -59,17 +64,24 @@ export function injectScripts(html: string, csp: string, o: InjectOptions, nonce
   }
   let n = "";
   let out = csp;
+  let fresh = false;
   if (!scriptsAllowed(csp)) {
-    n = nonce();
-    const w = withNonce(csp, n);
-    if (w === null) return null;
-    out = w;
+    // A nonce of the policy's own serves as it is: the CSP stays, and so does the document.
+    n = /'nonce-([^']+)'/.exec(scriptList(parse(csp))!.join(" "))?.[1] ?? "";
+    if (!n) {
+      if (o.embedded) return null;
+      n = nonce();
+      fresh = true;
+      const w = withNonce(csp, n);
+      if (w === null) return null;
+      out = w;
+    }
   }
   const attr = n ? ' nonce="' + n + '"' : "";
   const tags =
     (o.history ? '<script src="/__graft/history.js"' + (o.history === "mpa" ? ' data-mode="mpa"' : "") + attr + "></script>" : "") +
     (o.early ? '<script src="/__graft/early.js"' + attr + "></script>" : "");
-  return { html: insertFirst(html, tags), csp: out, nonce: n !== "" };
+  return { html: insertFirst(html, tags), csp: out, nonce: fresh };
 }
 
 /** Right after <head>, else after the doctype, else at the start: before any of the app's scripts. */

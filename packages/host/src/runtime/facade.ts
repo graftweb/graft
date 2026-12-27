@@ -87,6 +87,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     coi,
     ...(opts.coep ? { coep: opts.coep } : {}),
     ...(opts.baselineCsp ? { baselineCsp: opts.baselineCsp } : {}),
+    ...(opts.enforceCsp ? { enforceCsp: true } : {}),
     // graft.boot.* only for a loader document of an instance that is still loading: from its plan (or its loader
     // channel) until an app document of the instance connects.
     resolve: (c) => (c.kind === "app" && loading.has(c.instanceId) ? targets.get(c.instanceId) : undefined),

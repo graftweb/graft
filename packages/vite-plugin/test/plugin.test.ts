@@ -175,12 +175,13 @@ describe("dev", () => {
     ({ base, app } = await serve({ routing: { bindable: true }, routes: { mode: "static" } }));
     expect((await getAs(base, "/", app)).text).toContain('<head><script src="/__graft/history.js" data-mode="mpa"></script>');
 
-    // A policy without 'self' for scripts: a nonce, in the header and on the tag.
-    ({ base, app } = await serve({ routing: { bindable: true }, csp: { "script-src": ["'strict-dynamic'"] } }));
+    // A policy without 'self' for scripts: the policy's own nonce; without one, nothing (the frame enforces the policy).
+    ({ base, app } = await serve({ routing: { bindable: true }, csp: { "script-src": ["'strict-dynamic'", "'nonce-dev1'"] } }));
     page = await getAs(base, "/", app);
-    const nonce = /<script src="\/__graft\/history.js" nonce="([^"]+)">/.exec(page.text)?.[1];
-    expect(nonce).toBeDefined();
-    expect(String(page.headers["content-security-policy"])).toContain("'nonce-" + nonce + "'");
+    expect(page.text).toContain('<head><script src="/__graft/history.js" nonce="dev1"></script>');
+    expect(String(page.headers["content-security-policy"]).match(/'nonce-[^']+'/g)).toEqual(["'nonce-dev1'"]);
+    ({ base, app } = await serve({ routing: { bindable: true }, csp: { "script-src": ["'strict-dynamic'"] } }));
+    expect((await getAs(base, "/", app)).text).not.toContain("/__graft/history.js");
 
     ({ base, app } = await serve({}));
     expect((await getAs(base, "/", app)).text).not.toContain("/__graft/history.js");
