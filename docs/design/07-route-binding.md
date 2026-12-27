@@ -281,11 +281,14 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 ### 6.2 时机
 
-- Host 在 iframe 插入文档**之前**设置 name（新建 iframe 时由 `dom.createFrame` 写入）；之后每当当前条目变化（push、replace、pop、sync）都更新 iframe 的 name 属性。name 属性的变化同步到 iframe 的浏览上下文名称，所以任何新文档（App 自己 reload、多页导航、崩溃后重载、Host 以 `location.replace` 换路由）启动时读到的都是当前条目。
+- Host 在 iframe 插入文档**之前**设置 name（新建 iframe 时由 `dom.createFrame` 写入），所以新 iframe 的第一个文档读到的是当前条目。
+- **之后改 name 属性不一定传给后来的文档**：按现行 HTML 规范，浏览上下文名称只在创建时取自 name 属性。实测（Playwright 1.66）：iframe 加载后再改 `iframe.name`，Chromium 与 WebKit 中浏览上下文名称不变，之后的新文档（`location.replace`、多页导航、App 自己 reload）读到的仍是创建时的种子；只有 Firefox 跟着改。所以：
+  - shim 在 iframe 的 sessionStorage 里保存最新的种子（每次 pop / sync 更新 route、state、i、length、seq）；新文档启动时在 name 中的种子与 sessionStorage 中的种子里取 `seq` 较大的一个（相同时取 sessionStorage 的）。name 中的种子只对新 iframe 的第一个文档可靠。
+  - Host 仍在每次当前条目变化（push、replace、pop、sync）时整体重写 name（Firefox 与之后新建的 iframe 用得上）；`ready` 后的 `sync` 带 `seq`，ready 的路由与当前条目一致时也带当前条目的 state。
 - shim 读种子后：`seed.route` 与当前 location 相同且 `history.state === null` 时，replaceState(seed.state)，路由器初始化时读到它为该条目写过的 state（刷新、深链接到旧条目）。去掉种子时 Solid 刷新后的阻止离开失败，其余路由器会重新播种。
 - **App 自己写 `window.name`**（少数库用它跨页传数据）会覆盖种子。对策：
   - shim 在文档启动时读取种子一次并缓存，之后只用缓存与 Host 的 `sync`，不再读 name；
-  - shim 把 `window.name` 换成虚拟属性（Window 上的常规属性是实例自有、可配置的访问器）：App 读写的是 shim 保存的值（跨文档时存在 iframe 的 sessionStorage），浏览上下文的真实名称不被改动（已实测：Chromium、Firefox、WebKit 中 `window.name` 都是实例自有、可配置的访问器，重定义后 App 写入只改虚拟值，下一个文档读到的仍是 Host 写的种子）；
+  - shim 把 `window.name` 换成虚拟属性（Window 上的常规属性是实例自有、可配置的访问器）：App 读写的是 shim 保存的值（跨文档时存在 iframe 的 sessionStorage），浏览上下文的真实名称不被改动（已实测：Chromium、Firefox、WebKit 中 `window.name` 都是实例自有、可配置的访问器，重定义后 App 写入只改虚拟值，下一个文档读到的仍是原来的种子）；
   - Host 每次更新 name 时整体重写，不依赖 App 没有改动它；
   - 仍然读不到种子时（重定义不可用，且 App 在上一个文档里改了 name），shim 先不激活；Host 在该 iframe 每次 `load` 后补发一次带完整种子的 `sync`，shim 收到后激活。激活前的 push 会产生真实 iframe 条目，由 §5.3 的"漏网条目"兜底；按 state 缺失处理并诊断（`seed-missing`）。
 
@@ -293,7 +296,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 - name 只含该 App 自己的路由与 state、Host 的 index/length 和 Host 源：都是 App 本来就能得到的信息，不含 Host 的任何其他数据。
 - 运行域页面带 `frame-ancestors <runtime.json 的 hosts>`，只有允许的 Host 能嵌入；在其他顶层站点中，运行域的 SW 与缓存按顶层站点分区，App 根本不在那里，伪造种子得不到 App 文档。
-- shim 的消息目标源为 `seed.host`，并要求它等于 `location.ancestorOrigins[0]`（Chromium、WebKit 提供）；没有 ancestorOrigins 时（Firefox）先读 `/__graft/env.json` 的 hostOrigins 核对，核对前的消息排队（与 early.js 相同）。
+- shim 的消息目标源为 `seed.host`，并要求它等于 `location.ancestorOrigins[0]`（Chromium、WebKit 给出真实的源）；没有 ancestorOrigins、或它的条目为 `"null"` 时先读 `/__graft/env.json` 的 hostOrigins 核对，核对前的消息排队（与 early.js 相同）。Firefox 现在也有 ancestorOrigins，但 iframe 带 `referrerpolicy="no-referrer"`（Graft 的 iframe 都是）时按规范把条目遮蔽为 `"null"`，所以 Firefox 中走 env.json 核对。
 - App 可把自己的 iframe 导航到外部站点并读出 name：泄露的只是它自己的 state，与 App 主动外发等价。
 
 ## 7. 通道与消息

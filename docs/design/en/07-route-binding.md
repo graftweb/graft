@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:283cd0c0051a -->
+<!-- source: ../07-route-binding.md sha256:dbf0605d6a24 -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -286,11 +286,14 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 ### 6.2 Timing
 
-- The host sets the name **before** the iframe is inserted into the document (written by `dom.createFrame` when the iframe is created); after that it updates the iframe's name attribute whenever the current entry changes (push, replace, pop, sync). A change of the name attribute is reflected in the iframe's browsing context name, so any new document (the app's own reload, a multi-page navigation, a reload after a crash, the host changing the route with `location.replace`) reads the current entry when it starts.
+- The host sets the name **before** the iframe is inserted into the document (written by `dom.createFrame` when the iframe is created), so the first document of a new iframe reads the current entry.
+- **Changing the name attribute later does not necessarily reach later documents**: by the current HTML standard, the browsing context name is taken from the name attribute only at creation. Measured (Playwright 1.66): when `iframe.name` changes after the iframe has loaded, the browsing context name stays the same in Chromium and WebKit, and later documents (`location.replace`, multi-page navigations, the app's own reload) still read the seed of the creation; only Firefox follows the change. So:
+  - the shim keeps the latest seed in the iframe's sessionStorage (updating route, state, i, length and seq on every pop / sync); a new document takes, of the seed in the name and the seed in sessionStorage, the one with the larger `seq` (sessionStorage's when they are equal). The seed in the name is only reliable for the first document of a new iframe.
+  - The host still rewrites the whole name whenever the current entry changes (push, replace, pop, sync), for Firefox and for iframes created later; the `sync` after `ready` carries `seq`, and the current entry's state too when the ready route matches the current entry.
 - After reading the seed, when `seed.route` equals the current location and `history.state === null`, the shim does replaceState(seed.state), so that the router reads the state it wrote for this entry when it initializes (a reload, a deep link to an older entry). Without the seed, Solid's leave guard fails after a reload; the other routers seed again.
 - **The app writing `window.name` itself** (a few libraries use it to carry data across pages) would overwrite the seed. Countermeasures:
   - the shim reads the seed once when the document starts and caches it; after that it only uses the cache and the host's `sync`, never the name;
-  - the shim turns `window.name` into a virtual property (ordinary properties on Window are own, configurable accessors of the instance): the app reads and writes a value the shim keeps (in the iframe's sessionStorage across documents), and the browsing context's real name is not changed (measured: in Chromium, Firefox and WebKit, `window.name` is an own, configurable accessor of the instance; after redefining it, the app's writes only change the virtual value, and the next document still reads the seed the host wrote);
+  - the shim turns `window.name` into a virtual property (ordinary properties on Window are own, configurable accessors of the instance): the app reads and writes a value the shim keeps (in the iframe's sessionStorage across documents), and the browsing context's real name is not changed (measured: in Chromium, Firefox and WebKit, `window.name` is an own, configurable accessor of the instance; after redefining it, the app's writes only change the virtual value, and the next document still reads the seed as it was);
   - the host rewrites the whole name on every update, not relying on the app having left it alone;
   - when the seed still cannot be read (redefining is not possible, and the app changed the name in its previous document), the shim does not activate yet; after every `load` of that iframe the host sends a `sync` with the whole seed, and the shim activates when it gets it. Pushes before that make real iframe entries, caught by the "slipped through" safety net of §5.3; handled as a missing state, with a diagnostic (`seed-missing`).
 
@@ -298,7 +301,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 
 - The name only has the app's own route and state, the host's index/length and the host's origin: all of it the app can get anyway, and nothing else of the host's.
 - Runtime origin pages carry `frame-ancestors <the hosts of runtime.json>`, so only allowed hosts can embed them; under other top-level sites, the runtime origin's SW and caches are partitioned by top-level site and the app is not there at all, so a forged seed gets no app document.
-- The shim's messages go to `seed.host`, and it requires it to equal `location.ancestorOrigins[0]` (Chromium, WebKit have it); without ancestorOrigins (Firefox) it first checks it against the hostOrigins of `/__graft/env.json`, queueing messages until then (as early.js does).
+- The shim's messages go to `seed.host`, and it requires it to equal `location.ancestorOrigins[0]` (Chromium and WebKit give the real origin); without ancestorOrigins, or with an entry of `"null"`, it first checks it against the hostOrigins of `/__graft/env.json`, queueing messages until then (as early.js does). Firefox has ancestorOrigins now, but masks its entries as `"null"`, as the standard says, when the iframe has `referrerpolicy="no-referrer"` (Graft's iframes all do), so in Firefox the env.json check applies.
 - The app can navigate its own iframe to an outside site and read the name there: what leaks is only its own state, which is the same as the app sending it out.
 
 ## 7. Channel and messages
