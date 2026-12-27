@@ -233,6 +233,7 @@ binding.release();
 | redirect 防重入 | shim 自己的 replaceState 也会触发 `navigate` 事件（Chromium、Firefox），用标志放过 | 实测 |
 | 整页导航（MPA、`location.replace` 重做的导航） | 离开前在 iframe 的 sessionStorage 写"本次加载来自 push"标记，新文档启动时报告 push；pop 到另一文档时 `location.replace`，并把最新遍历目标写进 sessionStorage，正在加载的文档会继续导航到它 | Chromium 中卸载前 postMessage 的消息会丢；连续后退时 pop 会送到正在卸载的文档 |
 | 漏网的真实条目 | 受信任的 popstate / hashchange（浏览器自己遍历了 iframe 条目）→ 发 `replace { real: true }`，Host URL 跟随；没有 Navigation API 时还用联合 `history.length` 与虚拟值的差检测 | 兜底 |
+| 按 state 驱动遍历的路由器 | Host 建的条目里没有 App 的 state（Host 自己的导航 `pop { cause: "host" }`，以及之后遍历回这类条目）。检测到 Next.js（`__next_f` / `__NEXT_DATA__`）或 SvelteKit（`__sveltekit_*` 全局）时，pop 的条目没有 App state 且路径或查询变了，就按整页导航的同一路径 `location.replace`（0 条目；新文档由种子与 ack 接上，路由器初始化时为该条目写的 state 经 replace 上报，Host 存进槽，之后再遍历到它就有路由器认得的 state）；其余路由器照常合成 popstate。有 SDK 的 App 用 `app.onNavigate` 接管时不走这条 | 实测：Next.js 16（静态导出）的 popstate 处理对 state 为 null 的条目直接返回，App 不动；SvelteKit 3 对没有它的 history index 的 state 只更新 URL，之后从这类条目退回它自己建的条目时也不导航 |
 | isolated | 种子 mode 为 `isolated`：push 记入 shim 本地的虚拟栈并以 replace 形式上报（只更新 `instance.route`）；back / go 在虚拟栈内遍历、合成 popstate，不发 `go` | Host 不建条目 |
 | 无交互的 push | push 消息带 `user`：自上一次 push / pop 以来 App 文档内是否有可信用户输入（pointerdown、keydown、touchstart、click；shim 为滚动已记录输入时间）；Host 结合自己自上一个条目以来的交互判断（§9.5） | Safari 跳过无交互条目 |
 
@@ -626,6 +627,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。
 10. **无交互 push 的判定**（§9.5）依据自动化实测推断，Safari 与 Chrome 的真实后退按钮规则需人工复核；判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
 11. **ready 之后运行域的 SW 丢了包**（浏览器回收、运行域更新）——已处理：iframe 此时带完整的 csp 属性（§5.2），App 自己的整页导航（reload、多页站点的下一页、Host 的 `location.replace`）拿到的是运行域的加载页，在 Chromium 中被拒。实例因此在每次 frame load 时看这次 load 有没有文档宣告（SDK 的 hello、shim 的 `ready` 或 `push { arrived }`；晚于 load 到达的也算）：实例曾 ready、iframe 用两段属性（`enforceCsp` 且脚本策略带 nonce / hash / `'strict-dynamic'`），且这次 load 没有宣告时，readyTimeoutMs 的三分之一后经加载页重建 iframe（启动计划跳过直达），绑定与种子保留。带 SDK 的 App 还要求这次 load 之前其文档已断开 channel。误触发面：这类 App 在自己的 frame 里打开非 HTML 文档（PDF、图片、下载失败页）或 `about:blank` 时，不带 SDK 的会被重建，带 SDK 的在旧文档断开后同样会被重建。默认策略的 App 不受影响。
+12. **按 state 驱动遍历的路由器**（Next.js、SvelteKit，§5.3）：不带 SDK 时，Host 自己的导航与遍历到 Host 建的条目都是 App 的整页加载（运行域 SW 命中缓存时很快），而不是原地切换。检测按这两个框架的全局变量，其他同样依赖自己 state 的路由器不在其内；有 SDK 的 App 可用 `app.onNavigate(fn, { pop: true })` 自己处理。
 
 ## 14. 实施步骤
 
