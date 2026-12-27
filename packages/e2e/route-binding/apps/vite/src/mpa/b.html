@@ -1,5 +1,5 @@
 <!doctype html>
 <html><head><meta charset="utf-8" /><title>b</title><style>.tall{height:3000px}</style></head>
 <body><nav><a id="to-home" href="/">home</a><a id="to-a" href="/a">a</a><a id="to-b" href="/b">b</a><a id="to-item" href="/b?tab=x">b?tab</a>
-<button id="back" onclick="history.back()">back</button><button id="replace-b" onclick="location.replace('/b')">replace b</button></nav>
+<button id="back" onclick="history.back()">back</button><button id="replace-b" onclick="location.replace('/b')">replace b</button><form id="form" action="/b" method="get"><input name="q" value="1"><button id="form-submit">get /b?q=1</button></form></nav>
 <p id="where"></p><script>document.getElementById("where").textContent = location.pathname.replace(/\.html$/, "").replace(/^\/index$/, "/") + location.search + location.hash;</script></body></html>
