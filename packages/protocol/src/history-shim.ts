@@ -269,7 +269,7 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     if (mode === "mpa" && (to.pathname !== loc.pathname || to.search !== loc.search)) {
       // Another document. A later traversal can arrive while it loads: the newest target is kept, and the document
       // that loads goes on to it.
-      ss(POP_KEY, to.href);
+      ss(POP_KEY, JSON.stringify({ href: to.href, ack }));
       return loc.replace(to.href);
     }
     const oldURL = loc.href;
@@ -320,7 +320,7 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   let pending: { scroll?: HistoryScroll; user: boolean } | null = null;
   const pushAsReplace = (u: URL, go: () => unknown) => {
     const p = { scroll: leaving(), user: user() };
-    ss(PUSH_KEY, JSON.stringify({ route: u.pathname + u.search + u.hash, ...p }));
+    ss(PUSH_KEY, JSON.stringify({ route: u.pathname + u.search + u.hash, ack, ...p }));
     if (navApi) pending = p;
     let r: unknown;
     try { r = go(); } catch (e) { pending = null; ss(PUSH_KEY, null); throw e; }
@@ -460,12 +460,17 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   };
   def(w, "__graftHistory", { configurable: true, value: Object.freeze(api) });
 
-  // A multi-page site: the newest traversal target wins over the document that was loading.
-  if (mode === "mpa" && !late) {
-    const target = take(POP_KEY);
-    if (typeof target === "string" && target !== loc.href) return loc.replace(target);
+  // A new document goes on from where the one before it was: the last pop it applied (the seed may predate it), and
+  // in a multi-page site the newest traversal target, which wins over the document that was loading.
+  const handed = (r: { ack?: unknown } | null) => { if (r && num(r.ack) && r.ack > ack) ack = r.ack; };
+  const target = late ? null : (take(POP_KEY) as { href?: string; ack?: number } | null);
+  handed(target);
+  if (mode === "mpa" && typeof target?.href === "string" && target.href !== loc.href) {
+    ss(POP_KEY, JSON.stringify(target));
+    return loc.replace(target.href);
   }
-  const arrived = late ? null : (take(PUSH_KEY) as { route?: string; scroll?: HistoryScroll; user?: boolean } | null);
+  const arrived = late ? null : (take(PUSH_KEY) as { route?: string; scroll?: HistoryScroll; user?: boolean; ack?: number } | null);
+  handed(arrived);
   if (arrived && arrived.route === route()) push(arrived.scroll, !!arrived.user, true);
   else {
     if (isolated && !saved) keep();
