@@ -115,6 +115,9 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     return null;
   };
   const take = (k: string): unknown => { const v = ss(k); ss(k, null); try { return v === null ? null : JSON.parse(v); } catch { return null; } };
+  // A record for the next document is good for a few seconds: a navigation that never committed (a 204, a download)
+  // leaves one behind, which a later document must not take for its own.
+  const taken = (k: string) => { const r = take(k) as { at?: unknown } | null; return r && num(r.at) && Math.abs(Date.now() - r.at) < 10_000 ? r : null; };
   const isolated = seed.mode === "isolated";
   const nav = (w as unknown as { navigation?: Nav }).navigation;
   const navApi = !!nav && typeof nav.addEventListener === "function";
@@ -302,7 +305,7 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     if (mode === "mpa" && (to.pathname !== loc.pathname || to.search !== loc.search)) {
       // Another document. A later traversal can arrive while it loads: the newest target is kept, and the document
       // that loads goes on to it.
-      ss(POP_KEY, JSON.stringify({ href: to.href, ack }));
+      ss(POP_KEY, JSON.stringify({ href: to.href, ack, at: Date.now() }));
       keepSeed(to.pathname + to.search + to.hash, m.state ?? null);
       return loc.replace(to.href);
     }
@@ -356,7 +359,7 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   let pending: { scroll?: HistoryScroll; user: boolean } | null = null;
   const pushAsReplace = (u: URL, go: () => unknown) => {
     const p = { scroll: leaving(), user: user() };
-    ss(PUSH_KEY, JSON.stringify({ route: u.pathname + u.search + u.hash, ack, ...p }));
+    ss(PUSH_KEY, JSON.stringify({ route: u.pathname + u.search + u.hash, ack, at: Date.now(), ...p }));
     if (navApi) pending = p;
     let r: unknown;
     try { r = go(); } catch (e) { pending = null; ss(PUSH_KEY, null); throw e; }
@@ -367,7 +370,9 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     const oldURL = loc.href;
     h.pushState(null, "", url);
     fireHash(oldURL);
-    const id = decodeURIComponent(new URL(url).hash.slice(1));
+    const raw = new URL(url).hash.slice(1);
+    let id = raw;
+    try { id = decodeURIComponent(raw); } catch { /* not percent-encoded UTF-8: the fragment as it is */ }
     if (id) w.document.getElementById(id)?.scrollIntoView();
   };
   const sameDoc = (u: URL) => u.pathname === loc.pathname && u.search === loc.search;
@@ -504,13 +509,13 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   // A new document goes on from where the one before it was: the last pop it applied (the seed may predate it), and
   // in a multi-page site the newest traversal target, which wins over the document that was loading.
   const handed = (r: { ack?: unknown } | null) => { if (r && num(r.ack) && r.ack > ack) ack = r.ack; };
-  const target = late ? null : (take(POP_KEY) as { href?: string; ack?: number } | null);
+  const target = late ? null : (taken(POP_KEY) as { href?: string; ack?: number } | null);
   handed(target);
   if (mode === "mpa" && typeof target?.href === "string" && target.href !== loc.href) {
     ss(POP_KEY, JSON.stringify(target));
     return loc.replace(target.href);
   }
-  const arrived = late ? null : (take(PUSH_KEY) as { route?: string; scroll?: HistoryScroll; user?: boolean; ack?: number } | null);
+  const arrived = late ? null : (taken(PUSH_KEY) as { route?: string; scroll?: HistoryScroll; user?: boolean; ack?: number } | null);
   handed(arrived);
   if (arrived && arrived.route === route()) push(arrived.scroll, !!arrived.user, true);
   else {

@@ -2,7 +2,7 @@
 import { GraftError } from "@graftweb/protocol";
 import type { Dom, FramePlan, InstalledApp as FacadeApp, Registry as FacadeRegistry, RegistryEvent, Router, Runtime as FacadeRuntime, RuntimeCheck } from "../deps.js";
 import type { Grant, InstalledApp, Registry } from "../registry/registry.js";
-import { buildCsp, embeddedCsp } from "./csp.js";
+import { buildCsp, embeddedCsp, loaderCsp } from "./csp.js";
 import { createLoaderService, localStorageHints } from "./loader.js";
 import type { DeliveryHints, LoaderService, LoaderTarget } from "./loader.js";
 import type { RuntimeProvider } from "./provider.js";
@@ -77,6 +77,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   const loading = new Set<string>();
   const waiting = new Map<string, { resolve(): void; reject(e: unknown): void }>();
   const loadErrors = new Set<(instanceId: string, error: GraftError) => void>();
+  const loaderReady = new Set<(instanceId: string) => void>();
   const coi = opts.coi ?? !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
   const hostOrigins = opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []);
   const loader = createLoaderService({
@@ -91,7 +92,12 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     // graft.boot.* only for a loader document of an instance that is still loading: from its plan (or its loader
     // channel) until an app document of the instance connects.
     resolve: (c) => (c.kind === "app" && loading.has(c.instanceId) ? targets.get(c.instanceId) : undefined),
-    onReady: (c) => { if (c.kind === "app") waiting.get(c.instanceId)?.resolve(); },
+    // Before the answer: the loader navigates to the app once it has it, and the frame's attribute must be the app's by then.
+    onReady: (c) => {
+      if (c.kind !== "app") return;
+      waiting.get(c.instanceId)?.resolve();
+      for (const fn of loaderReady) fn(c.instanceId);
+    },
     onError: (c, r) => {
       if (c.kind !== "app") return;
       const err = new GraftError((r.code as never) ?? "E_RUNTIME_UNREACHABLE", r.message, { detail: { reason: r.reason } });
@@ -117,7 +123,19 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
       : { index, blob: (h: string) => registry.blob(h), csp: buildCsp(grant, hostOrigins, opts.baselineCsp), hostOrigins };
     const spec = await provider.frameFor(app.appId, { grant, route: o.route, direct, coi, isolation, instanceKey: o.instanceId, ...(pkg ? { pkg } : {}) });
     const out: FramePlan = { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct };
-    if (opts.enforceCsp) out.csp = embeddedCsp(grant, opts.baselineCsp);
+    if (!opts.enforceCsp) return out;
+    const required = embeddedCsp(grant, opts.baselineCsp);
+    out.csp = required;
+    const forLoader = provider.pushesPackages ? loaderCsp(required) : null;
+    if (!forLoader) return out;
+    // The loader page cannot meet the app's attribute (loaderCsp): it gets its own, and the app's comes back before
+    // the app does. A direct load meets the loader only when the origin lost the package; then it starts over that way.
+    const viaLoader = async (): Promise<FramePlan> => {
+      const s = direct ? await provider.frameFor(app.appId, { grant, route: o.route, direct: false, coi, isolation, instanceKey: o.instanceId }) : spec;
+      return { src: s.src, origin: s.origin, sandbox: s.sandbox, allow: s.allow, name: s.name, direct: false, csp: forLoader, appCsp: required };
+    };
+    if (!direct) return viaLoader();
+    out.fallback = await viaLoader();
     return out;
   }
 
@@ -147,7 +165,8 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
       setTimeout(() => reject(new GraftError("E_TIMEOUT", op + " of " + appId + " took too long")), opts.opTimeoutMs ?? (probe ? 10_000 : 30_000));
     });
     const framePlan: FramePlan = { src: spec.src, origin: spec.origin, sandbox: spec.sandbox, allow: spec.allow, name: spec.name, direct: false };
-    if (opts.enforceCsp) framePlan.csp = embeddedCsp(grant, opts.baselineCsp);
+    // Only the loader page is ever in this frame.
+    if (opts.enforceCsp) framePlan.csp = loaderCsp(embeddedCsp(grant, opts.baselineCsp)) ?? embeddedCsp(grant, opts.baselineCsp);
     const frame = dom.createFrame(framePlan, { title: "" });
     // An iframe has a contentWindow only once it is in the document.
     dom.place(frame, null);
@@ -171,6 +190,10 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     onLoadError(fn) {
       loadErrors.add(fn);
       return () => loadErrors.delete(fn);
+    },
+    onLoaderReady(fn) {
+      loaderReady.add(fn);
+      return () => loaderReady.delete(fn);
     },
     async check() {
       try {

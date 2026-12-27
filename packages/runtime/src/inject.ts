@@ -84,12 +84,20 @@ export function injectScripts(html: string, csp: string, o: InjectOptions, nonce
   return { html: insertFirst(html, tags), csp: out, nonce: fresh };
 }
 
-/** Right after <head>, else after the doctype, else at the start: before any of the app's scripts. */
+/**
+ * Before any of the app's scripts: right after the first <head> tag outside a comment, unless a script comes before
+ * it (the head starts on its own then); otherwise after the doctype, or at the start.
+ */
 function insertFirst(html: string, tags: string): string {
-  const m = /<head(\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
-  if (!m) return tags + html;
-  const at = m.index + m[0].length;
-  return html.slice(0, at) + tags + html.slice(at);
+  const at = (i: number) => html.slice(0, i) + tags + html.slice(i);
+  const inComment = (i: number) => html.lastIndexOf("<!--", i) > html.lastIndexOf("-->", i);
+  for (const m of html.matchAll(/<head(\s[^>]*)?>/gi)) {
+    if (inComment(m.index)) continue;
+    if (!/<script/i.test(html.slice(0, m.index))) return at(m.index + m[0].length);
+    break;
+  }
+  const d = /^\s*(<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
+  return at(d ? d[0].length : 0);
 }
 
 /** A nonce: 16 random bytes, base64. */

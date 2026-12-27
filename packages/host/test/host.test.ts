@@ -711,6 +711,41 @@ describe("tab mode", () => {
     expect(inst.state).toBe("crashed");
   });
 
+  test("the loader's ready gives the frame the app's csp attribute back; a refused direct load starts over through the loader", async () => {
+    vi.useFakeTimers();
+    try {
+      let ready: ((id: string) => void) | undefined;
+      const set: string[] = [];
+      const via = { src: "https://a.run.test/__graft/init?to=%2F", origin: "https://a.run.test", sandbox: "allow-scripts", allow: "", name: "graft:a", direct: false, csp: "script-src 'self'", appCsp: "script-src 'strict-dynamic' 'nonce-n'" };
+      const start = async (direct: boolean) => {
+        const rt: Runtime = {
+          ...runtime,
+          plan: async () => (direct ? { ...via, src: "https://a.run.test/", direct: true, csp: via.appCsp, fallback: via } : via),
+          onLoaderReady: (fn) => ((ready = fn), () => (ready = undefined)),
+        };
+        const dom = Object.assign(fakeDom(), { setCsp: (_f: FrameLike, csp: string) => void set.push(csp) });
+        const host = await createHostWith(
+          { logger: silent, policy: { readyTimeoutMs: 10_000 } },
+          { router: () => new FakeRouter(), registry: Object.assign(new FakeRegistry(), { apps: new Map([["a", app("a")]]) }) as unknown as Registry, runtime: rt, storage: {} as HostStorage, dom },
+        );
+        const inst = host.mount("a", "box");
+        await vi.advanceTimersByTimeAsync(0);
+        return { dom, inst };
+      };
+      const cold = await start(false);
+      expect(cold.dom.frames.map((f) => f.src)).toEqual([via.src]);
+      ready!(cold.inst.id);
+      expect(set).toEqual([via.appCsp]);
+      const warm = await start(true);
+      expect(warm.dom.frames.map((f) => f.src)).toEqual(["https://a.run.test/"]);
+      // Nothing heard from the frame (the loader page met the app's attribute and was refused): via the loader.
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(warm.dom.frames.map((f) => f.src)).toEqual([via.src]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("checkRuntime probes once per host; without a probe the runtime is fine", async () => {
     const { host } = await setup([app("a")]);
     await expect(host.checkRuntime()).resolves.toEqual({ frame: "ok" });

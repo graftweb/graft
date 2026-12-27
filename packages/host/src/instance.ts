@@ -150,6 +150,8 @@ export class AppInstance {
   #version: string;
   #pinnedVersion: string | undefined;
   #frame: FrameLike | null = null;
+  /** The plan of the current frame: its app attribute comes back when the loader is ready (FramePlan.appCsp). */
+  #plan: FramePlan | null = null;
   #container: unknown | null = null;
   #attrs: FrameAttributes;
   #boot = new Deferred();
@@ -441,7 +443,8 @@ export class AppInstance {
         if (gen !== this.#generation || this.#state !== "loading" || this.#timings.loaderConnected !== undefined || this.#timings.appConnected !== undefined) return;
         this.#env.logger.warn("graft: instance " + this.id + " heard nothing from its frame; loading it again");
         this.#unmountFrame("retry");
-        this.#mountFrame(plan, app.name, container);
+        // A direct load that met the loader page under the app's attribute was refused: through the loader this time.
+        this.#mountFrame(plan.fallback ?? plan, app.name, container);
       }, this.#env.policy.readyTimeoutMs * HELLO_RETRY_SHARE);
     } catch (e) {
       if (gen === this.#generation) this.#crash(e instanceof GraftError ? e : new GraftError("E_RUNTIME_UNREACHABLE", String(e), { cause: e }));
@@ -453,6 +456,7 @@ export class AppInstance {
     const history = this.#binding ?? this.#isolated;
     const frame = this.#env.dom.createFrame(history ? { ...plan, name: history.frameName() } : plan, { ...this.#attrs, title: this.#attrs.title ?? name });
     this.#frame = frame;
+    this.#plan = plan;
     this.#origin = plan.origin;
     if (hasLoadEvents(frame)) {
       const onLoad = () => {
@@ -525,6 +529,11 @@ export class AppInstance {
   /** The runtime could not load the app (its loader's report): the boot ends now, not at readyTimeoutMs. */
   fail(err: GraftError): void {
     this.#crash(err);
+  }
+
+  /** The loader has the package and navigates to the app next: the frame's attribute becomes the app's. */
+  loaderReady(): void {
+    if (this.#frame && this.#plan?.appCsp) this.#env.dom.setCsp?.(this.#frame, this.#plan.appCsp);
   }
 
   /** Bring the app to the user: its tab (tab mode) or its frame. */

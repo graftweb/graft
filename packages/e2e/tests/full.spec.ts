@@ -1,6 +1,7 @@
 // The whole stack: createHost on the host page, connect() from the runtime's /__graft/sdk/app.js in the apps.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 
 type Full = {
   install(files: Record<string, string>): Promise<{ appId: string; version: string }>;
@@ -224,3 +225,54 @@ test("with enforceCsp, Chromium refuses a document whose CSP the app widened", a
   expect(resumed).toContain("did not become ready");
   expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen"]);
 });
+
+// Apps whose scripts need a nonce, a hash or 'strict-dynamic': with enforceCsp the loader page (script-src 'self')
+// cannot meet the app's attribute, so the frame has the loader's while the loader runs and the app's after it.
+const keyed = (kind: "nonce" | "hash" | "dynamic") => {
+  const id = "com.e2e.keyed-" + kind;
+  const main = 'import { connect } from "/__graft/sdk/app.js";\nconst app = await connect();\nawait app.call("host", "e2e.greet", "' + kind + '");\napp.ready();';
+  // A hashed inline script's own imports count as parser-inserted, which 'strict-dynamic' refuses: it adds a script.
+  const script = kind === "hash" ? 'const s = document.createElement("script"); s.type = "module"; s.src = "/main.js"; document.head.append(s);' : main;
+  const hash = "'sha256-" + createHash("sha256").update(script).digest("base64") + "'";
+  const sources = { nonce: ["'strict-dynamic'", "'nonce-e2e'"], hash: ["'strict-dynamic'", hash], dynamic: ["'strict-dynamic'"] }[kind];
+  return {
+    id,
+    files: {
+      "graft.json": JSON.stringify({ graft: 1, id, version: "1.0.0", csp: { "script-src": sources } }),
+      "index.html": '<!doctype html><meta charset="utf-8"><title>' + id + '</title><h1 id="v">1.0.0</h1><script' + (kind === "hash" ? "" : ' type="module"') + (kind === "nonce" ? ' nonce="e2e"' : "") + ">" + script + "</script>",
+      "main.js": main,
+    },
+  };
+};
+
+for (const kind of ["nonce", "hash", "dynamic"] as const) {
+  test("with enforceCsp, an app whose scripts need " + (kind === "dynamic" ? "'strict-dynamic' alone gets its document" : "a " + kind + " loads cold and warm"), async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "CSP Embedded Enforcement is Chromium's");
+    await open(page, "readyTimeoutMs=6000");
+    const a = keyed(kind);
+    await page.evaluate((f) => fullTest.install(f), a.files);
+    const docOf = async (frameId: string) => {
+      const el = await page.$("#" + frameId);
+      return (await el!.contentFrame())!.url();
+    };
+    if (kind === "dynamic") {
+      // No script of the app's can run at all: the frame shows its document, not the browser's refusal.
+      const started = page.evaluate((id) => fullTest.mount(id).then((m) => m.state, (e) => String(e)), a.id);
+      await expect.poll(() => page.frames().map((f) => f.url()).find((u) => /\.localhost:\d+\/$/.test(u) || u.startsWith("chrome-error:")) ?? "", { timeout: 5000 }).toMatch(/\.localhost:\d+\/$/);
+      const frame = page.frames().find((f) => /\.localhost:\d+\/$/.test(f.url()))!;
+      expect(await frame.locator("#v").textContent()).toBe("1.0.0");
+      expect(await page.locator("iframe").getAttribute("csp")).toContain("'strict-dynamic'");
+      expect(await started).toContain("did not become ready");
+      return;
+    }
+    const m = await page.evaluate((id) => fullTest.mount(id), a.id);
+    expect(m.state).toBe("ready");
+    expect(await page.locator("#" + m.frameId).getAttribute("csp")).toContain("'strict-dynamic'");
+    expect(await docOf(m.frameId)).not.toContain("/__graft/init");
+    await page.evaluate((id) => fullTest.hibernate(id), m.id);
+    const resumed = await page.evaluate((id) => fullTest.resume(id), m.id);
+    expect(resumed.state).toBe("ready");
+    expect(resumed.src).not.toContain("/__graft/init");
+    expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet " + kind + " from " + a.id, "greet " + kind + " from " + a.id]);
+  });
+}
