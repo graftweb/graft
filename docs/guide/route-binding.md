@@ -39,7 +39,9 @@ const products = host.mount("com.acme.products", main, { bind: { path: "/product
 const chat = host.mount("com.acme.chat", aside, { bind: { param: "chat" } });
 ```
 
-A bound instance gets its route from the host URL, so `mount` takes no `route` with `bind`. To bind an instance that already runs, `host.bindings.bind(instance, options)`; `instance.binding` is its binding (or `null`), and `binding.release()` ends it without changing the host URL. Bind in the component that shows the app and release when it goes: with `keepAlive`, the instance can be bound again on another page later.
+A bound instance gets its route from the host URL, so `mount` takes no `route` with `bind` (giving both, or `bind` with `history: "isolated"`, is a `TypeError`). To bind an instance that already runs, `await host.bindings.bind(instance, options)`; `instance.binding` is its binding (or `null`), and `binding.release()` ends it without changing the host URL. Bind in the component that shows the app and release when it goes: with `keepAlive`, the instance can be bound again on another page later.
+
+The binding code is a chunk of its own, loaded the first time a page binds. So `mount` still returns the instance at once, `instance.binding` is set a moment later (before the app's frame exists), and a binding that fails does not throw from `mount`: the instance crashes with the error, `instance.ready` rejects with it, and the framework components show their error fallback. `host.bindings.bind` rejects instead.
 
 | Error | When |
 |---|---|
