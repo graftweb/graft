@@ -72,9 +72,10 @@ describe("<graft-app> binding", () => {
     el.setAttribute("bind-param-prefix", "p.");
     el.setAttribute("bind-search", "app");
     el.setAttribute("bind-allow-leave", "");
+    el.setAttribute("bind-host-navigation", "reload");
     el.setAttribute("route", "/ignored");
     document.body.append(el);
-    expect(host.mounts[0]!.opts.bind).toEqual({ path: "/products", search: "app", paramPrefix: "p.", hostParams: ["lang", "utm_*"], allowLeave: true });
+    expect(host.mounts[0]!.opts.bind).toEqual({ path: "/products", hostNavigation: "reload", search: "app", paramPrefix: "p.", hostParams: ["lang", "utm_*"], allowLeave: true });
     expect(host.mounts[0]!.opts.route).toBeUndefined();
     const adapter = { current: () => ({ pathname: "/", search: "", hash: "" }), navigate() {}, listen: () => () => {} };
     el.adapter = adapter;

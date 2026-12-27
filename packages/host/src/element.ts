@@ -18,6 +18,7 @@ const BIND_ATTRS = [
   "bind-param-prefix",
   "bind-trailing-slash",
   "bind-fallback",
+  "bind-host-navigation",
   "bind-allow-leave",
   "bind-title",
 ];
@@ -35,6 +36,7 @@ export function bindFromAttributes(el: Element, adapter?: HostHistoryAdapter): B
   text("bind-scope", "scope");
   text("bind-hash", "hash");
   text("bind-fallback", "fallback");
+  text("bind-host-navigation", "hostNavigation");
   if (path !== null) {
     text("bind-search", "search");
     text("bind-param-prefix", "paramPrefix");
@@ -60,7 +62,7 @@ export interface GraftAppElementEvents {
 /**
  * Register the element. Attributes: app-id (required), instance-id, route, version, keep-alive,
  * params (JSON); route binding (docs/design/07): bind-path or bind-param, with bind-host-params (comma separated),
- * bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-allow-leave,
+ * bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-host-navigation, bind-allow-leave,
  * bind-title (route is ignored while bound), and history="isolated". element.adapter sets the host history adapter (default historyAdapter()).
  * Removing the element ends the instance (keep-alive: hibernates it) and its binding; moving it keeps both.
  * element.instance is the AppInstance.
