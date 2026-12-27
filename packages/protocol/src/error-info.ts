@@ -88,9 +88,10 @@ export const ERROR_INFO: Record<GraftErrorCode, ErrorInfo> = {
   },
   E_EXISTS: {
     area: "communication",
-    meaning: "The same instance (or the host) exposes a method it already exposes, or an instance id is already in use.",
-    thrownBy: "`expose` of the app SDK and of the host; the host's router.",
-    handle: "Expose each method once; call the function `expose` returned before exposing the method again.",
+    meaning: "The same instance (or the host) exposes a method it already exposes, or an instance id is already in use. Route binding: another binding on the page already claims the path (the same, or one nested in it) or the query parameter.",
+    thrownBy: "`expose` of the app SDK and of the host; the host's router; `host.mount({ bind })` and `host.bindings.bind`.",
+    handle: "Expose each method once; call the function `expose` returned before exposing the method again. For a binding, release the other one first (`instance.binding.release()`) or bind to another path or parameter.",
+    detail: "Route binding: `key` (`\"path:/products\"`, `\"param:panel\"`) and `holder` (`{ appId, instanceId }`) of the binding that claims it.",
   },
   E_INVALID_NAME: {
     area: "communication",
@@ -167,9 +168,10 @@ export const ERROR_INFO: Record<GraftErrorCode, ErrorInfo> = {
   },
   E_UNSUPPORTED_OPERATION: {
     area: "apps",
-    meaning: "The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move.",
-    thrownBy: "The host's instance: `hibernate()` and `moveTo()` of a tab instance.",
-    handle: "Check `instance.mode` first. To end a tab instance, call `terminate()`, which closes its tab.",
+    meaning: "The instance cannot do this in the mode it runs in: an app in a tab of its own (`host.openTab`) has no frame to hibernate or move, nor a history to bind. Route binding also needs an app whose manifest says `routing.bindable`.",
+    thrownBy: "The host's instance: `hibernate()` and `moveTo()` of a tab instance; `host.mount({ bind })`, `host.mount({ history: \"isolated\" })` and `host.bindings.bind`.",
+    handle: "Check `instance.mode` first. To end a tab instance, call `terminate()`, which closes its tab. To bind an app, its manifest needs `\"routing\": { \"bindable\": true }`.",
+    detail: "`reason`: `\"tab\"`, `\"not-bindable\"` or `\"no-history\"` (a host without a page history) for route binding.",
   },
 
   // Storage

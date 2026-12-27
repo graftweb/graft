@@ -11,9 +11,22 @@ export type {
   InstanceLifecycleEvent,
   InstanceWatchdogEvent,
   LaunchOptions,
+  HostBindings,
   MountOptions,
   TabOptions,
 } from "./host.js";
+export type { BindingDiag, BindingDiagnostics, BindingLogEntry, NavigateInfo } from "./bind/binding.js";
+export type {
+  BindOptions,
+  Binding,
+  GraftEntryState,
+  GraftSlot,
+  HostHistoryAdapter,
+  HostLocation,
+  HostNavigationKind,
+  ParamBindOptions,
+  PathBindOptions,
+} from "./bind/types.js";
 export { AppInstance } from "./instance.js";
 export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings, LocalEvents, WatchdogReport } from "./instance.js";
 export type { HostPolicy, ResolvedPolicy, SharedStoragePolicy } from "./policy.js";
