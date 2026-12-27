@@ -14,6 +14,7 @@
 | [04-sdk.md](04-sdk.md) | Host SDK / App SDK 完整 API、类型化契约、npm 包划分、框架绑定、AI 生成 App 的友好性、资源与性能分析 |
 | [05-app-links.md](05-app-links.md) | 已通过评审，未实现：App↔App 直连——Host 撮合、三方同意、作用域与收回、生命周期、收益估算 |
 | [06-lazy-resources.md](06-lazy-resources.md) | 已通过评审，未实现：lazy 资源——清单字段、SW 经中继文档按需取、瘦包与内容源、离线语义 |
+| [07-route-binding.md](07-route-binding.md) | 已确认，实现中：路由绑定——Host 拥有历史、路径绑定与参数绑定、运行域注入的历史 shim、Host 路由器适配器、SPA 与多页站点 |
 | [appendix-api-alignment.md](appendix-api-alignment.md) | API 命名、错误码与跨章约定的权威对照表（各章冲突时以此为准） |
 | [en/](en/README.md) | 英文译本（以中文版为准；术语见 [en/glossary.md](en/glossary.md)） |
 
