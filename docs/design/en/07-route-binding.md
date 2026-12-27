@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:2ff4df5ca840 -->
+<!-- source: ../07-route-binding.md sha256:283cd0c0051a -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -205,7 +205,7 @@ binding.release();
 - **Activation**: the iframe's name carries a binding seed (§6). Without a seed (not bound, an older host, tab mode) the shim returns at once and the app behaves exactly as today (the SDK's watchRoute reports as usual).
 - The vite-plugin's development server injects the same script with `transformIndexHtml`; Tauri's protocol handler injects it the same way as the SW.
 - The source is in `@graftweb/protocol/history-shim`: `installHistoryShim(window, { mode, seed })`, without side effects; the runtime origin's build turns it into the classic script `/__graft/history.js`, and the App SDK's subpath `@graftweb/app/history` (§5.2) calls the same function. runtime and app both depend only on protocol, the one dependency they share.
-- Size target: min+gzip ≤ 3 KB (the prototype is about 350 lines).
+- Size target: min+gzip ≤ 4 KB (the prototype is about 350 lines; the implementation keeps protocol's message checks, the origin check, the virtual name, isolated and form interception, about 3.9 KB).
 
 ### 5.2 The CSP decision and fallbacks
 
