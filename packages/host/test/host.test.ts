@@ -779,7 +779,12 @@ describe("tab mode", () => {
       router.boot(inst.id);
       await vi.advanceTimersByTimeAsync(7000);
       expect(dom.frames).toEqual([first]);
-      // A document that says nothing (the loader page, refused): through the loader after a ready timeout.
+      // A document of its own without the SDK, its channel still there (a PDF): left alone.
+      first.load!();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(dom.frames).toEqual([first]);
+      // A document that says nothing after the channel went away (the loader page, refused): through the loader.
+      router.channel(inst.id, { type: "disconnected", instanceId: inst.id, docSeq: 3 } as never);
       first.load!();
       await vi.advanceTimersByTimeAsync(1900);
       expect(dom.frames).toEqual([first]);
