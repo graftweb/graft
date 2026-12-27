@@ -63,7 +63,7 @@
 | E_SERIALIZE | 参数/返回值不可克隆，或 schema 校验失败（detail.issues）|
 | E_REMOTE | 对方处理函数抛出普通 Error（保留 name/message）|
 | E_RESERVED | 注册/定义 `graft.*` |
-| E_EXISTS | 同一实例重名注册方法 |
+| E_EXISTS | 同一实例重名注册方法；路由绑定的路径前缀或参数已被另一实例占用（07 §4.1） |
 | E_INVALID_NAME | 方法/事件名不合正则或超长 |
 | E_BACKPRESSURE | 本地队列/在途上限/速率超出 |
 | E_MESSAGE_TOO_LARGE | 单条消息估算克隆体积超过 Host 上限（`policy.maxMessageBytes`，默认 64 MiB；转移的 buffer 不计；detail: { size, limit }）|
