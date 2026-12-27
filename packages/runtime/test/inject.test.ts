@@ -32,6 +32,16 @@ describe("injectScripts", () => {
     expect(r.html).toContain('<script src="/__graft/history.js" nonce="N0nce"></script><script src="/__graft/early.js" nonce="N0nce"></script>');
   });
 
+  test("a nonce the policy has is used as it is; a frame that enforces the policy gets no other", () => {
+    const keyed = "default-src 'self'; script-src 'self' 'strict-dynamic' 'nonce-app1'";
+    const r = injectScripts(doc, keyed, { history: "spa" }, nonce)!;
+    expect([r.csp, r.nonce]).toEqual([keyed, false]);
+    expect(r.html).toContain('<script src="/__graft/history.js" nonce="app1"></script>');
+    expect(injectScripts(doc, keyed, { history: "spa", embedded: true }, nonce)!.html).toContain('nonce="app1"');
+    expect(injectScripts(doc, "script-src 'strict-dynamic' 'sha256-abc'", { history: "spa", embedded: true }, nonce)).toBeNull();
+    expect(injectScripts(doc, SELF, { history: "spa", embedded: true }, nonce)!.html).toContain('<script src="/__graft/history.js"></script>');
+  });
+
   test("a policy of the document's own that refuses them: nothing inserted", () => {
     const meta = doc.replace("<title>", '<meta http-equiv="Content-Security-Policy" content="script-src ' + "'nonce-x'" + '"><title>');
     expect(injectScripts(meta, SELF, { history: "spa" }, nonce)).toBeNull();

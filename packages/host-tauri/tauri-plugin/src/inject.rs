@@ -9,7 +9,7 @@ pub struct Injected {
     pub html: String,
     /// The response's CSP: the given one, or with the nonce of the inserted scripts.
     pub csp: String,
-    /// A nonce was added: the document differs on every response.
+    /// A fresh nonce was added: the document differs on every response.
     pub nonce: bool,
 }
 
@@ -78,9 +78,16 @@ pub fn inject_scripts(html: &str, csp: &str, history: Option<&str>, early: bool,
     }
     let mut n = String::new();
     let mut out = csp.to_string();
+    let mut fresh = false;
     if !scripts_allowed(csp) {
-        n = nonce();
-        out = with_nonce(csp, &n)?;
+        // A nonce of the policy's own serves as it is: the CSP stays, and so does the document.
+        let d = parse(csp);
+        n = script_list(&d).and_then(|i| d[i].iter().find_map(|x| x.strip_prefix("'nonce-").and_then(|v| v.strip_suffix('\'')).map(String::from))).unwrap_or_default();
+        if n.is_empty() {
+            n = nonce();
+            fresh = true;
+            out = with_nonce(csp, &n)?;
+        }
     }
     let attr = if n.is_empty() { String::new() } else { format!(" nonce=\"{n}\"") };
     let mut tags = String::new();
@@ -91,7 +98,7 @@ pub fn inject_scripts(html: &str, csp: &str, history: Option<&str>, early: bool,
     if early {
         tags += &format!("<script src=\"/__graft/early.js\"{attr}></script>");
     }
-    Some(Injected { html: insert_first(html, &tags), csp: out, nonce: !n.is_empty() })
+    Some(Injected { html: insert_first(html, &tags), csp: out, nonce: fresh })
 }
 
 /// Right after <head>, else after the doctype, else at the start: before any of the app's scripts.
@@ -133,6 +140,9 @@ mod tests {
         assert!(r.html.contains("<script src=\"/__graft/history.js\" nonce=\"N0nce\"></script><script src=\"/__graft/early.js\" nonce=\"N0nce\"></script>"));
         let meta = DOC.replace("<title>", "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-x'\"><title>");
         assert!(inject_scripts(&meta, SELF, Some("spa"), false, nonce).is_none());
+        let own = inject_scripts(DOC, "script-src 'strict-dynamic' 'nonce-app1'", Some("spa"), false, nonce).unwrap();
+        assert_eq!((own.csp.as_str(), own.nonce), ("script-src 'strict-dynamic' 'nonce-app1'", false));
+        assert!(own.html.contains("<script src=\"/__graft/history.js\" nonce=\"app1\"></script>"));
         let allowing = DOC.replace("<title>", "<meta http-equiv='content-security-policy' content=\"default-src 'self'\"><title>");
         assert!(inject_scripts(&allowing, SELF, Some("spa"), false, nonce).is_some());
     }
