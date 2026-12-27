@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:20ce5b86ec69 -->
+<!-- source: ../07-route-binding.md sha256:ec95cb9754e7 -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -630,7 +630,7 @@ Multi-page sites are fully supported, like SPAs: the same ways to bind, the same
 3. **POST forms**: the request body cannot be replayed with `location.replace`; they always keep their native behavior (+1 entry).
 4. **Chromium's real back button** (the history manipulation intervention): automated backs do not go through it; entries the host pushes after a click in the iframe are expected not to be skipped, to be checked by hand in real Chrome / Edge; the edge-swipe back and the long-press back list on real iOS devices are to be checked by hand as well.
 5. **A malicious app's native traversals**: see §11.
-6. **Scroll restoration is approximate**: the position at the last user input; the current position for keyboard and programmatic navigations; nothing when the router manages scrolling.
+6. **Scroll restoration is approximate**: the position at the last user input; the current position for keyboard and programmatic navigations; nothing when the router manages scrolling. In real Safari (27.3) an app on Solid Router does not get its scroll position back after back (it does in Chromium, Firefox and Playwright's WebKit; the shim setting the position again for two seconds after the back does not help).
 7. **Host router guards**: Angular's default configuration breaks the history (needs `"computed"`); SvelteKit's cancelling of back is unreliable in Firefox; Next.js App Router has no guards; do not use the Navigation API adapter to stop traversals in WebKit.
 8. **A CSP meta policy** that refuses the injection leaves only mirror mode for apps without the SDK.
 9. **Code that calls `History.prototype.pushState.call(history, …)` directly** goes around the shim (none of the routers tested does).
