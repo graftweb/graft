@@ -157,7 +157,7 @@ export class AppInstance {
   #docStartsAtLoad = 0;
   /** The last load had no announcement before it: the next one is its document's. */
   #docAwaited = false;
-  /** The SDK's channel went away since the last load: what a refused document follows. */
+  /** The SDK's channel went away and no document connected since: what a refused document follows. */
   #channelLost = false;
   #docTimer: ReturnType<typeof setTimeout> | undefined;
   /** The next start goes through the runtime's loader page. */
@@ -558,15 +558,14 @@ export class AppInstance {
     const started = this.#docStarts > this.#docStartsAtLoad;
     this.#docStartsAtLoad = this.#docStarts;
     this.#docAwaited = !started;
-    const lost = this.#channelLost;
-    this.#channelLost = false;
     const p = this.#plan;
-    // Only documents after the instance was ready once (the first is the hello retry's), and for an app with the SDK
-    // only after its channel went away: a document of its own that has no SDK (a PDF, about:blank) is left alone.
-    if (started || this.#timings.appReady === undefined || !(p?.appCsp || p?.fallback) || (!this.#noSdk && !lost)) return;
+    // Only documents after the instance was ready once: the first is the hello retry's.
+    if (started || this.#timings.appReady === undefined || !(p?.appCsp || p?.fallback)) return;
     clearTimeout(this.#docTimer);
     this.#docTimer = setTimeout(() => {
-      if (this.#frame !== frame || !this.live) return;
+      // An app with the SDK whose channel is still there shows a document of its own without the SDK: left alone. (The
+      // router may learn that the channel went away only on this load, or later: so it is asked now.)
+      if (this.#frame !== frame || !this.live || (!this.#noSdk && !this.#channelLost)) return;
       this.#env.logger.warn("graft: instance " + this.id + ": the frame's new document said nothing; loading it again through the runtime's loader");
       this.#viaLoader = true;
       void this.reload().catch(() => undefined);
@@ -616,6 +615,7 @@ export class AppInstance {
     switch (ev.type) {
       case "connected":
         this.#docStarted();
+        this.#channelLost = false;
         if (ev.role === "loader") {
           this.#mark("loaderConnected");
         } else {

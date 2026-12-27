@@ -783,9 +783,10 @@ describe("tab mode", () => {
       first.load!();
       await vi.advanceTimersByTimeAsync(3000);
       expect(dom.frames).toEqual([first]);
-      // A document that says nothing after the channel went away (the loader page, refused): through the loader.
-      router.channel(inst.id, { type: "disconnected", instanceId: inst.id, docSeq: 3 } as never);
+      // A document that says nothing, its channel gone (the loader page, refused): through the loader. The router may
+      // learn that the channel went away only after the load.
       first.load!();
+      router.channel(inst.id, { type: "disconnected", instanceId: inst.id, docSeq: 3 } as never);
       await vi.advanceTimersByTimeAsync(1900);
       expect(dom.frames).toEqual([first]);
       await vi.advanceTimersByTimeAsync(200);
