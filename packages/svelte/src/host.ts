@@ -99,6 +99,9 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
   let instance: AppInstance;
   let offs: (() => void)[] = [];
   let restarts = 0;
+  // Binding changes run in order (a release waits for a bind still loading); pending counts those not done.
+  let binding: Promise<unknown> = Promise.resolve();
+  let pending = 0;
 
   const start = () => {
     const p = current;
@@ -139,9 +142,14 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
   const stop = (keepAlive: boolean) => {
     offs.forEach((off) => off());
     offs = [];
-    // A binding follows the element: it ends with it, the host URL left as it is.
-    instance.binding?.release();
-    void (keepAlive ? instance.hibernate() : instance.terminate("unmounted"));
+    const inst = instance;
+    // A binding follows the element: it ends with it (after a bind still loading), the host URL left as it is.
+    const end = () => {
+      inst.binding?.release();
+      void (keepAlive ? inst.hibernate() : inst.terminate("unmounted"));
+    };
+    if (pending) binding = binding.then(end, end);
+    else end();
   };
 
   start();
@@ -155,8 +163,13 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
         return;
       }
       if (bindKey(next.bind) !== bindKey(prev.bind) || next.bind?.adapter !== prev.bind?.adapter) {
-        if (next.bind) next.host.bindings.bind(instance, next.bind);
-        else instance.binding?.release();
+        const bind = next.bind;
+        const inst = instance;
+        pending++;
+        binding = binding
+          .then(() => (bind ? next.host.bindings.bind(inst, bind) : inst.binding?.release()))
+          .catch((e: unknown) => current.onAppError?.({ message: String((e as Error)?.message ?? e) }, inst))
+          .finally(() => pending--);
       }
       if (next.params && JSON.stringify(next.params) !== JSON.stringify(prev.params)) instance.setParams(next.params);
       if (next.route !== undefined && next.route !== prev.route && next.route !== instance.route) void instance.navigate(next.route);

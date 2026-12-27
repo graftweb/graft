@@ -131,9 +131,11 @@ describe("<GraftApp bind>", () => {
     expect(host.binds).toHaveLength(1);
     bind.value = { param: "panel", adapter };
     await nextTick();
+    await tick();
     expect(host.binds.map((b) => b.opts.param ?? b.opts.path)).toEqual(["/products", "panel"]);
     bind.value = undefined;
     await nextTick();
+    await tick();
     expect(only(host).binding).toBeNull();
     bind.value = { param: "panel", adapter };
     await nextTick();

@@ -107,22 +107,27 @@ export class FakeHost {
     const existing = this.instances.get(id);
     if (existing && existing.state !== "terminated") {
       void existing.resume(container);
-      if (opts.bind && !existing.binding) this.bindings.bind(existing, opts.bind as Record<string, unknown>);
+      if (opts.bind && !existing.binding) this.attach(existing, opts.bind as Record<string, unknown>);
       return existing;
     }
     const inst = new FakeInstance(id, appId, container, opts as { route?: string; params?: Record<string, unknown> });
     this.instances.set(id, inst);
-    if (opts.bind) this.bindings.bind(inst, opts.bind as Record<string, unknown>);
+    if (opts.bind) this.attach(inst, opts.bind as Record<string, unknown>);
     for (const fn of this.lifecycle) fn({ instance: inst });
     return inst;
   }
   binds: { instanceId: string; opts: Record<string, unknown> }[] = [];
+  attach(inst: FakeInstance, opts: Record<string, unknown>) {
+    inst.binding?.release();
+    this.binds.push({ instanceId: inst.id, opts });
+    inst.binding = new FakeBinding(inst, opts);
+    return inst.binding;
+  }
+  /** As host.bindings: bind resolves once the binding code has loaded. */
   bindings = {
-    bind: (inst: FakeInstance, opts: Record<string, unknown>) => {
-      inst.binding?.release();
-      this.binds.push({ instanceId: inst.id, opts });
-      inst.binding = new FakeBinding(inst, opts);
-      return inst.binding;
+    bind: async (inst: FakeInstance, opts: Record<string, unknown>) => {
+      await null;
+      return this.attach(inst, opts);
     },
   };
   onLifecycle(_t: string, fn: Listener) {

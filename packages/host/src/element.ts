@@ -73,6 +73,9 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
     static observedAttributes = ["app-id", "instance-id", "route", "params", ...BIND_ATTRS];
     #instance: AppInstance | null = null;
     #adapter: HostHistoryAdapter | undefined;
+    // Binding changes run in order (a release waits for a bind still loading); #pending counts those not done.
+    #binding: Promise<unknown> = Promise.resolve();
+    #pending = 0;
     #offs: Array<() => void> = [];
     #parting: ReturnType<typeof setTimeout> | undefined;
     #box: HTMLDivElement | null = null;
@@ -95,12 +98,11 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
       const inst = this.#instance;
       if (!inst) return;
       const bind = bindFromAttributes(this, this.#adapter);
-      try {
-        if (bind) host.bindings.bind(inst, bind);
-        else inst.binding?.release();
-      } catch (e) {
-        this.dispatchEvent(new CustomEvent("graft-error", { detail: { message: String((e as Error)?.message ?? e) } }));
-      }
+      this.#pending++;
+      this.#binding = this.#binding
+        .then(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
+        .catch((e: unknown) => this.dispatchEvent(new CustomEvent("graft-error", { detail: { message: String((e as Error)?.message ?? e) } })))
+        .finally(() => this.#pending--);
     }
 
     connectedCallback(): void {
@@ -192,8 +194,13 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
       this.#offs.forEach((off) => off());
       this.#offs = [];
       this.#instance = null;
-      inst.binding?.release();
-      void (keepAlive ? inst.hibernate() : inst.terminate("element removed"));
+      const end = () => {
+        inst.binding?.release();
+        void (keepAlive ? inst.hibernate() : inst.terminate("element removed"));
+      };
+      // After a bind still loading.
+      if (this.#pending) this.#binding = this.#binding.then(end, end);
+      else end();
     }
   }
 

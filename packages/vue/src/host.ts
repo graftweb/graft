@@ -183,6 +183,8 @@ export const GraftApp = defineComponent({
     const state = useInstanceState(instance);
     let restarts = 0;
     let offs: (() => void)[] = [];
+    // Binding changes run in order: a release waits for a bind still loading.
+    let binding: Promise<unknown> = Promise.resolve();
 
     const start = () => {
       const el = container.value;
@@ -243,9 +245,12 @@ export const GraftApp = defineComponent({
         inst,
         setTimeout(() => {
           parting.delete(inst);
-          // A binding follows the component: it ends with it, the host URL left as it is.
-          inst.binding?.release();
-          void (keepAlive ? inst.hibernate() : inst.terminate("unmounted"));
+          // A binding follows the component: it ends with it (after a bind still loading), the host URL left as it is.
+          const end = () => {
+            inst.binding?.release();
+            void (keepAlive ? inst.hibernate() : inst.terminate("unmounted"));
+          };
+          void binding.then(end, end);
         }, 0),
       );
     };
@@ -280,8 +285,10 @@ export const GraftApp = defineComponent({
       () => {
         const inst = instance.value;
         if (!inst) return;
-        if (props.bind) host.bindings.bind(inst, props.bind);
-        else inst.binding?.release();
+        const bind = props.bind;
+        binding = binding
+          .then(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
+          .catch((e: unknown) => emit("app-error", { message: String((e as Error)?.message ?? e) }, inst));
       },
     );
     const retry = () => {

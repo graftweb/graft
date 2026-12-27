@@ -78,13 +78,17 @@ describe("<graft-app> binding", () => {
     expect(host.mounts[0]!.opts.route).toBeUndefined();
     const adapter = { current: () => ({ pathname: "/", search: "", hash: "" }), navigate() {}, listen: () => () => {} };
     el.adapter = adapter;
+    await tick();
     expect(host.binds.at(-1)!.opts.adapter).toBe(adapter);
     el.removeAttribute("bind-path");
     el.setAttribute("bind-param", "panel");
+    await tick();
     expect(host.binds.at(-1)!.opts).toMatchObject({ param: "panel", adapter });
     expect(host.binds.at(-1)!.opts.hostParams).toBeUndefined();
     el.removeAttribute("bind-param");
+    await tick();
     expect(only().binding).toBeNull();
+    // Bound, then removed while the bind is still loading: released after it.
     el.setAttribute("bind-param", "panel");
     el.remove();
     await tick();

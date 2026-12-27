@@ -177,14 +177,17 @@ export interface GraftAppProps {
 /** Instances whose component unmounted; ended after a tick unless a remount takes them back (StrictMode). */
 const parting = new Map<AppInstance, ReturnType<typeof setTimeout>>();
 
-function part(instance: AppInstance, keepAlive: boolean): void {
+function part(instance: AppInstance, keepAlive: boolean, binding: Promise<unknown>): void {
   parting.set(
     instance,
     setTimeout(() => {
       parting.delete(instance);
-      // A binding follows the component: it ends with it, the host URL left as it is.
-      instance.binding?.release();
-      void (keepAlive ? instance.hibernate() : instance.terminate("unmounted"));
+      // A binding follows the component: it ends with it (after a bind still loading), the host URL left as it is.
+      const end = () => {
+        instance.binding?.release();
+        void (keepAlive ? instance.hibernate() : instance.terminate("unmounted"));
+      };
+      void binding.then(end, end);
     }, 0),
   );
 }
@@ -214,6 +217,8 @@ export function GraftApp(props: GraftAppProps): ReactNode {
   const latest = useRef(props);
   latest.current = props;
   const instanceId = props.instanceId ?? (props.keepAlive ? props.appId : undefined);
+  // Binding changes run in order: a release waits for a bind still loading.
+  const binding = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     const el = container.current;
@@ -264,7 +269,7 @@ export function GraftApp(props: GraftAppProps): ReactNode {
     ];
     return () => {
       offs.forEach((off) => off());
-      part(current, !!latest.current.keepAlive);
+      part(current, !!latest.current.keepAlive, binding.current);
     };
     // A different app or instance id is a different instance; other props are applied below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -295,8 +300,9 @@ export function GraftApp(props: GraftAppProps): ReactNode {
     bound.current = { key, adapter };
     if (prev === null || (prev.key === key && prev.adapter === adapter)) return;
     const bind = latest.current.bind;
-    if (bind) host.bindings.bind(instance, bind);
-    else instance.binding?.release();
+    binding.current = binding.current
+      .then(() => (bind ? host.bindings.bind(instance, bind) : instance.binding?.release()))
+      .catch((e: unknown) => latest.current.onAppError?.({ message: String((e as Error)?.message ?? e) }, instance));
   }, [host, instance, key, adapter]);
 
   const state = useInstanceState(instance);
