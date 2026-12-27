@@ -194,3 +194,31 @@ describe("graftRuntime (a host's dev server)", () => {
     expect(out).toContain('"default"');
   }, 30_000);
 });
+
+describe("dev bind", () => {
+  test("dev.bind puts the simulated host below /__graft/dev/<path> and hands the options to it", async () => {
+    const root = await project({ "index.html": html, "main.js": "", "public/graft.json": JSON.stringify({ ...manifest, routing: { bindable: true } }) });
+    server = await createServer({ root, configFile: false, logLevel: "silent", server: { port: 0, host: "127.0.0.1" }, plugins: [graft({ dev: { bind: { path: "/app/", hostParams: ["lang"] } } })] });
+    await server.listen();
+    const base = server.resolvedUrls!.local[0]!;
+    const get = async (p: string) => {
+      const res = await fetch(new URL(p, base));
+      return { status: res.status, type: res.headers.get("content-type") ?? "", text: await res.text() };
+    };
+    for (const p of ["/__graft/dev", "/__graft/dev/app", "/__graft/dev/app/orders/42?lang=zh"]) {
+      const page = await get(p);
+      expect(page.type, p).toContain("text/html");
+      expect(page.text, p).toContain("/__graft/dev-host.js");
+    }
+    expect((await get("/__graft/dev/apple")).text).not.toContain("/__graft/dev-host.js");
+    const hostModule = await get("/__graft/dev-host.js");
+    expect(hostModule.text).toContain('"bind":{"path":"/__graft/dev/app","hostParams":["lang"]}');
+    const client = /from\s+"([^"]*client\.(?:ts|js))"/.exec(hostModule.text)?.[1];
+    expect((await get(client!)).text).toContain("createBindingController");
+  }, 30_000);
+
+  test("a bind path that is not a path is an error", () => {
+    expect(() => graft({ dev: { bind: "app" } })).toThrow(/must be a path/);
+  });
+});
+
