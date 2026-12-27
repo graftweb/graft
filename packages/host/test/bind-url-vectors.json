@@ -1,0 +1,746 @@
+{
+  "canonical": [
+    [
+      "/",
+      "/"
+    ],
+    [
+      "/42/edit?tab=a#x",
+      "/42/edit?tab=a#x"
+    ],
+    [
+      "/中文/",
+      "/%E4%B8%AD%E6%96%87/"
+    ],
+    [
+      "/a%2Fb",
+      "/a%2Fb"
+    ],
+    [
+      "/../admin",
+      "/admin"
+    ],
+    [
+      "/%2e%2e/admin",
+      "/admin"
+    ],
+    [
+      "/a/./b/../c",
+      "/a/c"
+    ],
+    [
+      "/a b",
+      "/a%20b"
+    ],
+    [
+      "//evil.com",
+      null
+    ],
+    [
+      "/\\evil",
+      null
+    ],
+    [
+      "/a\u0000b",
+      null
+    ],
+    [
+      "/a\nb",
+      null
+    ],
+    [
+      "relative",
+      null
+    ],
+    [
+      "",
+      null
+    ],
+    [
+      "/.//evil.com",
+      null
+    ],
+    [
+      "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+      "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      null
+    ]
+  ],
+  "same": [
+    [
+      "/%e4%b8%ad",
+      "/%E4%B8%AD",
+      true
+    ],
+    [
+      "/中",
+      "/%E4%B8%AD",
+      true
+    ],
+    [
+      "/é",
+      "/%C3%A9",
+      true
+    ],
+    [
+      "/a?x=%20",
+      "/a?x=+",
+      true
+    ],
+    [
+      "/a?x=1&y=2",
+      "/a?y=2&x=1",
+      false
+    ],
+    [
+      "/a?x",
+      "/a?x=",
+      true
+    ],
+    [
+      "/a#x",
+      "/a#y",
+      false
+    ],
+    [
+      "/a#%41",
+      "/a#A",
+      false
+    ],
+    [
+      "/a",
+      "/a/",
+      false
+    ],
+    [
+      "/a?q=1",
+      "/a",
+      false
+    ]
+  ],
+  "mappings": [
+    {
+      "name": "path, defaults",
+      "options": {
+        "path": "/products"
+      },
+      "cases": [
+        {
+          "app": "/",
+          "current": "/products",
+          "host": "/products"
+        },
+        {
+          "app": "/42/edit?tab=a#x",
+          "current": "/products",
+          "host": "/products/42/edit?tab=a#x"
+        },
+        {
+          "app": "/中文/",
+          "current": "/products",
+          "host": "/products/%E4%B8%AD%E6%96%87/"
+        },
+        {
+          "app": "/a%2Fb",
+          "current": "/products",
+          "host": "/products/a%2Fb"
+        },
+        {
+          "app": "/../admin",
+          "current": "/products",
+          "host": "/products/admin",
+          "back": "/admin"
+        },
+        {
+          "app": "/%2e%2e/admin",
+          "current": "/products",
+          "host": "/products/admin",
+          "back": "/admin"
+        },
+        {
+          "app": "//evil.com",
+          "current": "/products",
+          "host": null
+        },
+        {
+          "app": "/x\\y",
+          "current": "/products",
+          "host": null
+        },
+        {
+          "app": "/42",
+          "current": "/products/1#top",
+          "host": "/products/42"
+        },
+        {
+          "app": "/42?a=1",
+          "current": "/products?other=2",
+          "host": "/products/42?a=1"
+        },
+        {
+          "from": "/products/",
+          "app": "/"
+        },
+        {
+          "from": "/products/%e4%b8%ad",
+          "app": "/%e4%b8%ad"
+        },
+        {
+          "from": "/%70roducts/1",
+          "app": "/1"
+        },
+        {
+          "from": "/products-archive/1",
+          "app": null
+        },
+        {
+          "from": "/product",
+          "app": null
+        },
+        {
+          "from": "/",
+          "app": null
+        }
+      ]
+    },
+    {
+      "name": "path, hostParams and paramPrefix",
+      "options": {
+        "path": "/products",
+        "hostParams": [
+          "lang",
+          "utm_*"
+        ]
+      },
+      "cases": [
+        {
+          "app": "/",
+          "current": "/products?lang=zh",
+          "host": "/products?lang=zh"
+        },
+        {
+          "app": "/42/edit?tab=a#x",
+          "current": "/products?lang=zh",
+          "host": "/products/42/edit?lang=zh&tab=a#x"
+        },
+        {
+          "app": "/42?lang=en&q=1",
+          "current": "/products?lang=zh",
+          "host": "/products/42?lang=zh&app.lang=en&q=1"
+        },
+        {
+          "app": "/42?app.x=1",
+          "current": "/products?lang=zh",
+          "host": "/products/42?lang=zh&app.app.x=1"
+        },
+        {
+          "app": "/42?utm_source=a",
+          "current": "/products?utm_source=b&utm_medium=c",
+          "host": "/products/42?utm_source=b&utm_medium=c&app.utm_source=a"
+        },
+        {
+          "app": "/42?q=a%20b&r=a+b",
+          "current": "/products?lang=zh",
+          "host": "/products/42?lang=zh&q=a%20b&r=a+b"
+        },
+        {
+          "app": "/42?flag",
+          "current": "/products",
+          "host": "/products/42?flag"
+        },
+        {
+          "app": "/42?q=1",
+          "current": "/products?lang=zh&q=old&x=y",
+          "host": "/products/42?lang=zh&q=1"
+        },
+        {
+          "from": "/products/42?x=1&lang=zh&app.lang=en",
+          "app": "/42?x=1&lang=en"
+        },
+        {
+          "from": "/products/42?app%2Elang=en",
+          "app": "/42?lang=en"
+        },
+        {
+          "from": "/products/42?utm_x=1",
+          "app": "/42"
+        },
+        {
+          "app": "/42?lang=en&q=1",
+          "current": "/products?lang=zh&utm_source=m",
+          "host": "/products/42?lang=zh&utm_source=m&app.lang=en&q=1"
+        },
+        {
+          "app": "/42?utm_source=x",
+          "current": "/products?lang=zh&utm_source=m",
+          "host": "/products/42?lang=zh&utm_source=m&app.utm_source=x"
+        },
+        {
+          "app": "/42?app.x=1",
+          "current": "/products?lang=zh&utm_source=m",
+          "host": "/products/42?lang=zh&utm_source=m&app.app.x=1"
+        },
+        {
+          "app": "/中文/",
+          "current": "/products?lang=zh",
+          "host": "/products/%E4%B8%AD%E6%96%87/?lang=zh"
+        },
+        {
+          "app": "/../admin",
+          "current": "/products?lang=zh",
+          "host": "/products/admin?lang=zh",
+          "back": "/admin"
+        }
+      ]
+    },
+    {
+      "name": "path, custom prefix",
+      "options": {
+        "path": "/p",
+        "hostParams": [
+          "tab"
+        ],
+        "paramPrefix": "_"
+      },
+      "cases": [
+        {
+          "app": "/?tab=1&_x=2&y=3",
+          "current": "/p?tab=host",
+          "host": "/p?tab=host&_tab=1&__x=2&y=3"
+        }
+      ]
+    },
+    {
+      "name": "path, root and trailing slash always",
+      "options": {
+        "path": "/products",
+        "trailingSlash": "always"
+      },
+      "cases": [
+        {
+          "app": "/",
+          "current": "/products",
+          "host": "/products/"
+        },
+        {
+          "app": "/?q=1",
+          "current": "/products",
+          "host": "/products/?q=1"
+        },
+        {
+          "app": "/42",
+          "current": "/products/",
+          "host": "/products/42"
+        },
+        {
+          "from": "/products",
+          "app": "/"
+        }
+      ]
+    },
+    {
+      "name": "path, whole host site",
+      "options": {
+        "path": "/"
+      },
+      "cases": [
+        {
+          "app": "/",
+          "current": "/",
+          "host": "/"
+        },
+        {
+          "app": "/a/b?c#d",
+          "current": "/",
+          "host": "/a/b?c#d"
+        }
+      ]
+    },
+    {
+      "name": "path, scope",
+      "options": {
+        "path": "/products",
+        "scope": "/app"
+      },
+      "cases": [
+        {
+          "app": "/app",
+          "current": "/products",
+          "host": "/products"
+        },
+        {
+          "app": "/app/",
+          "current": "/products",
+          "host": "/products",
+          "back": "/app"
+        },
+        {
+          "app": "/app/42",
+          "current": "/products",
+          "host": "/products/42"
+        },
+        {
+          "app": "/login",
+          "current": "/products/42",
+          "host": null
+        },
+        {
+          "app": "/application",
+          "current": "/products",
+          "host": null
+        },
+        {
+          "app": "/app/../login",
+          "current": "/products",
+          "host": null
+        },
+        {
+          "from": "/products/",
+          "app": "/app"
+        }
+      ]
+    },
+    {
+      "name": "path, search and hash are the host's",
+      "options": {
+        "path": "/products",
+        "search": "host",
+        "hash": "host"
+      },
+      "cases": [
+        {
+          "app": "/42?q=1#x",
+          "current": "/products?view=grid#top",
+          "host": "/products/42?view=grid#top",
+          "back": "/42"
+        },
+        {
+          "from": "/products/7?a=1#b",
+          "app": "/7"
+        }
+      ]
+    },
+    {
+      "name": "path, encoded prefix",
+      "options": {
+        "path": "/中文"
+      },
+      "cases": [
+        {
+          "app": "/1",
+          "current": "/%E4%B8%AD%E6%96%87",
+          "host": "/%E4%B8%AD%E6%96%87/1"
+        },
+        {
+          "from": "/%e4%b8%ad%e6%96%87/1",
+          "app": "/1"
+        }
+      ]
+    },
+    {
+      "name": "path, extra host params (a param binding on the same page)",
+      "options": {
+        "path": "/products"
+      },
+      "extraHostParams": [
+        "panel"
+      ],
+      "cases": [
+        {
+          "app": "/42?panel=x",
+          "current": "/products?panel=%2Fa",
+          "host": "/products/42?panel=%2Fa&app.panel=x"
+        }
+      ]
+    },
+    {
+      "name": "param, defaults",
+      "options": {
+        "param": "panel"
+      },
+      "cases": [
+        {
+          "app": "/",
+          "current": "/dash?tab=1#top",
+          "host": "/dash?tab=1#top"
+        },
+        {
+          "app": "/42/edit?tab=a#x",
+          "current": "/dash?tab=1#top",
+          "host": "/dash?tab=1&panel=%2F42%2Fedit%3Ftab%3Da%23x#top"
+        },
+        {
+          "app": "/42/edit?tab=a#x",
+          "current": "/dash",
+          "host": "/dash?panel=%2F42%2Fedit%3Ftab%3Da%23x"
+        },
+        {
+          "app": "/",
+          "current": "/dash?panel=%2F42",
+          "host": "/dash"
+        },
+        {
+          "app": "/?q=1",
+          "current": "/dash",
+          "host": "/dash?panel=%2F%3Fq%3D1"
+        },
+        {
+          "app": "/42",
+          "current": "/dash?a=1&panel=%2F1&b=2#h",
+          "host": "/dash?a=1&panel=%2F42&b=2#h"
+        },
+        {
+          "app": "/42",
+          "current": "/dash?panel=%2F1&panel=%2F2",
+          "host": "/dash?panel=%2F42"
+        },
+        {
+          "app": "/中",
+          "current": "/dash",
+          "host": "/dash?panel=%2F%25E4%25B8%25AD"
+        },
+        {
+          "app": "//evil",
+          "current": "/dash",
+          "host": null
+        },
+        {
+          "from": "/dash",
+          "app": "/"
+        },
+        {
+          "from": "/dash?panel=",
+          "app": "/"
+        },
+        {
+          "from": "/dash?panel=%2F42+x",
+          "app": "/42%20x"
+        },
+        {
+          "from": "/dash?panel=/42/edit?tab=a&b=1",
+          "app": "/42/edit?tab=a"
+        },
+        {
+          "from": "/dash?panel=%2F..%2Fadmin",
+          "app": "/admin"
+        },
+        {
+          "from": "/dash?panel=%2F%2Fevil.com",
+          "app": null
+        },
+        {
+          "from": "/dash?panel=evil",
+          "app": null
+        },
+        {
+          "from": "/dash?panel=%E0%A4%A",
+          "app": null
+        },
+        {
+          "from": "/anything/else?panel=%2F7#h",
+          "app": "/7"
+        }
+      ]
+    },
+    {
+      "name": "param, scope",
+      "options": {
+        "param": "panel",
+        "scope": "/app"
+      },
+      "cases": [
+        {
+          "app": "/app",
+          "current": "/dash",
+          "host": "/dash"
+        },
+        {
+          "app": "/app/42",
+          "current": "/dash",
+          "host": "/dash?panel=%2F42"
+        },
+        {
+          "app": "/other",
+          "current": "/dash",
+          "host": null
+        },
+        {
+          "from": "/dash?panel=%2F..%2F..%2Fx",
+          "app": "/app/x"
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {},
+    {
+      "path": "/a",
+      "param": "b"
+    },
+    {
+      "path": "products"
+    },
+    {
+      "path": "//a"
+    },
+    {
+      "path": "/a/../b"
+    },
+    {
+      "path": "/a?x"
+    },
+    {
+      "param": ""
+    },
+    {
+      "param": "a=b"
+    },
+    {
+      "path": "/a",
+      "search": "both"
+    },
+    {
+      "path": "/a",
+      "hostParams": [
+        "a*b"
+      ]
+    },
+    {
+      "path": "/a",
+      "hostParams": [
+        "app.x"
+      ]
+    },
+    {
+      "path": "/a",
+      "hostParams": [
+        "ap*"
+      ]
+    },
+    {
+      "path": "/a",
+      "hostParams": [
+        "app.*"
+      ]
+    },
+    {
+      "path": "/a",
+      "hostParams": [
+        "*"
+      ]
+    },
+    {
+      "path": "/a",
+      "paramPrefix": ""
+    },
+    {
+      "path": "/a",
+      "trailingSlash": "auto"
+    },
+    {
+      "param": "p",
+      "scope": "x"
+    },
+    {
+      "param": "p",
+      "hash": "app"
+    }
+  ],
+  "conflicts": [
+    [
+      {
+        "path": "/products"
+      },
+      {
+        "path": "/products"
+      },
+      true
+    ],
+    [
+      {
+        "path": "/products"
+      },
+      {
+        "path": "/products/archive"
+      },
+      true
+    ],
+    [
+      {
+        "path": "/products"
+      },
+      {
+        "path": "/products-archive"
+      },
+      false
+    ],
+    [
+      {
+        "path": "/"
+      },
+      {
+        "path": "/x"
+      },
+      true
+    ],
+    [
+      {
+        "param": "panel"
+      },
+      {
+        "param": "panel"
+      },
+      true
+    ],
+    [
+      {
+        "param": "panel"
+      },
+      {
+        "param": "side"
+      },
+      false
+    ],
+    [
+      {
+        "path": "/products"
+      },
+      {
+        "param": "panel"
+      },
+      false
+    ],
+    [
+      {
+        "path": "/中"
+      },
+      {
+        "path": "/%E4%B8%AD/x"
+      },
+      true
+    ]
+  ],
+  "keys": [
+    [
+      {
+        "path": "/products/"
+      },
+      "path:/products"
+    ],
+    [
+      {
+        "param": "panel"
+      },
+      "param:panel"
+    ],
+    [
+      {
+        "path": "/中"
+      },
+      "path:/%E4%B8%AD"
+    ]
+  ]
+}

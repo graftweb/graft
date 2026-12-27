@@ -45,6 +45,8 @@ export interface HistorySeed {
   /** Origin of the host page: the only target of the shim's messages. */
   host: string;
   mode: HistoryMode;
+  /** seq of the last pop the host sent: a new document starts acknowledging from it (a document that never got that pop). */
+  seq?: number;
 }
 
 interface HistoryBase {
@@ -117,6 +119,8 @@ export interface HistorySyncMessage extends HistoryBase {
   /** Present (possibly null) when the seed had ref. */
   state?: unknown;
   seq?: number;
+  /** The whole seed, for a shim that found none in its frame name (the app overwrote it); the shim activates on it. */
+  seed?: HistorySeed;
 }
 
 export type HistoryAppMessage = HistoryReadyMessage | HistoryPushMessage | HistoryReplaceMessage | HistoryGoMessage;
@@ -129,6 +133,8 @@ const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as nu
 const isOptBool = (v: unknown) => v === undefined || typeof v === "boolean";
 const isScroll = (v: unknown): v is HistoryScroll => isObj(v) && Number.isFinite(v.x) && Number.isFinite(v.y);
 const isMode = (v: unknown): v is HistoryMode => v === "host" || v === "isolated";
+const isSeed = (s: unknown): s is HistorySeed => isObj(s) && s.v === HISTORY_VERSION && isRoute(s.route) && isCount(s.i) &&
+  isCount(s.length) && typeof s.host === "string" && isMode(s.mode) && (s.ref === undefined || s.ref === true) && (s.seq === undefined || isCount(s.seq));
 
 /**
  * A history message from an app document, by its shape only. The host still checks the sender (e.source, e.origin),
@@ -159,7 +165,8 @@ export function isHistoryHostMessage(data: unknown): data is HistoryHostMessage 
       return isRoute(data.route) && isCount(data.i) && isCount(data.length) && isCount(data.seq) &&
         (data.cause === "traverse" || data.cause === "host") && (data.scroll === undefined || isScroll(data.scroll));
     case "sync":
-      return isCount(data.i) && isCount(data.length) && (data.seq === undefined || isCount(data.seq));
+      return isCount(data.i) && isCount(data.length) && (data.seq === undefined || isCount(data.seq)) &&
+        (data.seed === undefined || isSeed(data.seed));
     default:
       return false;
   }
@@ -220,11 +227,9 @@ export function decodeFrameName(name: string): { appId: string; seed: HistorySee
   } catch {
     return { appId, seed: null };
   }
-  if (!isObj(s) || s.v !== HISTORY_VERSION || !isRoute(s.route) || !isCount(s.i) || !isCount(s.length) ||
-    typeof s.host !== "string" || !isMode(s.mode) || (s.ref !== undefined && s.ref !== true)) {
-    return { appId, seed: null };
-  }
+  if (!isSeed(s)) return { appId, seed: null };
   const seed: HistorySeed = { v: HISTORY_VERSION, route: s.route, i: s.i, length: s.length, host: s.host, mode: s.mode };
+  if (s.seq !== undefined) seed.seq = s.seq;
   if (s.ref) seed.ref = true;
   else if ("state" in s) seed.state = s.state;
   return { appId, seed };
