@@ -304,6 +304,29 @@ describe("route binding core", () => {
     expect(inst.last("pop")).toMatchObject({ route: "/43", state: null });
   });
 
+  test('hostNavigation "reload": an entry without app state is loaded in place, not popped', () => {
+    const { b, inst } = bind({ path: "/products", hostNavigation: "reload" });
+    ready(b, "/42", { r: 42 });
+    push(b, "/43", { state: { r: 43 } });
+    history.hostNavigate("/products/7?lang=zh");
+    expect(inst.replaced).toEqual(["/7"]);
+    expect(inst.posts.filter((p) => p.t === "pop")).toEqual([]);
+    // The old document's last words are late; the new one's ready is the route's.
+    push(b, "/stale");
+    expect(history.url).toBe("/products/7?lang=zh");
+    ready(b, "/7");
+    b.receive(msg({ t: "replace", route: "/7", state: { r: 7 }, ack: 0 }));
+    vi.useFakeTimers();
+    push(b, "/8");
+    vi.useRealTimers();
+    expect(history.url).toBe("/products/8?lang=zh");
+    // Back to an entry with the router's state: a pop as usual.
+    history.traverse(-2);
+    expect(inst.last("pop")).toMatchObject({ route: "/43", state: { r: 43 } });
+    expect(inst.replaced).toEqual(["/7"]);
+    expect(b.diagnostics().counts["late-document"]).toBe(1);
+  });
+
   test("release stops following the host and disposes the adapter", () => {
     const { b, inst } = bind({ path: "/products" });
     b.release();

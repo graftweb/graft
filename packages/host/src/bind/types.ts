@@ -68,6 +68,13 @@ interface CommonBindOptions {
   fallback?: "mirror" | "refuse";
   /** Let the app's go() leave the entries bindings made. Default false. */
   allowLeave?: boolean;
+  /**
+   * How the app follows a change of the host entry that carries no app state (the host's own navigations, entries
+   * whose state was lost): "pop" (default) puts the route in place and dispatches popstate; "reload" loads the route
+   * in the frame in place (no history entry). Routers that drive traversals by their own history state, such as
+   * Next.js and SvelteKit, need "reload" when the app does not handle navigations through the SDK (app.onNavigate).
+   */
+  hostNavigation?: "pop" | "reload";
   /** Mirror the app's document title. Default false. */
   title?: boolean;
   /** Refuse app routes (app space, canonical) for the host URL. */
