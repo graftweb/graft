@@ -91,5 +91,10 @@ export const manifestSchema = {
     isolation: { enum: ["app", "instance"], default: "app" },
     update: { enum: ["reload", "prompt", "next-launch"], default: "prompt" },
     requires: { type: "object", properties: { graft: { type: "string" }, crossOriginIsolated: { type: "boolean", default: false } } },
+    routing: {
+      type: "object",
+      description: "Route binding: whether a host can bind the app's routes to its own URL.",
+      properties: { bindable: { type: "boolean", default: false, description: "The runtime origin inserts the history shim into the app's HTML documents." } },
+    },
   },
 } as const;

@@ -18,7 +18,9 @@ const FEATURE = /^[a-z][a-z0-9-]*$/;
 const KNOWN = new Set([
   "$schema", "graft", "id", "version", "name", "description", "icon", "entry", "routes", "headers", "csp", "permissions", "storage",
   "exports", "uses", "activation", "wakeOn", "preload", "diagnostics", "instances", "isolation", "update", "requires",
+  "routing",
 ]);
+const ROUTING_KNOWN = new Set(["bindable"]);
 
 export interface ValidateOptions {
   /** The package's paths, to check that entry, fallback, icon and notFound exist and to pick defaults. */
@@ -250,6 +252,17 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
   const req = isObj(m.requires) ? m.requires : {};
   const graftRange = str("requires.graft", req.graft);
 
+  // routing: only whether the app can be bound; the host decides the rest when it binds it.
+  if (m.routing !== undefined && !isObj(m.routing)) err("routing", "type", "routing must be an object");
+  const rt = isObj(m.routing) ? m.routing : {};
+  for (const k of Object.keys(rt)) {
+    if (!ROUTING_KNOWN.has(k)) {
+      warn("routing." + k, "unknown-field", 'Unknown field "routing.' + k + '" is ignored',
+        k === "scope" || k === "search" || k === "hash" ? "The host sets " + k + " when it binds the app" : undefined);
+    }
+  }
+  const bindable = bool("routing.bindable", rt.bindable, false);
+
   if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
 
   const extra: Record<string, unknown> = {};
@@ -278,6 +291,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
     isolation: oneOf("isolation", m.isolation, ["app", "instance"] as const, "app"),
     update: oneOf("update", m.update, ["reload", "prompt", "next-launch"] as const, "prompt"),
     requires: { ...(graftRange ? { graft: graftRange } : {}), crossOriginIsolated: bool("requires.crossOriginIsolated", req.crossOriginIsolated, false) },
+    routing: { bindable },
     extra,
   };
   if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
