@@ -467,6 +467,9 @@ export class AppInstance {
     const frame = this.#env.dom.createFrame(history ? { ...plan, name: history.frameName() } : plan, { ...this.#attrs, title: this.#attrs.title ?? name });
     this.#frame = frame;
     this.#plan = plan;
+    // A new frame: announcements of the one before are not its documents'.
+    this.#docStartsAtLoad = this.#docStarts;
+    this.#docAwaited = false;
     this.#origin = plan.origin;
     if (hasLoadEvents(frame)) {
       const onLoad = () => {
