@@ -1,111 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { decodeFrameName, type HistoryHostMessage } from "@graftweb/protocol";
 import { HostBinding, type BindingContext, type BoundInstance, type NavigateInfo } from "../src/bind/binding.js";
-import type { BindEnv } from "../src/bind/env.js";
 import { BindingTable } from "../src/bind/table.js";
 import { STATE_LIMITS } from "../src/bind/state.js";
-import type { BindOptions, GraftEntryState, HostHistoryAdapter, HostLocation, HostNavigationKind } from "../src/bind/types.js";
-
-/** A joint session history with one document: entries, an index, popstate as a later task. */
-class FakeHistory implements HostHistoryAdapter {
-  entries: { url: string; state?: GraftEntryState }[];
-  index = 0;
-  fns = new Set<(l: HostLocation, k: HostNavigationKind) => void>();
-  calls: string[] = [];
-  disposed = 0;
-  stateful = true;
-  constructor(url: string) {
-    this.entries = [{ url }];
-  }
-  loc(): HostLocation {
-    const e = this.entries[this.index]!;
-    const u = new URL(e.url, "https://host.test");
-    return { pathname: u.pathname, search: u.search, hash: u.hash, ...(e.state ? { state: structuredClone(e.state) } : {}) };
-  }
-  current() {
-    return this.loc();
-  }
-  navigate(url: string, o: { replace: boolean; state?: GraftEntryState }) {
-    this.calls.push((o.replace ? "replace " : "push ") + url);
-    const entry = { url, ...(o.state ? { state: structuredClone(o.state) } : {}) };
-    if (o.replace) this.entries[this.index] = entry;
-    else {
-      this.entries.splice(this.index + 1, Infinity, entry);
-      this.index++;
-    }
-    this.fire(o.replace ? "replace" : "push");
-  }
-  /** The host's own code navigates (observeHostCalls). */
-  hostNavigate(url: string, replace = false) {
-    if (replace) this.entries[this.index] = { url, ...(this.entries[this.index]!.state ? { state: this.entries[this.index]!.state } : {}) };
-    else {
-      this.entries.splice(this.index + 1, Infinity, { url });
-      this.index++;
-    }
-    this.fire(replace ? "replace" : "push");
-  }
-  listen(fn: (l: HostLocation, k: HostNavigationKind) => void) {
-    this.fns.add(fn);
-    return () => this.fns.delete(fn);
-  }
-  go(d: number) {
-    this.calls.push("go " + d);
-    const to = this.index + d;
-    if (to < 0 || to >= this.entries.length) return;
-    queueMicrotask(() => {
-      this.index = to;
-      this.fire("traverse");
-    });
-  }
-  /** The user presses back or forward. */
-  traverse(d: number) {
-    this.index += d;
-    this.fire("traverse");
-  }
-  dispose() {
-    this.disposed++;
-  }
-  fire(k: HostNavigationKind) {
-    const l = this.loc();
-    for (const fn of [...this.fns]) fn(l, k);
-  }
-  get url() {
-    return this.entries[this.index]!.url;
-  }
-}
-
-class FakeEnv implements BindEnv {
-  origin = "https://host.test";
-  t = 0;
-  store = new Map<string, string>();
-  inputs = new Set<() => void>();
-  title = "";
-  constructor(private h: () => FakeHistory) {}
-  now() {
-    return this.t;
-  }
-  historyLength() {
-    return this.h().entries.length;
-  }
-  go(d: number) {
-    this.h().go(d);
-  }
-  session = {
-    getItem: (k: string) => this.store.get(k) ?? null,
-    setItem: (k: string, v: string) => void this.store.set(k, v),
-    removeItem: (k: string) => void this.store.delete(k),
-  };
-  onUserInput(fn: () => void) {
-    this.inputs.add(fn);
-    return () => this.inputs.delete(fn);
-  }
-  input() {
-    for (const fn of this.inputs) fn();
-  }
-  setTitle(t: string) {
-    this.title = t;
-  }
-}
+import type { BindOptions } from "../src/bind/types.js";
+import { FakeEnv, FakeHistory } from "./bind-fakes.js";
+import { createBindingController } from "../src/bind/controller.js";
 
 class FakeInst implements BoundInstance {
   posts: HistoryHostMessage[] = [];
@@ -426,5 +326,37 @@ describe("bindings on one page", () => {
     const c = bind({ param: "chat" });
     expect(c.b.route).toBe("/");
     expect(c.b.diagnostics().counts["invalid-route"]).toBe(1);
+  });
+});
+
+describe("binding controller", () => {
+  test("drives a frame without a host", () => {
+    const posts: unknown[] = [];
+    const frame = { name: "", contentWindow: { postMessage: (m: unknown, o: string) => posts.push([(m as { t: string }).t, o]) } };
+    const routes: string[] = [];
+    const log: string[] = [];
+    const c = createBindingController({
+      appId: "a",
+      instanceId: "i1",
+      origin: "https://a.run.test",
+      frame,
+      options: { path: "/products", adapter: history },
+      env,
+      table,
+      logger,
+      onRoute: (r) => routes.push(r),
+      onLog: (e) => log.push(e.dir + " " + e.t),
+    });
+    frame.name = c.frameName();
+    c.frameCreated();
+    expect(decodeFrameName(frame.name)!.seed!.route).toBe("/42?lang=zh");
+    c.receive(msg({ t: "ready", route: "/42?lang=zh", mode: "host", v: 1 }));
+    c.receive(msg({ t: "push", route: "/43", user: true, ack: 0 }));
+    expect(history.url).toBe("/products/43");
+    expect(routes).toEqual(["/43"]);
+    expect(posts).toEqual([["sync", "https://a.run.test"], ["sync", "https://a.run.test"]]);
+    expect(log).toEqual(["in ready", "out sync", "in push", "out sync"]);
+    c.dispose();
+    expect(table.entries).toEqual([]);
   });
 });

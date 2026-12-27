@@ -122,6 +122,8 @@ export interface BindingContext {
   defaultAdapter(): HostHistoryAdapter;
   /** How long the first document may take to say ready before the binding falls back. */
   shimTimeoutMs: number;
+  /** Each log entry as it is made (devtools, a simulated host). */
+  onLog?(entry: BindingLogEntry): void;
 }
 
 /**
@@ -692,8 +694,10 @@ export class HostBinding implements Binding {
   }
 
   #note(e: Omit<BindingLogEntry, "at">): void {
-    this.#log.push({ at: this.#ctx.table.env.now(), ...e });
+    const entry = { at: this.#ctx.table.env.now(), ...e };
+    this.#log.push(entry);
     if (this.#log.length > BINDING_LIMITS.log) this.#log.shift();
+    this.#ctx.onLog?.(entry);
   }
 
   #diag(code: BindingDiag, dir: BindingLogEntry["dir"] = "host", t: string = code, route?: string): void {
