@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:bf7d8fe07ef1 -->
+<!-- source: ../07-route-binding.md sha256:beee1b0b6f75 -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -631,6 +631,7 @@ Multi-page sites are fully supported, like SPAs: the same ways to bind, the same
 8. **A CSP meta policy** that refuses the injection leaves only mirror mode for apps without the SDK.
 9. **Code that calls `History.prototype.pushState.call(history, …)` directly** goes around the shim (none of the routers tested does).
 10. **Deciding about pushes without interaction** (§9.5) is inferred from automated measurements; the rules of real Safari and Chrome back buttons need checking by hand; too strict a rule turns entries users expect into replaces, too loose a rule makes entries that are skipped.
+11. **The runtime origin's SW loses the package after the instance is ready** (the browser evicts it, the runtime origin updates): the iframe has the whole csp attribute by then (§5.2), so a full-page navigation of the app itself (a reload, the next page of a multi-page site, the host's `location.replace`) gets the runtime origin's loader page, which Chromium refuses; the instance is ready, so no hello timer catches it, and a bound app without the SDK has no channel that could drop. The instance must be mounted again. This is not a regression of route binding (the loader page was refused before too).
 
 ## 14. Implementation steps
 
