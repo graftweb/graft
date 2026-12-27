@@ -1,8 +1,26 @@
 // A stand-in GraftHost for binding tests: records mounts and lets tests drive instance state.
 type Listener = (...args: any[]) => void;
 
+export class FakeBinding {
+  released = false;
+  constructor(
+    readonly inst: FakeInstance,
+    readonly opts: Record<string, unknown>,
+  ) {}
+  get key() {
+    return this.opts.path !== undefined ? "path:" + this.opts.path : "param:" + this.opts.param;
+  }
+  release() {
+    if (this.released) return;
+    this.released = true;
+    this.inst.calls.push("release:" + this.key);
+    if (this.inst.binding === this) this.inst.binding = null;
+  }
+}
+
 export class FakeInstance {
   state = "loading";
+  binding: FakeBinding | null = null;
   route: string;
   params: Record<string, unknown>;
   container: unknown;
@@ -89,13 +107,29 @@ export class FakeHost {
     const existing = this.instances.get(id);
     if (existing && existing.state !== "terminated") {
       void existing.resume(container);
+      if (opts.bind && !existing.binding) this.attach(existing, opts.bind as Record<string, unknown>);
       return existing;
     }
     const inst = new FakeInstance(id, appId, container, opts as { route?: string; params?: Record<string, unknown> });
     this.instances.set(id, inst);
+    if (opts.bind) this.attach(inst, opts.bind as Record<string, unknown>);
     for (const fn of this.lifecycle) fn({ instance: inst });
     return inst;
   }
+  binds: { instanceId: string; opts: Record<string, unknown> }[] = [];
+  attach(inst: FakeInstance, opts: Record<string, unknown>) {
+    inst.binding?.release();
+    this.binds.push({ instanceId: inst.id, opts });
+    inst.binding = new FakeBinding(inst, opts);
+    return inst.binding;
+  }
+  /** As host.bindings: bind resolves once the binding code has loaded. */
+  bindings = {
+    bind: async (inst: FakeInstance, opts: Record<string, unknown>) => {
+      await null;
+      return this.attach(inst, opts);
+    },
+  };
   onLifecycle(_t: string, fn: Listener) {
     this.lifecycle.add(fn);
     return () => this.lifecycle.delete(fn);

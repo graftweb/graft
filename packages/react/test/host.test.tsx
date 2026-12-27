@@ -112,3 +112,54 @@ describe("hooks", () => {
     expect(screen.getByText(/needs options or host/)).toBeTruthy();
   });
 });
+
+describe("<GraftApp bind>", () => {
+  const adapter = { current: () => ({ pathname: "/", search: "", hash: "" }), navigate() {}, listen: () => () => {} };
+
+  test("mounts bound; a change of options binds again; unmounting releases the binding", async () => {
+    const host = new FakeHost();
+    const r = withHost(host, <GraftApp appId="a" bind={{ path: "/products", adapter }} />);
+    expect(host.mounts[0]!.opts).toMatchObject({ bind: { path: "/products", adapter } });
+    expect(host.binds).toHaveLength(1);
+    // Same options in a new object: nothing to do.
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}><GraftApp appId="a" bind={{ path: "/products", adapter }} /></GraftHostProvider>);
+    await tick();
+    expect(host.binds).toHaveLength(1);
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}><GraftApp appId="a" bind={{ param: "panel", adapter }} /></GraftHostProvider>);
+    await tick();
+    expect(host.binds.map((b) => b.opts.param ?? b.opts.path)).toEqual(["/products", "panel"]);
+    expect(only(host).calls).toContain("release:path:/products");
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}><GraftApp appId="a" /></GraftHostProvider>);
+    await tick();
+    expect(only(host).binding).toBeNull();
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}><GraftApp appId="a" bind={{ param: "panel", adapter }} /></GraftHostProvider>);
+    await tick();
+    r.unmount();
+    await tick();
+    expect(only(host).calls.slice(-2)).toEqual(["release:param:panel", "terminate"]);
+  });
+
+  test("StrictMode's double mount binds once", async () => {
+    const host = new FakeHost();
+    withHost(host, <GraftApp appId="a" keepAlive bind={{ path: "/p", adapter }} />, true);
+    await tick();
+    expect(host.binds).toHaveLength(1);
+    expect(only(host).calls).not.toContain("release:path:/p");
+  });
+
+  test("bind with route, or with history, is an error; history alone goes to mount", () => {
+    const host = new FakeHost();
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+      expect(() => withHost(host, <GraftApp appId="a" route="/x" bind={{ path: "/p" }} />)).toThrow(/bind or route/);
+      expect(() => withHost(host, <GraftApp appId="a" history="isolated" bind={{ path: "/p" }} />)).toThrow(/exclude/);
+    } finally {
+      console.error = quiet;
+    }
+    cleanup();
+    withHost(host, <GraftApp appId="b" history="isolated" />);
+    expect(host.mounts.at(-1)!.opts).toMatchObject({ history: "isolated" });
+  });
+});
+

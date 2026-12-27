@@ -306,3 +306,86 @@ describe("standalone endpoint", () => {
     await expect(ep.remote("a", X).half(3)).rejects.toMatchObject({ code: "E_SERIALIZE", detail: { issues: [{ at: "result" }] } });
   });
 });
+
+describe("history shim", () => {
+  function fakeShim(mode: "host" | "isolated" = "host") {
+    const pops: Array<{ fn: (e: { route: string; state: unknown; cause: "traverse" | "host" }) => unknown; traverse: boolean }> = [];
+    const shim = {
+      v: 1 as const,
+      mode,
+      bound: mode === "host",
+      index: 2,
+      length: 5,
+      onPop(fn: (e: { route: string; state: unknown; cause: "traverse" | "host" }) => unknown, o?: { traverse?: boolean }) {
+        const entry = { fn, traverse: o?.traverse === true };
+        pops.push(entry);
+        return () => pops.splice(pops.indexOf(entry), 1);
+      },
+      onChange: () => () => {},
+    };
+    return { shim, pops };
+  }
+  const winWith = (shim: unknown) => {
+    const listeners = new Map<string, () => void>();
+    const history = { length: 3, pushState() {}, replaceState() {} };
+    return {
+      listeners,
+      win: {
+        __graftHistory: shim,
+        history,
+        location: { pathname: "/", search: "", hash: "" },
+        addEventListener: (n: string, fn: () => void) => listeners.set(n, fn),
+        removeEventListener: (n: string) => listeners.delete(n),
+      } as unknown as Window,
+    };
+  };
+
+  test("with a shim, ready() does not watch history: the shim reports routes", async () => {
+    const { shim } = fakeShim();
+    const { win, listeners } = winWith(shim);
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { window: win, diagnostics: false });
+    app.ready();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(listeners.size).toBe(0);
+    expect(ep.calls.filter((c) => c.method === "graft.app.route")).toEqual([]);
+  });
+
+  test("app.history reads the shim, or the window's history without one", () => {
+    const { shim } = fakeShim();
+    const bound = new GraftApp(asEndpoint(new FakeEndpoint()), { window: winWith(shim).win, autoRoute: false, diagnostics: false });
+    expect({ ...bound.history }).toEqual({ bound: true, mode: "host", index: 2, length: 5 });
+    const plain = new GraftApp(asEndpoint(new FakeEndpoint()), { window: winWith(undefined).win, autoRoute: false, diagnostics: false });
+    expect({ ...plain.history }).toEqual({ bound: false, mode: null, index: 2, length: 3 });
+  });
+
+  test("onNavigate takes host pops; with { pop: true } traversals too; the unsubscribe removes both", async () => {
+    const { shim, pops } = fakeShim();
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { window: winWith(shim).win, autoRoute: false, diagnostics: false });
+    const seen: unknown[] = [];
+    const off = app.onNavigate((route, info) => void seen.push([route, info]));
+    expect(pops.map((p) => p.traverse)).toEqual([false]);
+    await pops[0]!.fn({ route: "/7", state: { s: 1 }, cause: "host" });
+    await ep.fire("graft.lifecycle.navigate", { route: "/8" }, { await: true });
+    expect(seen).toEqual([
+      ["/7", { route: "/7", cause: "host", state: { s: 1 } }],
+      ["/8", { cause: "navigate" }],
+    ]);
+    off();
+    expect(pops).toEqual([]);
+    await expect(ep.fire("graft.lifecycle.navigate", { route: "/9" }, { await: true })).resolves.toBeUndefined();
+    app.onNavigate(() => {}, { pop: true });
+    expect(pops.map((p) => p.traverse)).toEqual([true]);
+  });
+
+  test("the context tells how the host binds the app", () => {
+    const ep = new FakeEndpoint();
+    expect(new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false }).context.binding).toBeNull();
+    ep.context = { ...ep.context, binding: { mode: "param" } };
+    expect(new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false }).context.binding).toEqual({ mode: "param" });
+    ep.context = { ...ep.context, binding: { mode: "tab" } };
+    expect(new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false }).context.binding).toBeNull();
+  });
+});
+

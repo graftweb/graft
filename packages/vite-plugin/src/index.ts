@@ -38,7 +38,33 @@ export interface GraftPluginOptions {
      * dev host page.
      */
     appOrigin?: "subdomain" | "same";
+    /**
+     * Bind the app's routes to the simulated host's URL (docs/design/07), as a host page would: a path such as "/app"
+     * puts the simulated host at /__graft/dev/app/**, with the app's route after it; { param: "panel" } keeps it at
+     * /__graft/dev and carries the route in ?panel=. The other bind options (hostParams, search, hash, scope, …) may
+     * be given too. Needs routing.bindable in the manifest. The log shows every history message.
+     */
+    bind?: string | DevBindOptions;
   };
+}
+
+/** bind options of the simulated host, without the adapter (it uses historyAdapter()). */
+export type DevBindOptions =
+  | { path: string; scope?: string; search?: "app" | "host"; hash?: "app" | "host"; hostParams?: string[]; paramPrefix?: string; trailingSlash?: "never" | "always"; fallback?: "mirror" | "refuse"; title?: boolean }
+  | { param: string; scope?: string; hash?: "app" | "host"; fallback?: "mirror" | "refuse"; title?: boolean };
+
+const DEV_PATH = "/__graft/dev";
+
+/** The simulated host's bind options: a path binding lives below /__graft/dev. */
+function devBind(bind: string | DevBindOptions | undefined): DevBindOptions | undefined {
+  if (bind === undefined) return undefined;
+  const o: DevBindOptions = typeof bind === "string" ? { path: bind } : { ...bind };
+  if ("path" in o) {
+    const p = o.path.replace(/\/+$/, "");
+    if (!p.startsWith("/") || p.startsWith("//")) throw new Error(`[graft] dev.bind: "${o.path}" must be a path such as "/app"`);
+    o.path = DEV_PATH + p;
+  }
+  return o;
 }
 
 const DEV_HOST_URL = "/__graft/dev-host.js";
@@ -107,6 +133,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
   let resolved: ResolvedAppManifest;
   let policy: AppPolicy | undefined;
   const devHost = options.dev?.host !== false;
+  const bind = devBind(options.dev?.bind);
 
   const stubsFile = (root: string): string | undefined => {
     const names = options.dev?.stubs ? [options.dev.stubs] : ["graft.dev.ts", "graft.dev.js", "graft.dev.mjs"];
@@ -157,7 +184,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         return [
           `import { startDevHost } from ${JSON.stringify(client)};`,
           stubs ? `import * as stubs from ${JSON.stringify(stubs)};` : "const stubs = {};",
-          `await startDevHost({ ...${JSON.stringify({ manifest: resolved.manifest, appOrigin: options.dev?.appOrigin ?? "subdomain", frame: policy?.frame })}, stubs: stubs.default ?? stubs });`,
+          `await startDevHost({ ...${JSON.stringify({ manifest: resolved.manifest, appOrigin: options.dev?.appOrigin ?? "subdomain", frame: policy?.frame, ...(bind ? { bind } : {}) })}, stubs: stubs.default ?? stubs });`,
           "",
         ].join("\n");
       }
@@ -176,7 +203,8 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
           res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev" }));
           return;
         }
-        if (devHost && !hostOrigin && (url === "/__graft/dev" || url === "/__graft/dev/")) {
+        const bound = !!bind && "path" in bind && !!url && (url === bind.path || url.startsWith(bind.path + "/"));
+        if (devHost && !hostOrigin && (url === DEV_PATH || url === DEV_PATH + "/" || bound)) {
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.end(devHostPage(String(resolved.manifest.name ?? resolved.manifest.id ?? "App")));
           return;
@@ -188,7 +216,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
         server.printUrls = () => {
           print();
           const url = server.resolvedUrls?.local[0];
-          if (url) config.logger.info(`  ➜  Graft dev host: ${new URL("__graft/dev", url).href}`);
+          if (url) config.logger.info(`  ➜  Graft dev host: ${new URL(bind && "path" in bind ? bind.path.slice(1) : "__graft/dev", url).href}`);
         };
       }
     },

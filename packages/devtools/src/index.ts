@@ -1,13 +1,14 @@
 /**
  * A debugging panel for Graft hosts: instances and their timings, channels and calls in flight, subscriptions and
- * interest, the message log, storage domains and leases, the apps' errors, and the capability description.
+ * interest, the message log, route bindings and their history messages, storage domains and leases, the apps'
+ * errors, and the capability description.
  * It reads the host (host.diagnostics(), inspect(), trace(), storage, describe()) and changes nothing but what its
  * buttons do. Load it on demand: it is not part of @graftweb/host.
  *
  *   const { mountDevtools } = await import("@graftweb/devtools");
  *   mountDevtools(host);            // Ctrl+Shift+G opens and closes it
  */
-import type { AppInstance, GraftHost, TraceEntry } from "@graftweb/host";
+import type { AppInstance, BindingDiagnostics, GraftHost, TraceEntry } from "@graftweb/host";
 
 export interface DevtoolsOptions {
   /** Render inside this element instead of a floating panel. */
@@ -32,12 +33,13 @@ export interface Devtools {
   dispose(): void;
 }
 
-export type TabName = "instances" | "calls" | "subscriptions" | "messages" | "storage" | "errors" | "capabilities";
+export type TabName = "instances" | "calls" | "subscriptions" | "messages" | "bindings" | "storage" | "errors" | "capabilities";
 const TABS: [TabName, string][] = [
   ["instances", "Instances"],
   ["calls", "Calls"],
   ["subscriptions", "Subscriptions"],
   ["messages", "Messages"],
+  ["bindings", "Bindings"],
   ["storage", "Storage"],
   ["errors", "Errors"],
   ["capabilities", "Capabilities"],
@@ -285,6 +287,64 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
     );
   }
 
+  let bindingFilter = "";
+  async function renderBindings(): Promise<Node> {
+    const list = (host.diagnostics() as { bindings?: BindingDiagnostics[] }).bindings;
+    if (!list) return el("p", { class: "muted" }, "This host does not report route bindings.");
+    const out = el(
+      "div",
+      {},
+      table(
+        ["Binding", "App", "Instance", "Host URL", "App route", "Back / forward", "Shim", "Diagnostics"],
+        list.map((b) => [
+          b.key,
+          b.appId,
+          el("span", { class: "muted" }, b.instanceId),
+          el("td", { class: "wrap" }, b.hostUrl),
+          el("td", { class: "wrap" }, b.route),
+          b.entries ? b.entries.back + " / " + b.entries.forward : "",
+          b.shim === "mirror" ? el("span", { class: "err" }, b.shim) : (b.shim ?? ""),
+          el("td", { class: "wrap" }, Object.entries(b.counts ?? {}).map(([k, n]) => k + " " + n).join(", ")),
+        ]),
+        "No bindings.",
+      ),
+    );
+    if (list.length === 0) return out;
+    const input = el("input", { placeholder: "filter", value: bindingFilter });
+    input.oninput = () => {
+      bindingFilter = input.value;
+      render();
+    };
+    const f = bindingFilter.toLowerCase();
+    const rows = list
+      .flatMap((b) => (b.messages ?? []).map((m) => ({ b, m })))
+      .filter(({ b, m }) => !f || [b.key, m.t, m.route ?? "", m.diag ?? ""].some((x) => x.toLowerCase().includes(f)))
+      .sort((x, y) => y.m.at - x.m.at)
+      .slice(0, 200);
+    out.append(
+      el("h4", {}, "History messages"),
+      el("div", { class: "toolbar" }, input),
+      el(
+        "div",
+        { "data-refresh": "" },
+        table(
+          ["Time", "", "Binding", "Type", "Route", "Seq / ack", "Diagnostic"],
+          rows.map(({ b, m }) => [
+            time(m.at),
+            m.dir === "in" ? "←" : m.dir === "out" ? "→" : "host",
+            b.key,
+            m.t + (m.delta === undefined ? "" : " " + m.delta),
+            el("td", { class: "wrap" }, m.route ?? ""),
+            [m.seq, m.ack].map((n) => (n === undefined ? "–" : String(n))).join(" / "),
+            m.diag ? el("span", { class: "err" }, m.diag) : "",
+          ]),
+          "No history messages yet.",
+        ),
+      ),
+    );
+    return out;
+  }
+
   async function renderStorage(): Promise<Node> {
     type Lease = { id: string; from: string; to: string; domain: string; path: string; access: string; expiresAt: number | null };
     type Session = { instanceId: string; appId: string; grants: Record<string, string>; leases: string[] };
@@ -352,6 +412,7 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
     calls: renderCalls,
     subscriptions: renderSubscriptions,
     messages: renderMessages,
+    bindings: renderBindings,
     storage: renderStorage,
     errors: renderErrors,
     capabilities: renderCapabilities,
@@ -370,9 +431,10 @@ export function mountDevtools(host: GraftHost, opts: DevtoolsOptions = {}): Devt
       }
       // Keep the filter box usable while typing: do not rebuild the tab under the caret.
       const active = shadow.activeElement;
-      if (active instanceof HTMLInputElement && tab === "messages") {
-        const table = body.querySelector("table, p.muted");
-        const fresh = (node as HTMLElement).querySelector?.("table, p.muted");
+      if (active instanceof HTMLInputElement && (tab === "messages" || tab === "bindings")) {
+        const pick = (n: ParentNode) => n.querySelector("[data-refresh]") ?? n.querySelector("table, p.muted");
+        const table = pick(body);
+        const fresh = (node as HTMLElement).querySelector ? pick(node as HTMLElement) : null;
         if (table && fresh) table.replaceWith(fresh);
       } else {
         body.replaceChildren(node);
