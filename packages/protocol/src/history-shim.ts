@@ -12,7 +12,7 @@
  *   handled, GET forms, documents of a multi-page site) are redone as replace navigations and reported as "push".
  * In isolated mode the shim keeps the entries itself and reports every change as a replace.
  */
-import { decodeFrameName, isHistoryHostMessage, HISTORY_VERSION } from "./history.js";
+import { decodeFrameName, isHistoryHostMessage, HISTORY_LIMITS, HISTORY_VERSION } from "./history.js";
 import type { HistoryMode, HistoryPopMessage, HistoryScroll, HistorySeed } from "./history.js";
 
 /** What a pop gives the app's own handler (__graftHistory.onPop). */
@@ -59,6 +59,7 @@ const PUSH_KEY = "graft:history:push";
 const POP_KEY = "graft:history:pop";
 const NAME_KEY = "graft:history:name";
 const ISO_KEY = "graft:history:entries";
+const SEED_KEY = "graft:history:seed";
 const num = (v: unknown): v is number => typeof v === "number";
 const def = Object.defineProperty;
 
@@ -69,7 +70,7 @@ const def = Object.defineProperty;
 export function installHistoryShim(win: Window, opts: HistoryShimOptions = {}): void {
   const g = win as Window & { __graftHistory?: unknown; __graftHistoryWait?: boolean };
   if (win.parent === win || g.__graftHistory || g.__graftHistoryWait) return;
-  const seed = opts.seed !== undefined ? opts.seed : decodeFrameName(win.name)?.seed;
+  const seed = opts.seed !== undefined ? opts.seed : latest(win, decodeFrameName(win.name)?.seed ?? null);
   if (seed) return activate(win as Window & typeof globalThis, seed, opts.mode === "mpa" ? "mpa" : "spa", false);
   g.__graftHistoryWait = true;
   const wait = (e: MessageEvent) => {
@@ -80,6 +81,21 @@ export function installHistoryShim(win: Window, opts: HistoryShimOptions = {}): 
     activate(win as Window & typeof globalThis, s, opts.mode === "mpa" ? "mpa" : "spa", true);
   };
   win.addEventListener("message", wait);
+}
+
+/**
+ * The seed for a document that is not its frame's first: Chromium and WebKit keep the name a frame was created with,
+ * so the documents after the first read a seed that may predate the host's later entries (§6.2). The shim keeps the
+ * latest one in sessionStorage, under the name it started from; the newer of the two wins, the kept one on a tie.
+ */
+function latest(win: Window, named: HistorySeed | null): HistorySeed | null {
+  if (!named || named.mode === "isolated") return named;
+  try {
+    const k = JSON.parse(win.sessionStorage.getItem(SEED_KEY) ?? "null") as { name?: unknown; seed?: unknown } | null;
+    const kept = k && k.name === win.name ? decodeFrameName("graft:-\n" + JSON.stringify(k.seed))?.seed : null;
+    if (kept && (kept.seq ?? 0) >= (named.seq ?? 0)) return { ...kept, host: named.host, mode: named.mode };
+  } catch { /* storage blocked: the name's seed */ }
+  return named;
 }
 
 function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" | "mpa", late: boolean): void {
@@ -109,7 +125,8 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
 
   // window.name: the seed stays the browsing context's name; the app reads and writes a value of its own.
   const nameDesc = Object.getOwnPropertyDescriptor(w, "name");
-  let name = ss(NAME_KEY) ?? w.name.split("\n")[0]!;
+  const realName = w.name;
+  let name = ss(NAME_KEY) ?? realName.split("\n")[0]!;
   try {
     def(w, "name", { configurable: true, enumerable: true, get: () => name, set: (v) => { name = String(v); ss(NAME_KEY, name); } });
   } catch { /* the real name then */ }
@@ -118,8 +135,27 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
   // the runtime's host origins otherwise (Firefox). Until then they wait.
   let queue: object[] | null = [];
   const post = (m: object) => { try { parent.postMessage(m, seed.host); } catch { /* a state that does not clone */ } };
-  const send = (m: object) => {
+  // The latest seed, for the frame's next document (latest()). A state JSON does not keep as it is stays out: the
+  // host's sync brings it.
+  const keepSeed = (r: string = route(), state: unknown = h.state) => {
+    if (isolated) return;
+    const base = { v: HISTORY_VERSION, route: r, i: vidx, length: vlen, seq: ack, host: seed.host, mode: seed.mode };
+    let v: string;
+    try {
+      v = JSON.stringify({ name: realName, seed: { ...base, state } }, function (this: Record<string, unknown>, k, x) {
+        const o = this[k];
+        if (o === undefined || (typeof o === "number" && !isFinite(o)) || (o !== null && typeof o === "object" && !Array.isArray(o) && ![Object.prototype, null].includes(Object.getPrototypeOf(o)))) throw 0;
+        return x;
+      });
+      if (v.length > HISTORY_LIMITS.seedStateBytes) throw 0;
+    } catch {
+      v = JSON.stringify({ name: realName, seed: { ...base, ref: true } });
+    }
+    ss(SEED_KEY, v);
+  };
+  const send = (m: { t: string; route?: string; state?: unknown; [k: string]: unknown }) => {
     if (stopped) return;
+    if (m.route) keepSeed(m.route, m.state);
     const msg = { graft: "history", ...m, ack };
     if (queue) queue.push(msg);
     else post(msg);
@@ -130,9 +166,6 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     if (!ok) return stop();
     q.forEach(post);
   };
-  const anc = (loc as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
-  if (anc && anc.length) verified(anc[0] === seed.host);
-  else w.fetch("/__graft/env.json").then((r) => r.json()).then((env: { hostOrigins?: string[] }) => verified(!!env.hostOrigins?.includes(seed.host)), () => verified(false));
 
   // Seed: a router that reads history.state while it initialises (reload, deep link into an older entry) sees the
   // state it wrote for this entry. A state left out of the seed (ref) comes with the first sync.
@@ -270,11 +303,13 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
       // Another document. A later traversal can arrive while it loads: the newest target is kept, and the document
       // that loads goes on to it.
       ss(POP_KEY, JSON.stringify({ href: to.href, ack }));
+      keepSeed(to.pathname + to.search + to.hash, m.state ?? null);
       return loc.replace(to.href);
     }
     const oldURL = loc.href;
     applying = true;
     try { replaceHere(m.state === undefined ? null : m.state, to.href); } finally { applying = false; }
+    keepSeed();
     popHref = to.href;
     const cause = m.cause === "host" ? "host" : "traverse";
     if (handler && (handler.traverse || cause === "host")) {
@@ -310,6 +345,7 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     if (m.t === "sync") {
       sync(m);
       if ("state" in m) seedState(m.state);
+      keepSeed();
     } else if (!isolated) apply(m);
   };
   on("message", onMessage);
@@ -459,6 +495,11 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     },
   };
   def(w, "__graftHistory", { configurable: true, value: Object.freeze(api) });
+
+  // Firefox masks the ancestor origins of a no-referrer frame ("null"): the runtime's host origins decide there.
+  const anc = (loc as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];
+  if (anc && anc !== "null") verified(anc === seed.host);
+  else w.fetch("/__graft/env.json").then((r) => r.json()).then((env: { hostOrigins?: string[] }) => verified(!!env.hostOrigins?.includes(seed.host)), () => verified(false));
 
   // A new document goes on from where the one before it was: the last pop it applied (the seed may predate it), and
   // in a multi-page site the newest traversal target, which wins over the document that was loading.
