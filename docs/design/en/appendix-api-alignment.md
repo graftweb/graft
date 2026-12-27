@@ -1,4 +1,4 @@
-<!-- source: ../appendix-api-alignment.md sha256:1fb3c799b621 -->
+<!-- source: ../appendix-api-alignment.md sha256:07023ae2f0ce -->
 > English translation of [appendix-api-alignment.md](../appendix-api-alignment.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # Appendix · API/protocol alignment table
@@ -121,7 +121,7 @@
 | Item | Final form |
 |---|---|
 | Ways to bind | path binding `bind: { path }` (at most one per page; nested ones conflict too), parameter binding `bind: { param }` (unique per parameter name, several allowed), the instance option `history: "isolated"`; all require the manifest's `routing.bindable` |
-| Binding options | shared: `adapter, scope, hash, fallback: "mirror" \| "refuse", allowLeave, title, filter(route)`; path bindings also `search: "app" \| "host", hostParams, paramPrefix (default "app."), trailingSlash: "never" \| "always"`; a parameter binding's `hash` can only be `"host"` |
+| Binding options | shared: `adapter, scope, hash, fallback: "mirror" \| "refuse", allowLeave, title, filter(route), hostNavigation: "pop" \| "reload"`; path bindings also `search: "app" \| "host", hostParams, paramPrefix (default "app."), trailingSlash: "never" \| "always"`; a parameter binding's `hash` can only be `"host"` |
 | Binding key | `"path:<normalized path>"` / `"param:<parameter name>"`; an isolated instance is `"isolated:<instanceId>"` in diagnostics |
 | Host API | `host.mount(appId, el, { bind \| history: "isolated" })` (returns the instance synchronously; a binding error makes the instance crash); `host.bindings.bind(instance, opts): Promise<Binding>`, `get(key)`, `list()`; `instance.binding`, `instance.historyMode`; `host.diagnostics().bindings` |
 | Binding | `mode, key, instanceId, appId, route, hostUrlFor(route), routeFor(url), release()` |
@@ -132,5 +132,5 @@
 | Seed | frame name `graft:<appId>\n<JSON>`: `{ v: 1, route, state? \| ref: true, i, length, host, mode: "host" \| "isolated", seq? }`; `encodeFrameName` / `decodeFrameName` |
 | Runtime origin | `/__graft/history.js`; BootPolicy `history`; env.json `caps: ["history"]` |
 | App SDK | `globalThis.__graftHistory` (`v, mode, bound, index, length, onPop(fn, { traverse }), onChange`); `app.history`, `app.onNavigate(fn, { pop })`, `app.context.binding: { mode: "path" \| "param" \| "isolated" } \| null`; the subpath `@graftweb/app/history` |
-| `<graft-app>` attributes | `bind-path \| bind-param, bind-host-params, bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-allow-leave, bind-title`; `history="isolated"`; `element.adapter` |
+| `<graft-app>` attributes | `bind-path \| bind-param, bind-host-params, bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-host-navigation, bind-allow-leave, bind-title`; `history="isolated"`; `element.adapter` |
 | Diagnostic codes | `stale-ack, rate-limited, unattended-push, out-of-scope, filtered, invalid-route, too-large, state-dropped, slot-mismatch, late-document, go-clamped, message-flood, history-shim-missing, seed-missing, host-navigation-failed` (07 §9.8) |
