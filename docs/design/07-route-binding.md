@@ -624,7 +624,7 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 3. **POST 表单**：请求体无法用 `location.replace` 重放，任何情况下都保留原生行为（+1 条目）。
 4. **Chromium 的真实后退按钮**（history manipulation intervention）：自动化后退不经过它，iframe 内点击后 Host push 的条目预计不被跳过，需在真实 Chrome / Edge 中手动复核；iOS 实机的边缘滑动后退与长按后退列表同样待人工复核。
 5. **恶意 App 的原生遍历**：见 §11。
-6. **滚动恢复是近似**：取最近一次用户输入时的位置；键盘与程序化导航取当前位置；路由器自管滚动时不插手。
+6. **滚动恢复是近似**：取最近一次用户输入时的位置；键盘与程序化导航取当前位置；路由器自管滚动时不插手。真实 Safari（27.3）中 Solid Router 的 App 后退后不恢复滚动位置（Chromium、Firefox 与 Playwright 的 WebKit 中恢复；shim 在后退后 2 秒内反复设置位置也无效）。
 7. **Host 路由器的守卫**：Angular 默认配置会破坏历史（需 `"computed"`）；SvelteKit 在 Firefox 中取消后退不可靠；Next.js App Router 没有守卫；Navigation API 适配器在 WebKit 中不要用于阻止遍历。
 8. **CSP 的 meta 策略**拒绝注入且无 SDK 时只能镜像模式。
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。

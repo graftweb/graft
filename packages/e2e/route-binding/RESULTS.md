@@ -43,7 +43,7 @@ the multi-page site's GET form), hence fewer steps.
 ² Known limitation: without the Navigation API, `location.hash =` makes a real entry of the frame, and Firefox's back
 from it does not reach the app.
 ³ Scroll restoration on back is recorded, not required: `angular22-navapi` restores scrolling on Navigation API
-traversals only, which it does not see (Chromium, Firefox); Solid in Safari; and the runs with the browser's own Back,
+traversals only, which it does not see (Chromium, Firefox); Solid in real Safari, a known limitation (design 07 §13); and the runs with the browser's own Back,
 which predate the fix of the scroll step (its link was clicked by script, no user input, so that push became a replace
 and the back did not return to the long page).
 
