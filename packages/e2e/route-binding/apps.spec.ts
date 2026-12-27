@@ -2,7 +2,7 @@
 // and WebKit. Records go to results/<label>-<browser>.jsonl (matrix.mjs turns them into a table).
 //
 //   RB_HARNESS=graft     the real host and runtime (graft/server.mjs) instead of the lab (lab/server.mjs)
-//   RB_OPTIONS='{...}'   graft only: the host page's options (graft/host.ts), such as {"sdk":false}
+//   RB_OPTIONS='{...}'   graft only: the host page's options (graft/host.ts), such as {"sdk":true}
 //   RB_APPS=rr7,vue      some apps only
 //   NONAV=1              hide window.navigation in every frame: the shim's path for browsers without it (iOS 26)
 //   ABLATE=noseed,...    lab only: turn single shim mechanisms off (noseed, nolength, nogo, nonav)

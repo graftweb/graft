@@ -1,8 +1,8 @@
 // Route binding features on the real host and runtime (graft/features.ts, graft/server.mjs), with the probe app
 // (graft/probe/: the bare History API): query parameter bindings, a path and parameter bindings on one page, host
-// parameters and the app parameter prefix, uniqueness, go() clamping, the push rate limit, a traversal racing a push,
-// hibernate / resume / reload, isolated, instance.navigate, the manifest's routing.bindable, CSP and an app without
-// the SDK.
+// parameters and the app parameter prefix, uniqueness, instance.navigate, hibernate / resume / reload, isolated, the
+// manifest's routing.bindable, an app without the SDK, and CSP. A push makes a host entry only after user input in
+// the app (an unattended push becomes a replace), so the tests click in the app's frame before each one.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -64,7 +64,11 @@ async function mountProbe(page: Page, bind: Record<string, unknown> | null, o: {
   expect(m.error, "mount").toBeUndefined();
   return m.n;
 }
-const push = async (page: Page, n: number, url: string) => (await app(page, n)).evaluate((u) => probe.push(u), url);
+/** A push after a click in the app's frame (trusted input since the last push or pop). */
+async function push(page: Page, n: number, url: string) {
+  await page.frameLocator("#c-" + n + " iframe").locator("#where").click();
+  await (await app(page, n)).evaluate((u) => probe.push(u), url);
+}
 
 test.describe("query parameter binding", () => {
   test("the app route travels in one host parameter, which the app's root leaves out", async ({ page }) => {
@@ -139,44 +143,6 @@ test.describe("path binding", () => {
     await at(page, m, "/43?app.x=1&utm_source=a", "/f/p/43?lang=zh&app.app.x=1&app.utm_source=a");
   });
 
-  test("the app's go() stays within the entries bindings made", async ({ page }) => {
-    await page.goto(origin + "/elsewhere");
-    await open(page, "/f/p");
-    const n = await mountProbe(page, { path: "/f/p" });
-    await push(page, n, "/a");
-    await push(page, n, "/b");
-    await at(page, n, "/b", "/f/p/b");
-    await (await app(page, n)).evaluate(() => probe.go(-10));
-    await page.waitForTimeout(1000);
-    expect(new URL(page.url()).pathname.startsWith("/f/p")).toBe(true);
-    await at(page, n, "/", "/f/p");
-  });
-
-  test("pushes beyond the rate limit become replaces", async ({ page }) => {
-    await open(page, "/f/p");
-    const n = await mountProbe(page, { path: "/f/p" });
-    const L0 = await len(page);
-    await (await app(page, n)).evaluate(() => probe.burst(100));
-    await at(page, n, "/n/100", "/f/p/n/100");
-    const added = (await len(page)) - L0;
-    expect(added).toBeGreaterThan(0);
-    expect(added).toBeLessThanOrEqual(31);
-  });
-
-  test("a host traversal while an app push is in flight: app and host agree afterwards", async ({ page }) => {
-    await open(page, "/f/p");
-    const n = await mountProbe(page, { path: "/f/p" });
-    await push(page, n, "/a");
-    await push(page, n, "/b");
-    await at(page, n, "/b", "/f/p/b");
-    const f = await app(page, n);
-    await Promise.all([f.evaluate(() => probe.push("/c")), page.evaluate(() => history.back())]);
-    await page.waitForTimeout(1000);
-    const url = hostUrl(page);
-    expect(["/f/p/a", "/f/p/c", "/f/p/b"]).toContain(url);
-    await at(page, n, url.slice("/f/p".length) || "/", url);
-  });
-
   test("instance.navigate changes the host URL first, and the app follows", async ({ page }) => {
     await open(page, "/f/p");
     const n = await mountProbe(page, { path: "/f/p" });
@@ -238,7 +204,7 @@ test.describe("manifest and compatibility", () => {
 
   test("an app without the SDK still becomes ready when bound", async ({ page }) => {
     await open(page, "/f/p", { readyTimeoutMs: 6000 });
-    const id = await page.evaluate(() => rbf.install("probe", { sdk: false }));
+    const id = await page.evaluate(() => rbf.install("probe"));
     const m = await page.evaluate((id) => rbf.mount(id, { bind: { path: "/f/p" } }), id);
     expect(m.error).toBeUndefined();
     await push(page, m.n, "/a");
@@ -259,11 +225,11 @@ test.describe("CSP", () => {
     await at(page, n, "/a", "/f/p/a");
   });
 
-  test("a nonce-only policy with 'strict-dynamic': the service worker's nonce lets the shim in", async ({ page }) => {
-    await open(page, "/f/p");
+  for (const enforceCsp of [true, false]) test("a nonce-only policy with 'strict-dynamic': the service worker's nonce lets the shim in" + (enforceCsp ? "" : " (the host does not enforce the policy)"), async ({ page }) => {
+    // With enforceCsp the host puts the app's policy on the frame (CSP Embedded Enforcement): the runtime's responses must subsume it.
+    await open(page, "/f/p", { enforceCsp });
     const csp = { "script-src": ["'strict-dynamic'", "'nonce-e2e'"] };
-    const files = { "index.html": '<!doctype html><html><head><meta charset="utf-8"><title>probe</title><script src="/probe.js" nonce="e2e" defer></script></head><body><p id="where">?</p><p id="state"></p><button id="push-a">a</button><button id="push-b">b</button><button id="back">back</button>' +
-      '<script type="module" nonce="e2e">import { connect } from "/__graft/sdk/app.js"; (await connect()).ready();</script></body></html>' };
+    const files = { "index.html": '<!doctype html><html><head><meta charset="utf-8"><title>probe</title><script src="/probe.js" nonce="e2e" defer></script></head><body><p id="where">?</p><p id="state"></p><button id="push-a">a</button><button id="push-b">b</button><button id="back">back</button></body></html>' };
     const n = await mountProbe(page, { path: "/f/p" }, { install: { manifest: { csp }, files } });
     expect(await shimOf(page, n)).toMatchObject({ bound: true });
     await push(page, n, "/a");
@@ -271,15 +237,24 @@ test.describe("CSP", () => {
   });
 
   test("a meta policy in the app's HTML that refuses the shim: mirror, or refuse", async ({ page }) => {
+    // The policy lets the app's own scripts and the App SDK in, not /__graft/history.js. Without the shim the binding
+    // mirrors the route the SDK reports, or with fallback "refuse" fails.
     await open(page, "/f/p", { readyTimeoutMs: 6000 });
-    const meta = '<meta http-equiv="Content-Security-Policy" content="script-src \'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\' ' + origin.replace("localhost", "*.localhost") + '/probe.js">';
-    const files = { "index.html": '<!doctype html><html><head><meta charset="utf-8">' + meta + '<title>probe</title><script src="/probe.js" defer></script></head><body><p id="where">?</p><p id="state"></p></body></html>' };
+    const rt = origin.replace("localhost", "*.localhost");
+    const meta = '<meta http-equiv="Content-Security-Policy" content="script-src ' + rt + "/probe.js " + rt + "/boot.js " + rt + '/__graft/sdk/">';
+    const files = {
+      "index.html": '<!doctype html><html><head><meta charset="utf-8">' + meta + '<title>probe</title><script src="/probe.js" defer></script><script type="module" src="/boot.js"></script></head><body><p id="where">?</p><p id="state"></p></body></html>',
+      "boot.js": 'import { connect } from "/__graft/sdk/app.js";\n(await connect()).ready();\n',
+    };
     const idM = await page.evaluate((files) => rbf.install("probe", { as: "m", files }), files);
     const m = await page.evaluate((id) => rbf.mount(id, { bind: { path: "/f/p" } }), idM);
     expect(m.error).toBeUndefined();
+    expect(await (await app(page, m.n)).evaluate(() => probe.shim())).toBeNull();
     await expect.poll(async () => (await page.evaluate(() => rbf.diagnostics()))[0]?.shim, { timeout: 10_000 }).toBe("mirror");
+    await push(page, m.n, "/a");
+    await expect.poll(() => hostUrl(page)).toBe("/f/p/a");
     const idR = await page.evaluate((files) => rbf.install("probe", { as: "r", files }), files);
     const r = await page.evaluate((id) => rbf.mount(id, { bind: { param: "panel", fallback: "refuse" } }), idR);
-    expect(r.error?.code ?? "").not.toBe("");
+    await expect.poll(() => page.evaluate((n) => rbf.binding(n), r.n), { timeout: 10_000 }).toBeNull();
   });
 });

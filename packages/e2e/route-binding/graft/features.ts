@@ -6,14 +6,14 @@ import type { AppInstance, BindOptions } from "../../../host/src/index.js";
 
 type Err = { code?: string; message?: string; detail?: unknown };
 const err = (e: unknown) => ({ code: (e as Err).code ?? "", message: (e as Err).message ?? String(e), detail: (e as Err).detail ?? null });
-const options = JSON.parse(localStorage.getItem("rb-options") ?? "{}") as { readyTimeoutMs?: number };
+const options = JSON.parse(localStorage.getItem("rb-options") ?? "{}") as { readyTimeoutMs?: number; enforceCsp?: boolean };
 
 const host = await createHost({
   name: "route binding features",
   runtime: { origin: location.protocol + "//{app}." + location.host },
   storage: "memory",
   debug: true,
-  policy: { readyTimeoutMs: options.readyTimeoutMs ?? 15_000 },
+  policy: { readyTimeoutMs: options.readyTimeoutMs ?? 15_000, enforceCsp: options.enforceCsp ?? true },
 });
 const instances: AppInstance[] = [];
 const errors: string[] = [];
@@ -26,13 +26,13 @@ interface InstallOptions {
   manifest?: Record<string, unknown>;
   /** Files to add or replace, as text. */
   files?: Record<string, string>;
-  /** Leave the App SDK out of the HTML files. */
+  /** Have the HTML files connect through the App SDK too (the test apps carry none). */
   sdk?: boolean;
 }
 
 const api = {
   async install(name: string, o: InstallOptions = {}) {
-    const q = o.sdk === false ? "?sdk=0" : "";
+    const q = o.sdk === true ? "?sdk=1" : "";
     const pkg = (await (await fetch("/rb/pkg/" + name + "/" + q)).json()) as { manifest: Record<string, unknown>; files: string[] };
     const manifest = { ...pkg.manifest, ...(o.as ? { id: pkg.manifest.id + "." + o.as } : {}), ...o.manifest };
     const files: Record<string, string | Uint8Array> = {};

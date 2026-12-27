@@ -1,9 +1,9 @@
 // The graft harness's server: the real host SDK on http://localhost:<port> and the real runtime origin on
 // http://<key>.localhost:<port> (the handler of graft-runtime serve, as packages/e2e/server.mjs). A page under
 // /h/<app>/... creates a host, installs the test app <app> of apps.json and mounts it bound to /h/<app>
-// (host.ts); the runtime's service worker injects its history shim into the app's documents. Unless the package is
-// asked for with ?sdk=0, every HTML file of it connects through the runtime's App SDK and calls ready() (an app must
-// become ready, or the host restarts it). Under /f/... the feature page (features.ts) for features.spec.ts.
+// (host.ts); the runtime's service worker injects its history shim into the app's documents. The test apps carry no
+// SDK; asked for with ?sdk=1, every HTML file of the package connects through the runtime's App SDK and calls
+// ready() as well. Under /f/... the feature page (features.ts) for features.spec.ts.
 //
 //   node graft/server.mjs            PORT, default 5300. Needs npm run build (the runtime's site).
 import { build } from "esbuild";
@@ -76,7 +76,7 @@ function hostRoutes(req, res, url) {
     const f = join(dir, decodeURIComponent(pkg[2]));
     if (!f.startsWith(dir) || !existsSync(f)) return send("text/plain", "not found", 404);
     const body = readFileSync(f);
-    if (url.searchParams.get("sdk") === "0" || !f.endsWith(".html")) return send("application/octet-stream", body);
+    if (url.searchParams.get("sdk") !== "1" || !f.endsWith(".html")) return send("application/octet-stream", body);
     return send("application/octet-stream", withSdk(body.toString("utf8")));
   }
   return send("text/html", "<!doctype html><p id=elsewhere>elsewhere</p>");

@@ -1,7 +1,7 @@
 // A test app on the bare History API: its own little router (links and buttons pushState; popstate renders), and
 // window.probe for the tests to drive it and read what it saw.
 const where = document.getElementById("where");
-const stateEl = document.getElementById("state");
+const stateEl = document.getElementById("state") ?? document.createElement("p");
 const pops = [];
 const route = () => location.pathname + location.search + location.hash;
 const render = () => {
@@ -18,9 +18,10 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   push(new URL(a.href).pathname);
 });
-document.getElementById("push-a").onclick = () => push("/a");
-document.getElementById("push-b").onclick = () => push("/b");
-document.getElementById("back").onclick = () => history.back();
+const button = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+button("push-a", () => push("/a"));
+button("push-b", () => push("/b"));
+button("back", () => history.back());
 window.probe = {
   push, replace, route, pops,
   go: (n) => history.go(n),
