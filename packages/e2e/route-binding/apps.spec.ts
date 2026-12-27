@@ -1,0 +1,74 @@
+// The route binding scenario (scenario.mjs) for every built test app of apps.json, in Playwright's Chromium, Firefox
+// and WebKit. Records go to results/<label>-<browser>.jsonl (matrix.mjs turns them into a table).
+//
+//   RB_APPS=rr7,vue      some apps only
+//   NONAV=1              hide window.navigation in every frame: the shim's path for browsers without it (iOS 26)
+//   ABLATE=noseed,...    lab only: turn single shim mechanisms off (noseed, nolength, nogo, nonav)
+//   RB_LABEL=x           the results' label (default: the harness, plus -nonav or -ab-<ablation>)
+// Ablated runs only observe; the others also fail on a failed step.
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+// @ts-expect-error: plain JavaScript, shared with webdriver.mjs
+import { labHarness, scenario, stepsOf } from "./scenario.mjs";
+
+type App = { dir: string; guard?: boolean; hash?: boolean; mpa?: boolean; assignHash?: boolean; fallback?: string };
+type Rec = { step: string; ok: boolean; info?: boolean; [k: string]: unknown };
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const apps: Record<string, App> = JSON.parse(readFileSync(here("./apps.json"), "utf8"));
+const only = process.env.RB_APPS?.split(",");
+const nonav = !!process.env.NONAV;
+const ablate = process.env.ABLATE ?? "";
+const harness = labHarness(process.env.RB_LAB_ORIGIN ?? "http://localhost:" + (process.env.PORT ?? 5100));
+const label = process.env.RB_LABEL ?? harness.name + (nonav ? "-nonav" : "") + (ablate ? "-ab-" + ablate.replace(/,/g, "+") : "");
+const observe = !!ablate;
+mkdirSync(here("./results/"), { recursive: true });
+
+function driver(page: Page) {
+  const frame = async () => {
+    const el = await page.$("iframe");
+    const f = await el?.contentFrame();
+    if (!f) throw new Error("no app frame");
+    return f;
+  };
+  const run = (body: string) => "(() => {" + body + "})()";
+  const traverse = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
+  return {
+    goto: async (url: string) => void (await page.goto(url)),
+    url: async () => page.url(),
+    top: (body: string) => page.evaluate(run(body)),
+    frame: async (body: string) => (await frame()).evaluate(run(body)),
+    click: (css: string) => page.frameLocator("iframe").locator(css).click({ timeout: 3000 }),
+    clickInView: (css: string) => page.frameLocator("iframe").locator(css).click({ timeout: 3000 }),
+    back: () => traverse(page.goBack({ timeout: 5000 })),
+    forward: () => traverse(page.goForward({ timeout: 5000 })),
+    reload: async () => void (await page.reload()),
+  };
+}
+
+const names = Object.keys(apps).filter((n) => (!only || only.includes(n)) && existsSync(here("./" + apps[n].dir)));
+test.beforeAll(({ browserName }) => rmSync(here("./results/" + label + "-" + browserName + ".jsonl"), { force: true }));
+
+for (const name of names) {
+  test(name, async ({ page, browserName }) => {
+    const a = apps[name];
+    if (ablate) await page.addInitScript((v) => { if (location.hostname === "localhost") localStorage.setItem("rb-ablate", v); }, ablate);
+    if (nonav) await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }));
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const rec: Rec[] = [];
+    let crash = "";
+    try {
+      await scenario(driver(page), harness, name, a, rec);
+    } catch (e) {
+      crash = String((e as Error).message).split("\n")[0];
+      rec.push({ step: "crash", ok: false, got: crash });
+    }
+    appendFileSync(here("./results/" + label + "-" + browserName + ".jsonl"), JSON.stringify({ app: name, browser: browserName, label, rec, errors: errors.slice(0, 8) }) + "\n");
+    if (observe) return;
+    const failed = rec.filter((r) => !r.ok && !r.info).map((r) => r.step + " " + JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
+    expect(failed, "failed steps").toEqual([]);
+    expect(rec.map((r) => r.step)).toEqual(stepsOf(a));
+  });
+}
