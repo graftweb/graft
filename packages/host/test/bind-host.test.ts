@@ -19,6 +19,16 @@ import { createHostWith } from "../src/host.js";
 import { FakeEnv, FakeHistory } from "./bind-fakes.js";
 
 class Frame implements FrameLike {
+  loads = new Set<() => void>();
+  addEventListener(_t: "load", fn: () => void) {
+    this.loads.add(fn);
+  }
+  removeEventListener(_t: "load", fn: () => void) {
+    this.loads.delete(fn);
+  }
+  load() {
+    for (const fn of this.loads) fn();
+  }
   name: string;
   src: string;
   posts: unknown[] = [];
@@ -98,6 +108,11 @@ const runtime: Runtime = {
 };
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const settle = () => new Promise((r) => setTimeout(r, 0));
+/** The binding code loads with a dynamic import: a few turns. */
+async function loaded(cond: () => boolean) {
+  for (let i = 0; i < 200 && !cond(); i++) await settle();
+  if (!cond()) throw new Error("timed out");
+}
 
 async function setup(url = "/products/42", apps = [app("a"), app("b"), app("plain", false)]) {
   const history = new FakeHistory(url);
@@ -141,9 +156,9 @@ describe("binding through the host", () => {
   test("mount with bind: the route comes from the host URL, the frame name carries the seed", async () => {
     const { host, frames, history } = await setup("/products/42?tab=a");
     const inst = host.mount("a", "box", { bind: { path: "/products" } });
+    await loaded(() => frames.length > 0);
     expect(inst.binding).toMatchObject({ mode: "path", key: "path:/products", route: "/42?tab=a" });
     expect(host.bindings.get("path:/products")).toBe(inst.binding);
-    await settle();
     expect(frames[0]!.src).toBe("https://a.run.test/42?tab=a");
     expect(decodeFrameName(frames[0]!.name)).toMatchObject({ appId: "a", seed: { route: "/42?tab=a", mode: "host", host: "https://host.test" } });
     expect(history.entries[0]!.state!.b["path:/products"]!.route).toBe("/42?tab=a");
@@ -153,7 +168,7 @@ describe("binding through the host", () => {
   test("history messages reach the binding; the app's route and navigate events follow", async () => {
     const { host, router, frames, history, env } = await setup();
     const inst = host.mount("a", "box", { bind: { path: "/products" } });
-    await settle();
+    await loaded(() => frames.length > 0);
     const seen: unknown[] = [];
     inst.on("navigate", (r, info) => seen.push([r, info]));
     router.history(inst.id, { t: "ready", route: "/42", mode: "host", v: 1 });
@@ -174,7 +189,7 @@ describe("binding through the host", () => {
   test("instance.navigate on a bound instance changes the host URL first", async () => {
     const { host, frames, history } = await setup();
     const inst = host.mount("a", "box", { bind: { path: "/products" } });
-    await settle();
+    await loaded(() => frames.length > 0);
     await inst.navigate("/7");
     expect(history.url).toBe("/products/7");
     expect(history.entries.length).toBe(2);
@@ -196,15 +211,23 @@ describe("binding through the host", () => {
     expect(inst.state).toBe("ready");
   });
 
-  test("bind needs a bindable app, no route, and a free path", async () => {
-    const { host } = await setup();
-    expect(() => host.mount("plain", "box", { bind: { path: "/products" } })).toThrow(expect.objectContaining({ code: "E_UNSUPPORTED_OPERATION", detail: { reason: "not-bindable" } }));
-    expect([...host.instances.values()].filter((i) => i.state !== "terminated")).toEqual([]);
+  test("bind needs a bindable app, no route, and a free path; a new instance that cannot be bound crashes", async () => {
+    const { host, frames } = await setup();
+    const plain = host.mount("plain", "box", { bind: { path: "/products" } });
+    await expect(plain.ready).rejects.toMatchObject({ code: "E_UNSUPPORTED_OPERATION", detail: { reason: "not-bindable" } });
+    expect(plain.state).toBe("crashed");
+    expect(frames).toEqual([]);
     expect(() => host.mount("a", "box", { bind: { path: "/products" }, route: "/x" })).toThrow(TypeError);
     const a = host.mount("a", "box", { bind: { path: "/products" } });
-    expect(() => host.mount("b", "box2", { bind: { path: "/products/b" } })).toThrow(expect.objectContaining({ code: "E_EXISTS" }));
-    const b = host.mount("b", "box2", { bind: { param: "side" } });
+    const nested = host.mount("b", "box2", { bind: { path: "/products/b" } });
+    await expect(nested.ready).rejects.toMatchObject({ code: "E_EXISTS", detail: { key: "path:/products" } });
+    const bad = host.mount("b", "box3", { bind: { path: "no-slash" } });
+    await expect(bad.ready).rejects.toMatchObject({ code: "E_UNSUPPORTED_OPERATION", detail: { reason: "invalid-options" } });
+    const b = host.mount("b", "box4", { bind: { param: "side" } });
+    await loaded(() => !!b.binding);
     expect(host.bindings.list().map((x) => x.key)).toEqual(["path:/products", "param:side"]);
+    await expect(host.bindings.bind(a, { param: "side" })).rejects.toMatchObject({ code: "E_EXISTS" });
+    expect(a.binding!.key).toBe("path:/products");
     await a.terminate();
     expect(a.binding).toBeNull();
     expect(host.bindings.list()).toEqual([b.binding]);
@@ -213,20 +236,21 @@ describe("binding through the host", () => {
   test("release: the frame name loses its seed, the host URL stays", async () => {
     const { host, frames, history } = await setup();
     const inst = host.mount("a", "box", { bind: { path: "/products" } });
-    await settle();
+    await loaded(() => frames.length > 0);
     inst.binding!.release();
     expect(frames[0]!.name).toBe("graft:a");
     expect(inst.binding).toBeNull();
     expect(history.url).toBe("/products/42");
-    host.bindings.bind(inst, { param: "p" });
-    expect(inst.binding!.key).toBe("param:p");
+    const b = await host.bindings.bind(inst, { param: "p" });
+    expect(inst.binding).toBe(b);
+    expect(b.key).toBe("param:p");
     expect(decodeFrameName(frames[0]!.name)!.seed!.route).toBe("/");
   });
 
   test("isolated: the seed says so, the host URL never changes", async () => {
     const { host, router, frames, history } = await setup();
     const inst = host.mount("a", "box", { history: "isolated", route: "/start" });
-    await settle();
+    await loaded(() => frames.length > 0);
     expect(decodeFrameName(frames[0]!.name)!.seed).toMatchObject({ route: "/start", mode: "isolated" });
     router.history(inst.id, { t: "push", route: "/next", user: true, ack: 0 });
     expect(inst.route).toBe("/next");
@@ -235,10 +259,44 @@ describe("binding through the host", () => {
     expect(host.diagnostics().bindings).toMatchObject([{ key: "isolated:" + inst.id, mode: "isolated", route: "/next" }]);
   });
 
+  test("a bound app without the SDK is ready a moment after its document loads", async () => {
+    vi.useFakeTimers();
+    const { host, router, frames } = await setup();
+    const inst = host.mount("a", "box", { bind: { path: "/products" } });
+    await vi.advanceTimersByTimeAsync(0);
+    router.history(inst.id, { t: "ready", route: "/42", mode: "host", v: 1 });
+    // The frame is not loaded again for want of a hello.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(frames.length).toBe(1);
+    expect(inst.state).toBe("loading");
+    frames[0]!.load();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(inst.state).toBe("loading");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(inst.state).toBe("ready");
+    expect(inst.timings.shimReady).toBeDefined();
+    expect(inst.timings.appConnected).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  test("with the SDK, its hello wins", async () => {
+    vi.useFakeTimers();
+    const { host, router, frames } = await setup();
+    const inst = host.mount("a", "box", { bind: { path: "/products" } });
+    await vi.advanceTimersByTimeAsync(0);
+    router.history(inst.id, { t: "ready", route: "/42", mode: "host", v: 1 });
+    frames[0]!.load();
+    router.channel(inst.id, { type: "connected", instanceId: inst.id, role: "app", docSeq: 1 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(inst.state).toBe("booting");
+    vi.useRealTimers();
+  });
+
   test("the app's context says how it is bound", async () => {
-    const { host, router } = await setup();
+    const { host, router, frames } = await setup();
+    void frames;
     const inst = host.mount("a", "box", { bind: { param: "p" } });
-    await settle();
+    await loaded(() => !!inst.binding && !!router.attached.get(inst.id));
     const ctx = router.attached.get(inst.id)!.context!();
     expect(ctx.binding).toEqual({ mode: "param" });
   });

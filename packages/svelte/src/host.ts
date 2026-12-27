@@ -167,7 +167,7 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
         const inst = instance;
         pending++;
         binding = binding
-          .then(() => (bind ? next.host.bindings.bind(inst, bind) : inst.binding?.release()))
+          .then<unknown>(() => (bind ? next.host.bindings.bind(inst, bind) : inst.binding?.release()))
           .catch((e: unknown) => current.onAppError?.({ message: String((e as Error)?.message ?? e) }, inst))
           .finally(() => pending--);
       }

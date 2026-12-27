@@ -1,5 +1,4 @@
 import type { Dom, FrameLike, FramePlan } from "./deps.js";
-import { browserBindEnv, type BindEnv } from "./bind/env.js";
 
 const HIDDEN_STYLE = "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;";
 
@@ -16,7 +15,6 @@ export function browserDom(doc: Document = document): Dom {
     }
     return hidden;
   };
-  let bindEnv: BindEnv | undefined;
   return {
     createFrame(plan: FramePlan, attrs) {
       const frame = doc.createElement("iframe");
@@ -97,7 +95,6 @@ export function browserDom(doc: Document = document): Dom {
       const check = (el as HTMLElement & { checkVisibility?: () => boolean }).checkVisibility;
       return typeof check === "function" ? check.call(el) : el.getClientRects().length > 0;
     },
-    bindEnv: () => (bindEnv ??= browserBindEnv(doc.defaultView!)),
     now: () => performance.now(),
     deviceMemory: () => (typeof navigator === "undefined" ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory),
   };

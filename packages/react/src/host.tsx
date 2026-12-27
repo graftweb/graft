@@ -301,7 +301,7 @@ export function GraftApp(props: GraftAppProps): ReactNode {
     if (prev === null || (prev.key === key && prev.adapter === adapter)) return;
     const bind = latest.current.bind;
     binding.current = binding.current
-      .then(() => (bind ? host.bindings.bind(instance, bind) : instance.binding?.release()))
+      .then<unknown>(() => (bind ? host.bindings.bind(instance, bind) : instance.binding?.release()))
       .catch((e: unknown) => latest.current.onAppError?.({ message: String((e as Error)?.message ?? e) }, instance));
   }, [host, instance, key, adapter]);
 

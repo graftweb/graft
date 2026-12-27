@@ -25,10 +25,9 @@ import type { ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { safeRoute } from "./runtime/provider.js";
 import type { BoundInstance, HostBinding, NavigateInfo } from "./bind/binding.js";
-import type { BindEnv } from "./bind/env.js";
-import { IsolatedHistory } from "./bind/isolated.js";
+import type { IsolatedHistory } from "./bind/isolated.js";
 import type { Binding } from "./bind/types.js";
-import { encodeFrameName, type HistoryHostMessage } from "@graftweb/protocol";
+import { FRAME_NAME_PREFIX, type HistoryHostMessage } from "@graftweb/protocol";
 
 /** docs/design/04 §SDK.3.4 */
 export type InstanceState = "loading" | "booting" | "ready" | "hibernated" | "crashed" | "terminated";
@@ -45,7 +44,12 @@ export interface InstanceTimings {
   loaderConnected?: number;
   appConnected?: number;
   appReady?: number;
+  /** The history shim of a bound or isolated app said ready. An app without the SDK is ready without appConnected. */
+  shimReady?: number;
 }
+
+/** After the shim's ready and the document's load event, how long the host waits for the SDK's hello. */
+const SDK_GRACE_MS = 1_000;
 
 export interface AppRuntimeError extends DiagEntry {
   instanceId: InstanceId;
@@ -84,8 +88,6 @@ export interface InstanceEnv {
   stateChanged(inst: AppInstance, state: InstanceState, prev: InstanceState): void;
   /** The watchdog's verdict changed; terminated: the policy terminates it now. */
   responsiveChanged(inst: AppInstance, unresponsive: boolean, report: WatchdogReport, terminated: boolean): void;
-  /** What bindings need of the host page; null where there is none (no DOM). */
-  bindEnv(): BindEnv | null;
 }
 
 export interface InstanceInit {
@@ -98,8 +100,6 @@ export interface InstanceInit {
   frame?: FrameAttributes;
   /** Tab mode (host.openTab): the app runs in this tab instead of a frame. */
   tab?: TabLike;
-  /** "isolated": the app's navigations make no history entries (its manifest must say routing.bindable). */
-  history?: "isolated";
 }
 
 const TAB_POLL_MS = 1_000;
@@ -170,6 +170,11 @@ export class AppInstance {
   #isolated: IsolatedHistory | null = null;
   #origin = "";
   #offLoad: (() => void) | undefined;
+  /** A binding or isolated history still loading: the frame waits for it. */
+  #historyReady: Promise<void> | null = null;
+  /** The shim said ready and no SDK said hello yet: "shim" until the document's load event, then "load". */
+  #sdkWait: "shim" | "load" | null = null;
+  #sdkTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** @internal host.mount() and host.launch() make instances. */
   constructor(env: InstanceEnv, init: InstanceInit) {
@@ -184,10 +189,6 @@ export class AppInstance {
     this.#attrs = init.frame ?? {};
     this.#tab = init.tab ?? null;
     this.lastActive = env.dom.now();
-    if (init.history === "isolated") {
-      const benv = env.bindEnv();
-      if (benv) this.#isolated = new IsolatedHistory(this.#bound(), benv, () => this.route);
-    }
   }
 
   /** The host path or query parameter the instance is bound to (docs/design/07), or null. */
@@ -205,17 +206,42 @@ export class AppInstance {
     return this.#isolated?.diagnostics(this) ?? null;
   }
 
+  /** @internal The binding code is loading: the next frame waits for it; when it fails, the boot crashes. */
+  awaitHistory(p: Promise<void>): void {
+    const ready = p.finally(() => {
+      if (this.#historyReady === ready) this.#historyReady = null;
+    });
+    ready.catch(() => {});
+    this.#historyReady = ready;
+  }
+
+  /** @internal history: "isolated". */
+  attachIsolated(make: (inst: BoundInstance) => IsolatedHistory): void {
+    if (this.#tab) throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" } });
+    this.#isolated = make(this.#bound());
+    if (this.#frame) this.#setFrameName(this.#isolated.frameName());
+  }
+
   /** @internal host.bindings.bind attaches a binding; its release detaches it. */
   attachBinding(make: (inst: BoundInstance) => HostBinding): HostBinding {
     if (this.#tab) throw new GraftError("E_UNSUPPORTED_OPERATION", "an app in a tab of its own cannot be bound", { detail: { reason: "tab" } });
-    this.#binding?.release();
-    const b = make(this.#bound());
+    const old = this.#binding;
+    let b: HostBinding;
+    try {
+      b = make(this.#bound());
+    } catch (e) {
+      // In the way of its own new binding (a nested path): it goes first. Any other failure keeps it.
+      if (!old || !(e instanceof GraftError) || e.code !== "E_EXISTS" || (e.detail as { holder?: { instanceId?: string } })?.holder?.instanceId !== this.id) throw e;
+      old.release();
+      b = make(this.#bound());
+    }
+    if (old && this.#binding === old) old.release();
     this.#binding = b;
     this.#isolated = null;
     b.onReleased(() => {
       if (this.#binding !== b) return;
       this.#binding = null;
-      this.#setFrameName(encodeFrameName(this.appId) ?? "graft:" + this.appId);
+      this.#setFrameName(FRAME_NAME_PREFIX + this.appId);
     });
     this.route = b.route;
     if (this.#frame) {
@@ -378,6 +404,16 @@ export class AppInstance {
     try {
       app = await this.#env.getApp(this.appId);
       if (gen !== this.#generation) return;
+      if (this.#historyReady) {
+        try {
+          await this.#historyReady;
+        } catch (e) {
+          throw e instanceof GraftError
+            ? e
+            : new GraftError("E_UNSUPPORTED_OPERATION", "the instance could not be bound: " + (e instanceof Error ? e.message : String(e)), { cause: e, detail: { reason: "invalid-options" } });
+        }
+        if (gen !== this.#generation) return;
+      }
       this.#version = this.#pinnedVersion ?? app.activeVersion;
       if ((this.#binding || this.#isolated) && (app.manifest as { routing?: { bindable?: boolean } }).routing?.bindable !== true) {
         this.#binding?.release();
@@ -415,7 +451,14 @@ export class AppInstance {
     this.#frame = frame;
     this.#origin = plan.origin;
     if (hasLoadEvents(frame)) {
-      const onLoad = () => this.#binding?.frameLoaded();
+      const onLoad = () => {
+        this.#binding?.frameLoaded();
+        if (this.#sdkWait === "shim") {
+          this.#sdkWait = "load";
+          clearTimeout(this.#sdkTimer);
+          this.#sdkTimer = setTimeout(() => this.#withoutSdk(), SDK_GRACE_MS);
+        }
+      };
       frame.addEventListener("load", onLoad);
       this.#offLoad = () => frame.removeEventListener("load", onLoad);
     }
@@ -515,6 +558,8 @@ export class AppInstance {
           this.#mark("loaderConnected");
         } else {
           this.#mark("appConnected");
+          this.#sdkWait = null;
+          clearTimeout(this.#sdkTimer);
           if (this.#state === "loading" || this.#state === "ready") {
             // A new document (first load, or a full-page navigation of a ready app).
             if (this.#state === "ready") this.#armReadyTimer();
@@ -541,10 +586,32 @@ export class AppInstance {
       case "diag":
         for (const entry of ev.items) this.reportDiag(entry);
         break;
-      case "history":
-        (this.#binding ?? this.#isolated)?.receive(ev.data);
+      case "history": {
+        const h = this.#binding ?? this.#isolated;
+        if (!h) break;
+        h.receive(ev.data);
+        if ((ev.data as { t?: unknown } | null)?.t === "ready") this.#shimReady();
         break;
+      }
     }
+  }
+
+  /**
+   * A bound app's document runs (its history shim said ready). An app may run without the SDK: if no hello comes by
+   * a moment after the document's load event, it is ready as it is.
+   */
+  #shimReady(): void {
+    if (this.#state !== "loading" || this.#timings.appConnected !== undefined || this.#sdkWait) return;
+    this.#mark("shimReady");
+    // The document is there: loading it again would not help.
+    clearTimeout(this.#helloTimer);
+    this.#sdkWait = "shim";
+  }
+
+  #withoutSdk(): void {
+    const waiting = this.#sdkWait === "load";
+    this.#sdkWait = null;
+    if (waiting && this.#state === "loading" && this.#timings.appConnected === undefined) this.markReady();
   }
 
   /** The app called app.ready(). */
@@ -744,6 +811,8 @@ export class AppInstance {
 
   #teardown(reason: string): void {
     this.#unresponsive = false;
+    this.#sdkWait = null;
+    clearTimeout(this.#sdkTimer);
     clearTimeout(this.#readyTimer);
     clearTimeout(this.#helloTimer);
     this.#unmountFrame(reason);

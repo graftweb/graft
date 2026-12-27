@@ -100,7 +100,7 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
       const bind = bindFromAttributes(this, this.#adapter);
       this.#pending++;
       this.#binding = this.#binding
-        .then(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
+        .then<unknown>(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
         .catch((e: unknown) => this.dispatchEvent(new CustomEvent("graft-error", { detail: { message: String((e as Error)?.message ?? e) } })))
         .finally(() => this.#pending--);
     }
