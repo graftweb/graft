@@ -1,34 +1,40 @@
-# Host router adapters: experiments
+# Host router adapters
 
-Minimal host pages, one per host router, that bind a wildcard sub-route (`/products/**`) through a host
-history adapter (`current / navigate / listen / go`, with a `graft` slot in the entry state). The
-Playwright suite drives each page as a bound app would (report push / replace, browser back / forward,
-host-initiated links, reload, a blocking guard) and checks:
+One host page per host router, each binding the real test app twice through that router's adapter: the app
+`com.e2e.ha.products` to the host path `/products` (`hostParams: ["lang"]`), and `com.e2e.ha.panel` to the query
+parameter `?panel=`. The pages create a real host (`createHost`), install the app from `graft.mjs`, and bind it with
+the adapters the packages ship; the real runtime origin serves the app, and its service worker injects the history
+shim. `bound.spec.mjs` drives the apps in their frames and the browser and checks, after every step, the host URL, the
+route each app shows, the host's history length, and that the bound frames were not created again.
 
-1. the `graft` slot survives in the entry state and comes back on traversal;
-2. the adapter tells traverse from push and replace;
-3. the page component is not mounted again when the sub-path changes (its iframe stays the same element);
-4. Next.js: native `history.pushState` makes no RSC request, and a deep link works after reload;
-5. what a host-side blocker / guard does to a traversal.
+| Directory | Host router | Adapter | Port |
+|---|---|---|---|
+| plain | none: History API; Navigation API (`sessionStorage.adapter = "navigation"`) | `historyAdapter()`, `navigationAdapter()` | 5101 |
+| react-router | react-router 7, declarative (`/decl`) and data router (`/data`, with `useBlocker`) | `useHostHistoryAdapter` (@graftweb/react) | 5102 |
+| vue-router | vue-router 4 (`beforeEach` guard) | `useHostHistoryAdapter` (@graftweb/vue) | 5104 |
+| next | Next.js App Router (the bound app in `app/products/layout`) | `useNextHistoryAdapter` (@graftweb/react) | 5105 |
+| sveltekit | SvelteKit (`beforeNavigate` guard) | `useHostHistoryAdapter` (@graftweb/svelte) with `use:graftApp` | 5106 |
+| angular | Angular Router (`canDeactivate` guard, `canceledNavigationResolution: "computed"`) | `angular/src/app/adapter.ts` (an example) with `<graft-app>` | 5107 |
 
-Each page exposes `window.__lab`: `{ adapter, events, mounts, frames, block }` (see `shared/lab.js`).
+| File | What |
+|---|---|
+| `app/` | The bound test app: no router and no SDK; links push with `history.pushState`, `#replace`, `#back`, `#where` shows the route |
+| `graft.mjs` | The real runtime origin on `http://<key>.localhost:5110` for the pages' origins, and the app's package on `http://localhost:5110/rb/pkg/<name>/` |
+| `shared/rb.js` | What the pages share: `startHost()` (the host, the app installed twice) and `window.__rb` for the tests |
+| `shared/alias.mjs` | The Graft packages resolved to the repository's sources, for the pages' bundlers (Angular uses the built packages) |
+| `targets.mjs` | The pages under test, with their guards and the steps a browser is known to fail |
+| `bound.spec.mjs` | The scenario: deep link; app push ×2; the panel's push; back ×2; forward; the app's own back; forward; app replace; a host link; back; reload; back and forward after it; with a guard, a back it blocks, then one it lets go. Next.js: no server request after the apps' navigations |
 
-| Directory | Host router | Port |
-|---|---|---|
-| plain | none: History API, and Navigation API | 5101 |
-| react-router | react-router 7, declarative (`/decl`) and data router (`/data`) | 5102 |
-| vue-router | vue-router 4 | 5104 |
-| next | Next.js App Router | 5105 |
-| sveltekit | SvelteKit | 5106 |
-| angular | Angular Router | 5107 |
+## Run
 
-Run, from `packages/e2e`:
+From `packages/e2e`, after `npm run build` at the repository root (the runtime's site, and the built packages Angular
+uses):
 
 ```sh
 node route-binding/host-adapters/build.mjs                                   # once: install and build the framework pages
-npx playwright test -c route-binding/host-adapters/playwright.config.ts      # starts the servers
+npx playwright test -c route-binding/host-adapters/playwright.config.ts      # starts graft.mjs and the page servers
 TARGETS=next,sveltekit SERVERS=next,sveltekit npx playwright test -c route-binding/host-adapters/playwright.config.ts
 node route-binding/host-adapters/summary.mjs [target]                        # the steps of results/*.json
 ```
 
-Results so far: RESULTS.md.
+Results: RESULTS.md.
