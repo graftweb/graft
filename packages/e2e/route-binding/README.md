@@ -20,7 +20,13 @@ and the browser and checks, after every step, the route the app shows, the host 
 
 The scenario: deep link; push, push; browser back, back, forward; in-app back; forward; replace; reload; back and
 forward after the reload; a guard that blocks the browser's back, then lets it go; two backs in a row; an in-app
-`history.go(-2)`; scroll restoration on back (recorded, not required); for the plain hash router, `location.hash =`; for the multi-page site, a GET form.
+`history.go(-2)`; scroll restoration on back (recorded, not required); for the plain hash router, `location.hash =`; for the multi-page site, a GET form; with the graft harness, a
+navigation of the host itself (`instance.navigate`) and back.
+
+Where no click reaches the page (Safari in the iOS Simulator without Simulator.app) every push of the app would
+become a replace (no user input). `scenarioLite` (`webdriver.mjs --script-clicks`, `RB_LITE=1` in Playwright) lets
+the host make the entries and checks that the app's own navigations keep the host URL in step without adding any.
+`RB_SCRIPT_CLICK=1` makes the Playwright driver click the scroll step's link by script, as WebDriver must.
 
 ## Run
 
@@ -36,7 +42,7 @@ NONAV=1 npx playwright test -c route-binding/playwright.config.ts      # as with
 ABLATE=noseed npx playwright test -c route-binding/playwright.config.ts  # lab: one shim mechanism off (noseed, nolength, nogo); observes only
 node route-binding/webdriver.mjs                                       # real Safari (setup: ../safari/README.md)
 node route-binding/webdriver.mjs --harness graft --label safari-graft
-node route-binding/webdriver.mjs --label ios-26 --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
+node route-binding/webdriver.mjs --harness graft --script-clicks --label ios-26-lite --capabilities '{"browserName":"safari","platformName":"iOS","safari:useSimulator":true,"safari:deviceUDID":"<udid>"}'
 node route-binding/webdriver.mjs --label chrome --driver-cmd "$(which chromedriver)" --capabilities '{"browserName":"chrome"}'
 node route-binding/matrix.mjs > route-binding/results/matrix.md
 ```
