@@ -150,6 +150,8 @@ export class HostBinding implements Binding {
   #state: unknown = null;
   #seq = 0;
   #pendingPop: { msg: HistoryPopMessage; retries: number } | null = null;
+  /** hostNavigation "reload": the frame loads this route; until its document says ready, the old one's reports are late. */
+  #awaitDoc: { route: string; retries: number } | null = null;
   #expect: PendingNav[] = [];
   #replaceTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingReplace: { route: string; state: unknown } | null = null;
@@ -326,10 +328,13 @@ export class HostBinding implements Binding {
       case "ready":
         return this.#ready(m.route, m.state);
       case "push":
+        if (this.#late(m.t, m.route, m.arrived)) return;
         return this.#push(m.route, m.state, m.scroll, m.user, m.ack, !!m.arrived);
       case "replace":
+        if (this.#late(m.t, m.route)) return;
         return this.#replace(m.route, m.state, m.ack, !!m.real);
       case "go":
+        if (this.#late(m.t)) return;
         return this.#go(m.delta, m.ack);
     }
   }
@@ -342,6 +347,15 @@ export class HostBinding implements Binding {
 
   #ready(route: string, state: unknown): void {
     this.#note({ dir: "in", t: "ready", route });
+    const awaited = this.#awaitDoc;
+    if (awaited) {
+      if (!sameRoute(route, awaited.route)) {
+        this.#diag("late-document", "in", "ready", route);
+        if (awaited.retries++ < BINDING_LIMITS.lateRetries) this.#inst.replaceLocation(awaited.route);
+        return;
+      }
+      this.#awaitDoc = null;
+    }
     const pending = this.#pendingPop;
     if (pending && !sameRoute(route, pending.msg.route)) {
       // A document that started loading before the latest traversal (rapid back in a multi-page app): the entry wins.
@@ -362,6 +376,18 @@ export class HostBinding implements Binding {
     this.#post(sync);
     // The first report is a replace whatever it says: it takes in the runtime's trailingSlash and cleanUrls redirects.
     if (!sameRoute(route, this.#route)) this.#applyReplace(route, state === undefined ? this.#state : state, "ready");
+  }
+
+  /** A report from the document a "reload" host navigation replaces (a new multi-page document's arrival is not). */
+  #late(t: string, route?: string, arrived?: boolean): boolean {
+    const awaited = this.#awaitDoc;
+    if (!awaited) return false;
+    if (arrived && route !== undefined && sameRoute(route, awaited.route)) {
+      this.#awaitDoc = null;
+      return false;
+    }
+    this.#diag("late-document", "in", t, route);
+    return true;
   }
 
   #push(route: string, state: unknown, scroll: HistoryScroll | undefined, user: boolean, ack: number, arrived: boolean): void {
@@ -534,6 +560,16 @@ export class HostBinding implements Binding {
   }
 
   #sendPop(cause: "traverse" | "host", scroll?: HistoryScroll): void {
+    if (this.options.hostNavigation === "reload" && (this.#state === null || this.#state === undefined)) {
+      // Routers that drive traversals by their own history state (Next.js, SvelteKit) ignore an entry without it: the
+      // frame loads the route instead, in place, and the router writes its state for the entry as it starts.
+      this.#pendingPop = null;
+      this.#awaitDoc = { route: this.#route, retries: 0 };
+      this.#inst.setFrameName(this.frameName());
+      this.#note({ dir: "out", t: "reload", route: this.#route });
+      this.#inst.replaceLocation(this.#route);
+      return;
+    }
     const msg: HistoryPopMessage = {
       graft: "history",
       t: "pop",

@@ -311,3 +311,27 @@ test("a multi-page app: links make host entries; quick backs end where the host 
   await expect.poll(page_).toBe("b");
   await expect.poll(() => hostUrl(page)).toBe("/c/m/b");
 });
+
+for (const hostNavigation of ["pop", "reload"] as const) {
+  test(`the host navigating under the binding, hostNavigation "${hostNavigation}"`, async ({ page }) => {
+    await open(page, "/c/p/a", [{ app: "probe", bind: { path: "/c/p", hostNavigation } }]);
+    let f = await frame(page);
+    await f.evaluate(() => ((globalThis as any).probe.mark = "first document"));
+    const len = await hostLength(page);
+    // The host's own code (the default adapter sees its pushState).
+    await page.evaluate(() => history.pushState(null, "", "/c/p/z?k=1"));
+    f = await current(page);
+    await expect.poll(async () => (await f.evaluate(() => (globalThis as any).probe?.where().route).catch(() => null))).toBe("/z?k=1");
+    f = await frame(page);
+    expect(await hostLength(page)).toBe(len + 1);
+    const mark = await f.evaluate(() => (globalThis as any).probe.mark ?? null);
+    expect(mark).toBe(hostNavigation === "pop" ? "first document" : null);
+    await page.goBack();
+    f = await current(page);
+    await expect.poll(async () => (await f.evaluate(() => (globalThis as any).probe?.where().route).catch(() => null))).toBe("/a");
+    await page.goForward();
+    f = await current(page);
+    await expect.poll(async () => (await f.evaluate(() => (globalThis as any).probe?.where().route).catch(() => null))).toBe("/z?k=1");
+    expect(await hostUrl(page)).toBe("/c/p/z?k=1");
+  });
+}
