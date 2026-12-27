@@ -122,7 +122,10 @@ for (const name of only) {
   await exec("localStorage.setItem('rb-ablate', " + JSON.stringify(ablate) + "); localStorage.setItem('rb-options', " + JSON.stringify(options || "{}") + ")");
   const log = (r) => console.log("   ", r.ok ? "ok  " : r.info ? "info" : "FAIL", r.step, r.ok ? "" : JSON.stringify({ got: r.got, host: r.host, len: r.len, want: r.want }));
   try { await scenario(driver, harness, name, apps[name], rec, log); } catch (e) { rec.push({ step: "crash", ok: false, got: String(e.message).split("\n")[0] }); console.log("    crash", e.message); }
-  fs.appendFileSync(out, JSON.stringify({ app: name, browser, label, harness: kind, back: uiBack ? "webdriver" : "script", rec }) + "\n");
+  // The binding's own account of a failed run (graft harness).
+  const bad = rec.some((r) => !r.ok && !r.info);
+  const diag = bad && kind === "graft" ? await driver.top("return globalThis.rbHost ? rbHost.diagnostics().bindings.map(function (b) { return Object.assign({}, b, { messages: b.messages.slice(-60) }); }) : null").catch(() => null) : null;
+  fs.appendFileSync(out, JSON.stringify({ app: name, browser, label, harness: kind, back: uiBack ? "webdriver" : "script", rec, ...(diag ? { diag } : {}) }) + "\n");
   if (rec.some((r) => !r.ok && !r.info) || rec.length !== stepsOf(apps[name]).length) failed++;
 }
 await wd("DELETE", "");
