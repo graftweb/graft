@@ -226,6 +226,9 @@ test("with enforceCsp, Chromium refuses a document whose CSP the app widened", a
   expect((await page.evaluate(() => fullTest.state())).calls).toEqual(["greet widened from com.e2e.widen"]);
 });
 
+// An app's own root document, on its runtime origin (local or real): not the host page, the loader or an error page.
+const APP_ROOT = /^https?:\/\/[^/]+\/$/;
+
 // Apps whose scripts need a nonce, a hash or 'strict-dynamic': with enforceCsp the loader page (script-src 'self')
 // cannot meet the app's attribute, so the frame has the loader's while the loader runs and the app's after it.
 const keyed = (kind: "nonce" | "hash" | "dynamic") => {
@@ -258,8 +261,8 @@ for (const kind of ["nonce", "hash", "dynamic"] as const) {
     if (kind === "dynamic") {
       // No script of the app's can run at all: the frame shows its document, not the browser's refusal.
       const started = page.evaluate((id) => fullTest.mount(id).then((m) => m.state, (e) => String(e)), a.id);
-      await expect.poll(() => page.frames().map((f) => f.url()).find((u) => /\.localhost:\d+\/$/.test(u) || u.startsWith("chrome-error:")) ?? "", { timeout: 5000 }).toMatch(/\.localhost:\d+\/$/);
-      const frame = page.frames().find((f) => /\.localhost:\d+\/$/.test(f.url()))!;
+      await expect.poll(() => page.frames().map((f) => f.url()).find((u) => APP_ROOT.test(u) || u.startsWith("chrome-error:")) ?? "", { timeout: 5000 }).toMatch(APP_ROOT);
+      const frame = page.frames().find((f) => APP_ROOT.test(f.url()))!;
       expect(await frame.locator("#v").textContent()).toBe("1.0.0");
       expect(await page.locator("iframe").getAttribute("csp")).toContain("'strict-dynamic'");
       expect(await started).toContain("did not become ready");
@@ -294,6 +297,6 @@ test("with enforceCsp, an app whose origin lost its package while it ran loads a
   }).catch(() => undefined);
   await expect.poll(() => page.frames().some((f) => f.url().startsWith("chrome-error:")), { timeout: 3000 }).toBe(true);
   await expect.poll(async () => (await page.evaluate(() => fullTest.state())).calls.length, { timeout: 15_000 }).toBe(2);
-  const again = page.frames().find((f) => /\.localhost:\d+\/$/.test(f.url()))!;
+  const again = page.frames().find((f) => APP_ROOT.test(f.url()))!;
   expect(await again.locator("#v").textContent()).toBe("1.0.0");
 });
