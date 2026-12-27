@@ -1,35 +1,36 @@
 import { Component, ElementRef, ViewChild, AfterViewInit, inject } from '@angular/core';
-import { Routes, RouterOutlet, RouterLink, Router } from '@angular/router';
-import { lab } from './lab';
+import { Routes, RouterOutlet } from '@angular/router';
+import { Bindings } from './bindings';
 
-@Component({ selector: 'lab-page', template: '<p id="page">page</p>' })
-export class ProductsPage {
-  constructor() { const L = lab(); L.pageMounts = (L.pageMounts ?? 0) + 1; }
-}
+@Component({ selector: 'ha-page', template: '' })
+export class ProductsPage {}
 
 @Component({
-  selector: 'lab-products',
-  imports: [RouterOutlet, RouterLink],
-  template: '<nav><a id="host-link" routerLink="/products/9">host link</a></nav><iframe #frame src="about:blank" title="app"></iframe><router-outlet />',
+  selector: 'ha-products',
+  imports: [RouterOutlet],
+  template: '<div #slot></div><router-outlet />',
 })
 export class ProductsLayout implements AfterViewInit {
-  @ViewChild('frame') frame!: ElementRef<HTMLIFrameElement>;
+  @ViewChild('slot') slot!: ElementRef<HTMLElement>;
+  #b = inject(Bindings);
   ngAfterViewInit() {
-    const L = lab();
-    L.mounts++;
-    const el = this.frame.nativeElement as any;
-    if (!el.__labTag) { el.__labTag = Math.random().toString(36).slice(2); L.frames.push(el.__labTag); }
+    this.#b.rb.mounts++;
+    void this.#b.mount(this.slot.nativeElement, { 'app-id': 'com.e2e.ha.products', title: 'products', 'keep-alive': '', 'bind-path': '/products', 'bind-host-params': 'lang' });
   }
 }
 
-@Component({ selector: 'lab-other', template: '<p>other</p>' })
+@Component({ selector: 'ha-other', template: '<p>other</p>' })
 export class Other {}
 
+/** The page's guard: leaving a products route while blocked is refused. */
+const guard = () => {
+  const L = inject(Bindings).rb;
+  if (!L.block) return true;
+  L.blocked++;
+  return false;
+};
+
 export const routes: Routes = [
-  {
-    path: 'products',
-    component: ProductsLayout,
-    children: [{ path: '**', component: ProductsPage, canDeactivate: [() => !lab().block], runGuardsAndResolvers: 'always' }],
-  },
+  { path: 'products', component: ProductsLayout, children: [{ path: '**', component: ProductsPage, canDeactivate: [guard], runGuardsAndResolvers: 'always' }] },
   { path: '**', component: Other },
 ];

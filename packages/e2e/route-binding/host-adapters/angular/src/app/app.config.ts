@@ -2,10 +2,7 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/
 import { provideRouter, withRouterConfig } from '@angular/router';
 import { routes } from './app.routes';
 
-const q = new URLSearchParams(location.search).get('cnr');
-if (q) sessionStorage.setItem('cnr', q);
-const cnr = (sessionStorage.getItem('cnr') ?? 'replace') as 'replace' | 'computed';
-
+// "computed": with the default ("replace"), a back a guard cancelled rewrites the target entry and its graft state.
 export const appConfig: ApplicationConfig = {
-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes, withRouterConfig({ canceledNavigationResolution: cnr }))],
+  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes, withRouterConfig({ canceledNavigationResolution: 'computed' }))],
 };
