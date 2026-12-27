@@ -1,13 +1,13 @@
 <!doctype html>
 <html>
-  <head><meta charset="utf-8" /><title>plain host</title></head>
+  <head><meta charset="utf-8" /><title>plain host</title><style>iframe { border: 0; width: 100%; height: 160px; }</style></head>
   <body>
     <nav>
-      <a id="host-link" href="/products/9">host link (pushState by host code)</a>
-      <a id="host-replace" href="/products/9r">host replace</a>
+      <a id="host-link" href="/products/9">host link (the host's own pushState)</a>
       <a id="leave" href="/other">leave</a>
     </nav>
     <main id="page"></main>
+    <aside id="side"></aside>
     <script type="module" src="/main.js"></script>
   </body>
 </html>

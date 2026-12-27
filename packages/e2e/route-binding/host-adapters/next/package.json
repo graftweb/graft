@@ -2,7 +2,7 @@
   "name": "lab-next",
   "private": true,
   "scripts": {
-    "build": "next build",
+    "build": "next build --webpack",
     "serve": "next start -p 5105"
   },
   "dependencies": {

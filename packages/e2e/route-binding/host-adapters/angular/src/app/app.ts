@@ -1,13 +1,16 @@
-import { Component, inject } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
-import { angularAdapter } from './adapter';
-import { lab } from './lab';
+import { AfterViewInit, Component, ElementRef, ViewChild, inject } from '@angular/core';
+import { RouterLink, RouterOutlet } from '@angular/router';
+import { Bindings } from './bindings';
 
-@Component({ imports: [RouterOutlet], selector: 'app-root', template: '<router-outlet />' })
-export class App {
-  constructor() {
-    const L = lab();
-    L.adapter = angularAdapter(inject(Router));
-    L.adapter.listen((l: any, kind: string) => L.events.push({ kind, url: l.pathname + l.search + l.hash, state: l.state ?? null }));
+@Component({
+  imports: [RouterOutlet, RouterLink],
+  selector: 'app-root',
+  template: '<nav><a id="host-link" routerLink="/products/9">host link</a> <a id="leave" routerLink="/other">leave</a></nav><main><router-outlet /></main><aside #side></aside>',
+})
+export class App implements AfterViewInit {
+  @ViewChild('side') side!: ElementRef<HTMLElement>;
+  #b = inject(Bindings);
+  ngAfterViewInit() {
+    void this.#b.mount(this.side.nativeElement, { 'app-id': 'com.e2e.ha.panel', title: 'panel', 'bind-param': 'panel' });
   }
 }

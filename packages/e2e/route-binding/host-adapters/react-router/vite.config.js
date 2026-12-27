@@ -1,3 +1,5 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-export default defineConfig({ plugins: [react()], resolve: { alias: { "@lab": new URL("../shared/lab.js", import.meta.url).pathname } } });
+import { viteAlias } from "../shared/alias.mjs";
+// The Graft packages come from the repository's sources; React is the page's own.
+export default defineConfig({ plugins: [react()], resolve: { alias: viteAlias, dedupe: ["react", "react-dom"] } });
