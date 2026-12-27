@@ -17,3 +17,4 @@ export type { SchemaIssue } from "./standard-schema.js";
 export type { ErrorInfo } from "./error-info.js";
 export * from "./stream.js";
 export * from "./describe.js";
+export * from "./history.js";

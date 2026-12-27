@@ -26,7 +26,17 @@ export interface GraftManifest {
   isolation?: "app" | "instance";
   update?: "reload" | "prompt" | "next-launch";
   requires?: { graft?: string; crossOriginIsolated?: boolean };
+  routing?: ManifestRouting;
   [unknown: string]: unknown;
+}
+
+/**
+ * Route binding (docs/design/07): whether the app can be bound to a host URL. Whether, where and how it is bound
+ * (a path or a query parameter, scope, search and hash) is the host's choice.
+ */
+export interface ManifestRouting {
+  /** The runtime origin inserts the history shim into the app's HTML documents. Default false. */
+  bindable?: boolean;
 }
 
 export interface ManifestRoutes {
@@ -81,6 +91,7 @@ export interface ResolvedManifest {
   isolation: "app" | "instance";
   update: "reload" | "prompt" | "next-launch";
   requires: { graft?: string; crossOriginIsolated: boolean };
+  routing: Required<ManifestRouting>;
   /** Fields this version of Graft does not know, kept as given. */
   extra: Record<string, unknown>;
 }
