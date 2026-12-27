@@ -287,7 +287,7 @@ export const GraftApp = defineComponent({
         if (!inst) return;
         const bind = props.bind;
         binding = binding
-          .then(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
+          .then<unknown>(() => (bind ? host.bindings.bind(inst, bind) : inst.binding?.release()))
           .catch((e: unknown) => emit("app-error", { message: String((e as Error)?.message ?? e) }, inst));
       },
     );
