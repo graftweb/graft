@@ -50,8 +50,8 @@ export interface GraftPluginOptions {
 
 /** bind options of the simulated host, without the adapter (it uses historyAdapter()). */
 export type DevBindOptions =
-  | { path: string; scope?: string; search?: "app" | "host"; hash?: "app" | "host"; hostParams?: string[]; paramPrefix?: string; trailingSlash?: "never" | "always"; fallback?: "mirror" | "refuse"; title?: boolean }
-  | { param: string; scope?: string; hash?: "app" | "host"; fallback?: "mirror" | "refuse"; title?: boolean };
+  | { path: string; scope?: string; search?: "app" | "host"; hash?: "app" | "host"; hostParams?: string[]; paramPrefix?: string; trailingSlash?: "never" | "always"; fallback?: "mirror" | "refuse"; hostNavigation?: "pop" | "reload"; title?: boolean }
+  | { param: string; scope?: string; hash?: "app" | "host"; fallback?: "mirror" | "refuse"; hostNavigation?: "pop" | "reload"; title?: boolean };
 
 const DEV_PATH = "/__graft/dev";
 
