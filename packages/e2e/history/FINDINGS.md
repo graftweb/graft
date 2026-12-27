@@ -155,6 +155,6 @@ Chromium 方面：Playwright 的 `goBack` 与 chromedriver 的 Back 都直接按
 
 ## 未覆盖 / 待复核
 
-- 真实 Chrome/Edge 的后退按钮（history manipulation intervention），iOS 实机的边缘右滑后退手势、长按后退列表：需手动测试。
+- 真实 Chrome 的后退按钮（history manipulation intervention）与 iOS Safari 实机的边缘右滑后退：已人工确认正常（iframe 内有输入后 Host push 的条目不被跳过）；长按后退列表未单独测试。
 - iOS 上的点击类用例（模拟器没有窗口，点击送不到页面）与 Navigation API（iOS 26.2+ 待测）。
 - Playwright 的 Chromium/Firefox/WebKit 未命中 bfcache（自动化环境所致），bfcache 结论来自 Safari 与 chromedriver。

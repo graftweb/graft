@@ -491,7 +491,7 @@ Safari 的后退按钮跳过"没有用户交互时由脚本添加的条目"（Ho
 - Host 记录自己自上一个条目以来是否有可信用户输入（Host 文档上同样的监听，包括 Host 自己的导航控件）。
 - 两者都没有时，push 降为 replace，并记诊断（`unattended-push`）。
 - `ready` 与启动后的第一次上报一律 replace（§3.4）。
-- **待复核**：真实 Safari / iOS Safari 与真实 Chrome / Edge 后退按钮（Chromium 的 history manipulation intervention）对"自上一条目以来"的具体判定（时间窗、哪些输入算数、iframe 内输入是否在 Chromium 中同样算作顶层交互）；自动化后退不经过这些逻辑，需人工按后退按钮验证（§13 第 4 条）。
+- **已在真实浏览器中确认**：真实 Chrome 的后退按钮（Chromium 的 history manipulation intervention）不跳过 iframe 内有输入后 Host push 的条目，即 iframe 内输入在 Chromium 中同样算作用户交互；iOS Safari 实机的边缘滑动后退同样正常。自动化后退不经过这些逻辑，这两项由人工按后退按钮与实机手势确认（§13 第 4 条）。
 
 ### 9.6 就地换路由
 
@@ -622,13 +622,13 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 1. **Navigation API 路由器的遍历语义**：它们看到的是 replace 而不是 traverse。Angular 22 `withExperimentalPlatformNavigation` 的滚动恢复失败（其恢复绑定在 traverse 上）；`navigation.entries()` / `currentEntry.index` / `canGoBack` 只反映 iframe 的单个条目；`navigation.currentEntry.getState()` 中的状态未经 Host 保存（刷新后丢失）。
 2. **没有 Navigation API 时**（iOS 26.0 Safari 没有；Safari 27.3、Chromium、Firefox 有）：`location.hash =` 与 `location.assign` 无法拦截（链接与 GET 表单可以），产生真实 iframe 条目，只能兜底让 Host URL 跟随；其中 `location.hash =` 之后的后退在 Firefox / WebKit 中失败。片段链接点击可拦截，不受影响。
 3. **POST 表单**：请求体无法用 `location.replace` 重放，任何情况下都保留原生行为（+1 条目）。
-4. **Chromium 的真实后退按钮**（history manipulation intervention）：自动化后退不经过它，iframe 内点击后 Host push 的条目预计不被跳过，需在真实 Chrome / Edge 中手动复核；iOS 实机的边缘滑动后退与长按后退列表同样待人工复核。
+4. **Chromium 的真实后退按钮**（history manipulation intervention）：自动化后退不经过它；已在真实 Chrome 中人工确认，iframe 内有输入后 Host push 的条目不被跳过。iOS Safari 实机的边缘滑动后退也已人工确认正常。
 5. **恶意 App 的原生遍历**：见 §11。
 6. **滚动恢复是近似**：取最近一次用户输入时的位置；键盘与程序化导航取当前位置；路由器自管滚动时不插手。真实 Safari（27.3）中 Solid Router 的 App 后退后不恢复滚动位置（Chromium、Firefox 与 Playwright 的 WebKit 中恢复；shim 在后退后 2 秒内反复设置位置也无效）。
 7. **Host 路由器的守卫**：Angular 默认配置会破坏历史（需 `"computed"`）；SvelteKit 在 Firefox 中取消后退不可靠；Next.js App Router 没有守卫；Navigation API 适配器在 WebKit 中不要用于阻止遍历。
 8. **CSP 的 meta 策略**拒绝注入且无 SDK 时只能镜像模式。
 9. **直接调用 `History.prototype.pushState.call(history, …)`** 的代码绕过 shim（所测路由器都不这样做）。
-10. **无交互 push 的判定**（§9.5）依据自动化实测推断，Safari 与 Chrome 的真实后退按钮规则需人工复核；判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
+10. **无交互 push 的判定**（§9.5）依据自动化实测，并已在真实 Chrome 的后退按钮与 iOS Safari 实机的手势后退中确认；规则本身是近似：判定过严会把用户期望的条目变成 replace，过松会建出被跳过的条目。
 11. **ready 之后运行域的 SW 丢了包**（浏览器回收、运行域更新）——已处理：iframe 此时带完整的 csp 属性（§5.2），App 自己的整页导航（reload、多页站点的下一页、Host 的 `location.replace`）拿到的是运行域的加载页，在 Chromium 中被拒。实例因此在每次 frame load 时看这次 load 有没有文档宣告（SDK 的 hello、shim 的 `ready` 或 `push { arrived }`；晚于 load 到达的也算）：实例曾 ready、iframe 用两段属性（`enforceCsp` 且脚本策略带 nonce / hash / `'strict-dynamic'`），且这次 load 没有宣告时，readyTimeoutMs 的三分之一后经加载页重建 iframe（启动计划跳过直达），绑定与种子保留。带 SDK 的 App 还要求这次 load 之前其文档已断开 channel。误触发面：这类 App 在自己的 frame 里打开非 HTML 文档（PDF、图片、下载失败页）或 `about:blank` 时，不带 SDK 的会被重建，带 SDK 的在旧文档断开后同样会被重建。默认策略的 App 不受影响。
 12. **按 state 驱动遍历的路由器**（Next.js、SvelteKit，§5.3）：不带 SDK 时，Host 自己的导航与遍历到 Host 建的条目都是 App 的整页加载（运行域 SW 命中缓存时很快），而不是原地切换。检测按这两个框架的全局变量，其他同样依赖自己 state 的路由器不在其内：Host 可为它们设 `hostNavigation: "reload"`（§8.4）；有 SDK 的 App 可用 `app.onNavigate(fn, { pop: true })` 自己处理。
 
@@ -654,4 +654,4 @@ shim 不可用时：iframe 拥有条目；Host 对每次路由上报（SDK 的 `
 | App 侧路由器兼容（17 种路由器/模式，含 MPA） | 深链接、push/replace、后退/前进、App 内 back 与 go(-2)、刷新、阻止离开、连续后退、滚动、location.hash；无 Navigation API 与逐项消融作为回退路径测试 |
 | Host 路由器适配器（7 种接法） | 槽保留、kind 区分、不重挂载、Next RSC 与深链接、Host 守卫 |
 
-另有：URL 映射测试向量（`packages/host/test/bind-url-vectors.json`，单元，含参数绑定与前缀可逆性，其他实现可读同一文件）；一页一个路径绑定加多个参数绑定的条目与遍历；端到端的 seq/ack 竞态（push 在途时后退）、限速与合并、go 夹取、槽不一致、晚到文档重发、state 旁表与超限；isolated；CSP 三种情形（含 Chromium 中 iframe `csp` 属性下带 nonce 的响应 CSP 能否被判定为 subsume）；旧运行域 / 旧 Host 的兼容矩阵；休眠恢复与版本更新后的种子对齐；Tauri 一轮；真实 Safari 与 iOS 模拟器跑代表性子集（有、无 Navigation API 各一轮）；真实 Chrome 后退按钮与 iOS 实机手势人工复核。
+另有：URL 映射测试向量（`packages/host/test/bind-url-vectors.json`，单元，含参数绑定与前缀可逆性，其他实现可读同一文件）；一页一个路径绑定加多个参数绑定的条目与遍历；端到端的 seq/ack 竞态（push 在途时后退）、限速与合并、go 夹取、槽不一致、晚到文档重发、state 旁表与超限；isolated；CSP 三种情形（含 Chromium 中 iframe `csp` 属性下带 nonce 的响应 CSP 能否被判定为 subsume）；旧运行域 / 旧 Host 的兼容矩阵；休眠恢复与版本更新后的种子对齐；Tauri 一轮；真实 Safari 与 iOS 模拟器跑代表性子集（有、无 Navigation API 各一轮）；真实 Chrome 后退按钮与 iOS Safari 实机手势后退（人工，已确认）。
