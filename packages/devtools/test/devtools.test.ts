@@ -172,3 +172,52 @@ describe("devtools", () => {
     expect(text()).toContain("does not report its messages");
   });
 });
+
+describe("devtools bindings", () => {
+  test("lists bindings and their history messages, newest first, with drop reasons", async () => {
+    const f = fakeHost();
+    const h = f.host as unknown as { diagnostics: () => Record<string, unknown> };
+    const base = h.diagnostics;
+    h.diagnostics = () => ({
+      ...base(),
+      bindings: [
+        {
+          key: "path:/products",
+          mode: "path",
+          appId: "com.acme.report",
+          instanceId: "i1",
+          route: "/42?tab=a",
+          hostUrl: "/products/42?tab=a",
+          entries: 3,
+          shim: "active",
+          messages: [
+            { at: 1000, dir: "in", t: "push", route: "/42?tab=a", ack: 2 },
+            { at: 2000, dir: "in", t: "replace", route: "/41", ack: 1, dropped: "stale-ack" },
+            { at: 3000, dir: "out", t: "pop", route: "/40", seq: 3 },
+          ],
+        },
+        { key: "param:chat", mode: "param", appId: "com.acme.chat", instanceId: "i2", route: "/", hostUrl: "/products/42?tab=a", shim: "mirror" },
+      ],
+    });
+    tools = mountDevtools(f.host, { open: true, refreshMs: 60_000 });
+    tools.show("bindings");
+    await flush();
+    const t = text();
+    expect(t).toContain("path:/products");
+    expect(t).toContain("/products/42?tab=a");
+    expect(t).toContain("param:chat");
+    expect(t).toContain("mirror");
+    expect(t).toContain("stale-ack");
+    const rows = [...ui().querySelectorAll("[data-refresh] tbody tr")].map((r) => r.children[3]!.textContent);
+    expect(rows).toEqual(["pop", "replace", "push"]);
+  });
+
+  test("a host without binding diagnostics says so", async () => {
+    const f = fakeHost();
+    tools = mountDevtools(f.host, { open: true, refreshMs: 60_000 });
+    tools.show("bindings");
+    await flush();
+    expect(text()).toContain("does not report route bindings");
+  });
+});
+
