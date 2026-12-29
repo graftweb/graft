@@ -158,6 +158,7 @@ The host's registry, the runtime origin and running instances.
 |---|---|
 | [`E_MANIFEST_INVALID`](#e_manifest_invalid) | The package's `graft.json` is missing or not valid. |
 | [`E_PACKAGE_INVALID`](#e_package_invalid) | The package is not valid beyond its manifest (a file the manifest names is missing, a path is not allowed, the archive is malformed), or a stored package lost a file. |
+| [`E_PACKAGE_MISMATCH`](#e_package_mismatch) | The package to install is not the one the install expected (`install(source, { expect })`): its content hash, app id or version differs. |
 | [`E_RUNTIME_UNREACHABLE`](#e_runtime_unreachable) | The runtime origin could not load the app: its loader page did not load or failed, so the instance never booted. |
 | [`E_RUNTIME_UNSUPPORTED`](#e_runtime_unsupported) | This browser cannot run apps here: third-party storage blocked in the runtime origin's frame (Firefox blocking all third-party cookies), storage blocked for the host page itself (Safari blocking all cookies: `createHost` fails), no service worker (Firefox private windows), or, for `host.openTab`, no way to reach the tab. |
 | [`E_CRASHED`](#e_crashed) | The instance did not become ready in time (`policy.readyTimeoutMs`, 15 s by default: the app never called `app.ready()`), or it crashed. |
@@ -179,6 +180,14 @@ The package is not valid beyond its manifest (a file the manifest names is missi
 - **Raised by:** `host.apps.install` and `host.apps.validate`; the host's registry, when it reads a stored package.
 - **What to do:** Fix what `detail.issues` names and install again. For a stored package that lost files, install it again.
 - **`detail`:** `issues`: `[{ severity, path, code, message, hint? }]`, at install.
+
+### E_PACKAGE_MISMATCH
+
+The package to install is not the one the install expected (`install(source, { expect })`): its content hash, app id or version differs. Nothing was installed.
+
+- **Raised by:** `host.apps.install`.
+- **What to do:** The source served another package than the one approved (it changed, or was tampered with): do not retry blindly. Fetch the catalog again, or report it.
+- **`detail`:** `expected`: what the install asked for; `actual`: `{ contentHash, appId, version }` of the package.
 
 ### E_RUNTIME_UNREACHABLE
 

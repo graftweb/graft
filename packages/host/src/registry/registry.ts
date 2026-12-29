@@ -64,6 +64,19 @@ export interface InstallOptions {
   provenance?: PackageProvenance;
   /** Install as a new derived draft id "<id>--draft-<n>" (docs/design/01 §3.2). */
   draft?: boolean;
+  /**
+   * The package this must be: a different one fails with E_PACKAGE_MISMATCH and nothing is written. When the
+   * contentHash is installed already, the source is not read at all (no download).
+   */
+  expect?: InstallExpectation;
+}
+
+/** What a package to install must be (InstallOptions.expect). */
+export interface InstallExpectation {
+  /** The package's content hash (PackageIndex.contentHash, InstalledApp.contentHash). */
+  contentHash: string;
+  appId?: string;
+  version?: string;
 }
 
 export type ValidationResult = { ok: boolean; issues: ManifestIssue[] };
@@ -72,6 +85,8 @@ export type RegistryEvent = "installed" | "updated" | "uninstalled";
 
 export interface Registry {
   install(source: PackageSource, opts?: InstallOptions): Promise<InstalledApp>;
+  /** Whether a package with this content hash is installed (as a version of any app). */
+  has(contentHash: string): Promise<boolean>;
   /** Install a draft's package as a version of its base app; deleteDraft uninstalls the draft id afterwards. */
   publish(draftId: string, opts?: { activate?: boolean; keepVersions?: number; deleteDraft?: boolean }): Promise<InstalledApp>;
   validate(source: PackageSource): Promise<ValidationResult>;
@@ -129,6 +144,24 @@ function serializer(): <T>(fn: () => Promise<T>) => Promise<T> {
     tail = p.catch(() => undefined);
     return p;
   };
+}
+
+function checkExpectation(e: unknown): InstallExpectation {
+  if (typeof e !== "object" || e === null) throw new TypeError("install: expect must be an object");
+  const o = e as Record<string, unknown>;
+  if (typeof o.contentHash !== "string" || !/^[0-9a-f]{64}$/.test(o.contentHash)) throw new TypeError("install: expect.contentHash must be a package's content hash (64 lowercase hex digits)");
+  for (const k of ["appId", "version"]) if (o[k] !== undefined && typeof o[k] !== "string") throw new TypeError("install: expect." + k + " must be a string");
+  return o as unknown as InstallExpectation;
+}
+
+/** E_PACKAGE_MISMATCH unless the package is the one expected. */
+function assertExpected(index: PackageIndex, e: InstallExpectation): void {
+  const actual = { contentHash: index.contentHash, appId: index.appId, version: index.version };
+  const wrong = (["contentHash", "appId", "version"] as const).filter((k) => e[k] !== undefined && e[k] !== actual[k]);
+  if (wrong.length === 0) return;
+  throw new GraftError("E_PACKAGE_MISMATCH", "the package is not the one expected: " + wrong.map((k) => k + " " + actual[k] + " instead of " + e[k]).join(", "), {
+    detail: { expected: { ...e }, actual },
+  });
 }
 
 /** The installed apps and their packages (docs/design/01 §8.1). Packages live content-addressed in the store. */
@@ -220,11 +253,19 @@ export function createRegistry(opts: RegistryOptions): Registry {
     return (await describe(appId, rec))!;
   };
 
+  /** The stored index of an installed package: one an app's version refers to. */
+  const installed = async (d: RegistryData, contentHash: string): Promise<PackageIndex | undefined> => {
+    const i = await store.getJSON<PackageIndex>(indexKey(contentHash));
+    return i && d.apps[i.appId]?.versions[i.version]?.contentHash === contentHash ? i : undefined;
+  };
+
   const reg: Registry = {
     install: (source, o = {}) => exclusive(async () => {
+      const expected = o.expect === undefined ? undefined : checkExpectation(o.expect);
       const d = await load();
       if (o.draft) {
         const probe = await prepare(source, o.provenance ? { provenance: o.provenance } : {});
+        if (expected) assertExpected(probe.index, expected);
         const base = probe.index.manifest.id;
         const n = (d.drafts[base] ?? 0) + 1;
         d.drafts[base] = n;
@@ -232,9 +273,24 @@ export function createRegistry(opts: RegistryOptions): Registry {
         const r = await prepare(source, { appId: id, ...(o.provenance ? { provenance: o.provenance } : {}) });
         return add(id, r.index, r.blobs, { ...o, draftOf: base }, d);
       }
+      if (expected) {
+        // Known content: no need to read the source. The version becomes active as an install would make it.
+        const known = await installed(d, expected.contentHash);
+        if (known) {
+          assertExpected(known, expected);
+          const rec = d.apps[known.appId]!;
+          if (rec.active === known.version || o.activate === false) return (await describe(known.appId, rec))!;
+          return add(known.appId, known, new Map(), o, d);
+        }
+      }
       const r = await prepare(source, o.provenance ? { provenance: o.provenance } : {});
+      if (expected) assertExpected(r.index, expected);
       return add(r.index.appId, r.index, r.blobs, o, d);
     }),
+
+    async has(contentHash) {
+      return typeof contentHash === "string" && (await installed(await load(), contentHash)) !== undefined;
+    },
 
     publish: (draftId, o = {}) => exclusive(async () => {
       const parsed = parseDerivedAppId(draftId);

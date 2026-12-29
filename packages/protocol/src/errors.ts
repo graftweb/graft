@@ -25,6 +25,7 @@ export const ERROR_CODES = [
   // Registry, loading, instances
   "E_MANIFEST_INVALID",
   "E_PACKAGE_INVALID",
+  "E_PACKAGE_MISMATCH",
   "E_RUNTIME_UNREACHABLE",
   "E_RUNTIME_UNSUPPORTED",
   "E_CRASHED",

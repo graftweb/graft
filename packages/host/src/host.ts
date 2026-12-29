@@ -169,6 +169,8 @@ export interface HostDiagnostics {
 export interface AppRegistry {
   install(source: PackageSource, opts?: InstallOptions): Promise<InstalledApp>;
   validate(source: PackageSource): Promise<ValidationResult>;
+  /** Whether a package with this content hash is installed, as a version of any app (for syncing from a catalog). */
+  has(contentHash: string): Promise<boolean>;
   list(): Promise<InstalledApp[]>;
   get(appId: AppId): Promise<InstalledApp | undefined>;
   versions(appId: AppId): Promise<InstalledVersion[]>;
@@ -716,6 +718,10 @@ export class GraftHost {
     return {
       install: (source, opts) => r.install(source, opts),
       validate: (source) => r.validate(source),
+      has: (hash) => {
+        if (!r.has) return Promise.reject(new GraftError("E_UNSUPPORTED_OPERATION", "this host's registry cannot look packages up by content hash"));
+        return r.has(hash);
+      },
       list: () => r.list(),
       get: (id) => r.get(id),
       versions: (id) => r.versions(id),

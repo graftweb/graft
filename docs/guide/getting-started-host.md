@@ -58,6 +58,19 @@ const installed = await host.apps.install({ files }); // { appId, activeVersion,
 
 `host.apps` also has `list()`, `get(appId)`, `versions(appId)`, `setActiveVersion(appId, version)` (roll back), `uninstall(appId, { deleteStorage?, purgeRuntime? })`, `export(appId)` (a `.graft` Blob), and drafts (`install(src, { draft: true })`, `publish(draftId)`; see [Apps written by AI](ai-apps.md)).
 
+### From a catalog
+
+The registry lives in each browser, in the host origin's storage, so a host whose packages come from a server installs them in every browser that uses them. Pin what each install must be with `expect`: a package with another content hash (or app id, or version) fails with `E_PACKAGE_MISMATCH` and nothing is written, so a file swapped on the server is not installed. A content hash that is installed already is not downloaded again: the install only makes that version active, as an install would (or does nothing when it is active, or with `activate: false`). `host.apps.has(contentHash)` asks without installing.
+
+```ts
+// entries approved on the server: { url, contentHash, appId, version }
+for (const e of catalog) {
+  await host.apps.install({ url: e.url }, { expect: { contentHash: e.contentHash, appId: e.appId, version: e.version } });
+}
+```
+
+The content hash is `contentHash` of an installed app, of `packFiles` and `importPackage` in `@graftweb/pack`, and in the output of `graft pack --json`: it covers the manifest and every file, not the archive's bytes, so packing the same files again gives the same hash.
+
 ## 4. Offer methods, mount, call
 
 ```ts

@@ -195,6 +195,8 @@ export type RegistryEvent =
 export interface Registry {
   install(source: PackageSource, opts?: InstallOptions): Promise<InstalledApp>;
   validate(source: PackageSource): Promise<ValidationResult>;
+  /** Registries that can tell whether a package is installed by its content hash. */
+  has?(contentHash: string): Promise<boolean>;
   list(): Promise<InstalledApp[]>;
   get(appId: AppId): Promise<InstalledApp | undefined>;
   versions(appId: AppId): Promise<InstalledVersion[]>;

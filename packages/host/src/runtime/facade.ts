@@ -15,6 +15,7 @@ export function facadeRegistry(reg: Registry, onUninstall?: (appId: string, opts
   return {
     install: async (s, o) => view(await reg.install(s, o as never)),
     validate: (s) => reg.validate(s),
+    has: (h) => reg.has(h),
     list: async () => (await reg.list()) as unknown as FacadeApp[],
     get: async (id) => { const a = await reg.get(id); return a ? view(a) : undefined; },
     versions: (id) => reg.versions(id),
