@@ -47,6 +47,7 @@ async function assemble(options: CreateHostOptions, env: { window: WindowLike; d
 
   // The router exists before the host; its on-demand hook reaches the host once it is built.
   let onDemand: RouterOptions["onDemand"] = async () => false;
+  let caps: () => readonly string[] = () => [];
   const router = createRouter({
     window: env.window,
     ...(env.heartbeatMs !== undefined ? { heartbeatMs: env.heartbeatMs } : {}),
@@ -56,6 +57,7 @@ async function assemble(options: CreateHostOptions, env: { window: WindowLike; d
     debug: options.debug ?? false,
     logger,
     onDemand: (appId, instanceId) => onDemand!(appId, instanceId),
+    caps: () => caps(),
   });
 
   let registry: ReturnType<typeof createRegistry> | undefined;
@@ -81,6 +83,7 @@ async function assemble(options: CreateHostOptions, env: { window: WindowLike; d
   return createHostWith(options, {
     router: (o) => {
       onDemand = o.onDemand;
+      if (o.caps) caps = o.caps;
       return router;
     },
     registry: facadeRegistry(registry, (appId, o) => (o.purgeRuntime ? runtime.purge(appId) : Promise.resolve())),

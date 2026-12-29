@@ -17,6 +17,8 @@ export const PROTOCOL_RANGE: readonly [number, number] = [1, 1];
 export const CAPS = {
   batch: "batch",
   nativeStreams: "native-streams",
+  /** The host navigates its page when an app asks (app.navigateHost, policy.onNavigateRequest). */
+  navigateHost: "navigate-host",
 } as const;
 
 export type Role = "loader" | "app";

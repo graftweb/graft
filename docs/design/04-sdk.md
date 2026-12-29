@@ -67,6 +67,7 @@ const host = await createHost({
     readyTimeoutMs: 15_000,           // 框架里的文档在其 1/3 内一声不响（加载器与 App 都没有 hello）时，重新加载框架一次，不延长期限（运行域部署切换期间，页面与它引用的脚本可能来自不同版本）
     watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
     tabMode: "off",                   // host.openTab 允许哪些 App："off"（默认）| appId[] | "all"；标签页里的 App 没有 sandbox（01 §10.4）
+    onNavigateRequest: undefined,     // (req, caller) => boolean | Promise<boolean>：App 请求 Host 导航（§SDK.4.4），Host 导航后返回 true，false 拒绝；省略则不提供
     decideGrant: undefined,           // (manifest, previous) => Grant | Promise<Grant>：每次安装/发布版本时裁决授予清单申请中的哪些（01 §2.4），可以查服务器或问用户；previous 为此前的 Grant（首次安装为 undefined）；install 的 grant 选项覆盖其结果的对应字段；省略则授予全部申请（requestedGrant）
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
@@ -372,6 +373,7 @@ interface GraftApp extends Endpoint<AppId> {
   setTitle(title: string): void;                // Host 可显示在标签页/窗口标题
   reportRoute(route: string): void;             // SPA 路由变化（路由适配器会自动调用）
   reportSize(height: number): void;             // 文档高度，供 autoHeight（§SDK.3.2）；调用后运行域的自动上报停止
+  navigateHost(to: string | { app: AppId; route?: string }, opts?: { newTab?: boolean; replace?: boolean }): Promise<void>; // 请求 Host 导航（§SDK.4.4）
   exit(): void;
 }
 
@@ -413,6 +415,16 @@ app.on("erp.beforeDelete", (payload, ev) => {
 | 共享存储域 | 须在清单顶层 `storage.shared` 声明；再经 `policy.sharedStorage`（默认 `"acl"`：按域 ACL） | 细则见 03 |
 
 同时允许在清单里声明（`graft.json` 的 `exports.methods / exports.events`，01 定 schema），清单声明与代码中 `expose` 的 `allow` 取**交集**——清单是 Host 安装时可审阅、可展示给用户的静态权限面，代码不能放宽它。
+
+### SDK.4.4 请求 Host 导航
+
+App 的 iframe 没有 `allow-top-navigation`（01 §4），`<a target="_top">` 与 `top.location = …` 都会失败；要跳到 Host 的另一个页面或另一个 App，App 调用 `app.navigateHost(to, { newTab?, replace? })`，由 Host 决定并执行：
+
+- `to`：Host 页面的路径（以 `/` 开头的同源路径，可带查询与 hash；不接受 `//` 开头、反斜杠与控制字符），或 `{ app, route? }`（route 默认 `/`）。
+- Host 侧：`policy.onNavigateRequest(req, caller)`，`req` 为 `{ to, hostUrl, newTab, replace }`。`to` 是路径时 `hostUrl` 就是它；是 `{ app, route }` 时，本页有该 App 的路由绑定（07）则 `hostUrl = binding.hostUrlFor(route)`，否则为 null，由 Host 按自己的路由表映射（或挂载该 App）。Host 用自己的路由器导航（SPA 的 `router.navigate(hostUrl, { replace })`、`window.open(hostUrl, "_blank", "noopener")`）后返回 true；返回 false 拒绝。Graft 自己不改 location：只有 Host 知道它的路由器。`caller` 是发起请求的 App 实例（Source）。
+- 请求没有截止时间（与 interactive 方法相同，§SDK.3.5）：Host 可以先问用户（例如有未保存的修改）。App 侧：true → resolve；false → `E_ACCESS_DENIED`；非布尔的回答按拒绝处理并记一条错误日志；`to` 不合法 → `E_SERIALIZE`，不询问 Host。
+- 默认不提供：没有配置 `onNavigateRequest` 时，welcome 的 capabilities 中没有 `"navigate-host"`（`app.context.host.capabilities`），`graft.describe` 与 `describeForAI` 也不列出，调用得到 `E_UNSUPPORTED_OPERATION`；更早版本的 Host 上是 `E_NOT_FOUND_METHOD`。App 先检查 capabilities，没有时退回自己的做法（例如只显示链接）。
+- 线协议上是保留命名空间里的内置方法 `graft.app.navigate(to, opts)`（02 §4）。History 脚本把 `target="_top"` 链接的点击转成这个请求，暂不提供。
 
 ## SDK.5 类型化契约
 

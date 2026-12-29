@@ -35,11 +35,11 @@ import {
   type ValidationResult,
 } from "./deps.js";
 import { AppInstance, autoHeightOf, type AutoHeight, type FrameAttributes, type InstanceState } from "./instance.js";
-import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
+import { resolvePolicy, routerPolicy, type HostPolicy, type NavigateRequest, type ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
 import type { Grant } from "./registry/registry.js";
-import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf, type MethodRef } from "@graftweb/protocol";
+import { CAPS, describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf, type MethodRef } from "@graftweb/protocol";
 import { checkedImpl } from "./checked.js";
 import type { BindingContext, BindingDiagnostics, HostBinding } from "./bind/binding.js";
 import type { Binding, BindOptions, HostHistoryAdapter } from "./bind/types.js";
@@ -265,6 +265,7 @@ export class GraftHost {
       debug: options.debug ?? false,
       logger: this.#logger,
       onDemand: (appId, instanceId) => this.#onDemand(appId, instanceId),
+      caps: () => (this.policy.onNavigateRequest ? [CAPS.navigateHost] : []),
     });
     this.apps = this.#makeApps();
     this.#offs.push(this.#registry.subscribe((e) => this.#registryEvent(e)));
@@ -862,6 +863,34 @@ export class GraftHost {
       },
     };
     for (const [name, fn] of Object.entries(builtins)) this.#offs.push(this.#router.expose(name, fn, { allow: "*" }));
+    // app.navigateHost: the host decides, and may ask the user first.
+    const navigate = async (ctx: CallContext, to: unknown, o: unknown): Promise<void> => {
+      own(ctx);
+      const decide = this.policy.onNavigateRequest;
+      if (!decide) {
+        throw new GraftError("E_UNSUPPORTED_OPERATION", "this host does not navigate for apps", { hint: "The host sets createHost({ policy: { onNavigateRequest } })." });
+      }
+      const answer: unknown = await decide(this.#navigateRequest(to, o), ctx.caller);
+      if (answer === true) return;
+      if (answer !== false) this.#logger.error(`graft: policy.onNavigateRequest returned ${answer === null ? "null" : typeof answer} instead of a boolean; refusing`);
+      throw new GraftError("E_ACCESS_DENIED", "the host did not navigate");
+    };
+    this.#offs.push(this.#router.expose("graft.app.navigate", navigate, { allow: "*", interactive: true, context: "first" }));
+  }
+
+  /** What an app's navigateHost(to, opts) asks for, checked. */
+  #navigateRequest(to: unknown, o: unknown): NavigateRequest {
+    const opts = (o && typeof o === "object" ? o : {}) as { newTab?: unknown; replace?: unknown };
+    const path = (v: unknown): v is string => typeof v === "string" && v.length <= 4096 && /^\/(?![/\\])[^\0-\x1f\\]*$/.test(v);
+    const req = { newTab: opts.newTab === true, replace: opts.replace === true };
+    if (path(to)) return { to, hostUrl: to, ...req };
+    const t = to as { app?: unknown; route?: unknown } | null;
+    const route = t?.route ?? "/";
+    if (t && typeof t === "object" && typeof t.app === "string" && path(route)) {
+      const binding = [...this.#bindings.values()].find((b) => b.appId === t.app);
+      return { to: { app: t.app, route }, hostUrl: binding?.hostUrlFor(route) ?? null, ...req };
+    }
+    throw new GraftError("E_SERIALIZE", 'navigateHost: to must be a host path ("/…") or { app, route }');
   }
 
   /** app.context (docs/design/04 §SDK.4.1), sent in the welcome of each document. */

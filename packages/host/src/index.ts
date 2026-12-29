@@ -30,13 +30,13 @@ export type {
 } from "./bind/types.js";
 export { AppInstance } from "./instance.js";
 export type { AppRuntimeError, AutoHeight, FrameAttributes, InstanceState, InstanceTimings, LocalEvents, WatchdogReport } from "./instance.js";
-export type { HostPolicy, ResolvedPolicy, SharedStoragePolicy } from "./policy.js";
+export type { HostPolicy, NavigateRequest, ResolvedPolicy, SharedStoragePolicy } from "./policy.js";
 export type { Grant, InstallExpectation, InstalledVersion } from "./registry/registry.js";
 export { requestedGrant } from "./registry/registry.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";
 export { defineContract, event, isGraftError, method, transfer } from "@graftweb/protocol";
-export type { ContextPosition, Contract, GraftErrorCode, ImplOf, RemoteOf, Transfer } from "@graftweb/protocol";
+export type { ContextPosition, Contract, GraftErrorCode, HostNavigationTarget, ImplOf, RemoteOf, Transfer } from "@graftweb/protocol";
 export type {
   AppId,
   CallOptions,

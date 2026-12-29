@@ -1,9 +1,22 @@
 import type { AppId, InstanceId, RouterPolicy, Source, Target } from "./deps.js";
 import type { SharedStoragePolicy } from "./storage/service.js";
 import type { Grant } from "./registry/registry.js";
-import type { ResolvedManifest } from "@graftweb/protocol";
+import type { HostNavigationTarget, ResolvedManifest } from "@graftweb/protocol";
 
 export type { SharedStoragePolicy } from "./storage/service.js";
+
+/** An app asks the host to navigate its page (app.navigateHost). */
+export interface NavigateRequest {
+  /** As the app gave it: a host path, or an app's route ("/" when it gave none). */
+  to: string | { app: AppId; route: string };
+  /**
+   * The host URL to go to: the path itself, or for an app's route the URL the app's route binding on this page maps
+   * it to (binding.hostUrlFor); null when no binding of that app maps it, so the host maps it itself.
+   */
+  hostUrl: string | null;
+  newTab: boolean;
+  replace: boolean;
+}
 
 export interface HostPolicy {
   defaultMethodAccess?: "host-only" | "open";
@@ -35,6 +48,13 @@ export interface HostPolicy {
    * (requestedGrant). host.apps.setGrant changes a grant later.
    */
   decideGrant?: (manifest: ResolvedManifest, previous: Grant | undefined) => Grant | Promise<Grant>;
+  /**
+   * An app asks the host to navigate its page (app.navigateHost): navigate, with the host's router, and answer true,
+   * or answer false to refuse (the app gets E_ACCESS_DENIED). Graft itself does not navigate. May ask the user: the
+   * request has no deadline. Without it, apps are told the host does not navigate for them (no "navigate-host"
+   * capability; E_UNSUPPORTED_OPERATION).
+   */
+  onNavigateRequest?: (req: NavigateRequest, caller: Source) => boolean | Promise<boolean>;
   /** May the host start or wake this app because something called it or sent it a wakeOn event? */
   onDemand?: (appId: AppId, instanceId?: InstanceId) => boolean;
   /** Second mount of an app whose manifest says instances.multiple: false. */
@@ -67,13 +87,14 @@ export interface HostPolicy {
   tabMode?: "off" | "all" | AppId[];
 }
 
-export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "decideGrant" | "watchdog" | "tabMode">> {
+export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "decideGrant" | "onNavigateRequest" | "watchdog" | "tabMode">> {
   tabMode: "off" | "all" | AppId[];
   watchdog: { timeoutMs: number; action: "report" | "terminate" };
   canCall?: HostPolicy["canCall"];
   canSubscribe?: HostPolicy["canSubscribe"];
   onDemand?: HostPolicy["onDemand"];
   decideGrant?: HostPolicy["decideGrant"];
+  onNavigateRequest?: HostPolicy["onNavigateRequest"];
 }
 
 const MiB = 2 ** 20;
@@ -110,6 +131,10 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
   if (policy.decideGrant !== undefined) {
     if (typeof policy.decideGrant !== "function") throw new TypeError("decideGrant must be a function");
     resolved.decideGrant = policy.decideGrant;
+  }
+  if (policy.onNavigateRequest !== undefined) {
+    if (typeof policy.onNavigateRequest !== "function") throw new TypeError("onNavigateRequest must be a function");
+    resolved.onNavigateRequest = policy.onNavigateRequest;
   }
   if (resolved.maxLiveInstances < 1) throw new RangeError("maxLiveInstances must be at least 1");
   if (!(resolved.maxMessageBytes > 0)) throw new RangeError("maxMessageBytes must be positive");

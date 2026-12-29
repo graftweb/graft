@@ -44,7 +44,8 @@ export interface DescribedContract {
 export interface CapabilityDescription {
   /** Who the description is for. */
   for: { kind: "host" } | { kind: "app"; appId: string };
-  host: { name?: string; methods: DescribedMethod[]; events: DescribedEvent[] };
+  /** capabilities: what the host offers beyond methods and events (CAPS), such as "navigate-host". */
+  host: { name?: string; capabilities?: string[]; methods: DescribedMethod[]; events: DescribedEvent[] };
   apps: DescribedApp[];
   contracts: DescribedContract[];
 }
@@ -97,6 +98,10 @@ export function describeToMarkdown(d: CapabilityDescription): string {
   const lines: string[] = [];
   const who = d.for.kind === "host" ? "the host" : `the app \`${d.for.appId}\``;
   lines.push(`# Capabilities${d.host.name ? ` of ${d.host.name}` : ""}`, "", `What ${who} can call and subscribe to through Graft (@graftweb/app). Calls return promises; failures are GraftErrors with a code and often a hint.`, "");
+  if (d.host.capabilities?.length) {
+    const what: Record<string, string> = { "navigate-host": "navigates its page when an app asks: `app.navigateHost(path | { app, route }, { newTab?, replace? })`" };
+    lines.push("## Host capabilities", "", ...d.host.capabilities.map((c) => "- `" + c + "`" + (what[c] ? ": " + what[c] : "")), "");
+  }
   lines.push("## Host methods", "");
   if (d.host.methods.length) for (const m of d.host.methods) lines.push(...methodLines(m, "host"));
   else lines.push("None.");

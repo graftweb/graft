@@ -73,6 +73,21 @@ The simulated host's panel changes the host's context as `host.setContext()` wou
 | `app.onUpdate(({ version }) => false)` | a new version is installed; return false to keep running this one for now |
 | `app.onNavigate(route => …)` | the host asks for a route; change it in place (router adapters use this) |
 | `app.setTitle / reportRoute / reportSize / exit` | tell the host (`reportSize(h)`: the height, for a host that sizes the frame to it; the runtime origin reports `<html>`'s by itself) |
+| `app.navigateHost(to, { newTab?, replace? })` | ask the host to go to one of its pages (`"/crm/customers/42"`) or to another app (`{ app: "com.acme.crm", route: "/customers/42" }`) — see below |
+
+### Links out of the app
+
+An app's frame cannot navigate the host page: `<a target="_top">` and `top.location = …` fail. Ask the host instead, where it offers it:
+
+```ts
+customerLink.addEventListener("click", (e) => {
+  if (!app.context.host.capabilities.includes("navigate-host")) return; // the link as it is, or a view of your own
+  e.preventDefault();
+  void app.navigateHost({ app: "com.acme.crm", route: "/customers/42" }, { newTab: e.metaKey || e.ctrlKey });
+});
+```
+
+The host decides, and may ask the user first; a refusal rejects with `E_ACCESS_DENIED`, a host that does not navigate for apps with `E_UNSUPPORTED_OPERATION`.
 
 ## The host's theme from the first paint
 
