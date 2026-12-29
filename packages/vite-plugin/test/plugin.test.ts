@@ -217,24 +217,28 @@ describe("dev", () => {
     };
     let { base, app } = await serve({ routing: { bindable: true }, diagnostics: { early: true } });
     let page = await getAs(base, "/", app);
-    expect(page.text).toContain('<head><script src="/__graft/history.js"></script><script src="/__graft/early.js"></script>');
+    expect(page.text).toContain('<head><script src="/__graft/context.js"></script><script src="/__graft/history.js"></script><script src="/__graft/early.js"></script>');
+    const ctxScript = await getAs(base, "/__graft/context.js", app);
+    expect([ctxScript.status, ctxScript.headers["content-type"]]).toEqual([200, "text/javascript; charset=utf-8"]);
     const shim = await getAs(base, "/__graft/history.js", app);
     expect([shim.status, shim.headers["content-type"]]).toEqual([200, "text/javascript; charset=utf-8"]);
     expect(JSON.parse((await getAs(base, "/__graft/env.json", app)).text).caps).toEqual(["history"]);
 
     ({ base, app } = await serve({ routing: { bindable: true }, routes: { mode: "static" } }));
-    expect((await getAs(base, "/", app)).text).toContain('<head><script src="/__graft/history.js" data-mode="mpa"></script>');
+    expect((await getAs(base, "/", app)).text).toContain('<script src="/__graft/history.js" data-mode="mpa"></script>');
 
     // A policy without 'self' for scripts: the policy's own nonce; without one, nothing (the frame enforces the policy).
     ({ base, app } = await serve({ routing: { bindable: true }, csp: { "script-src": ["'strict-dynamic'", "'nonce-dev1'"] } }));
     page = await getAs(base, "/", app);
-    expect(page.text).toContain('<head><script src="/__graft/history.js" nonce="dev1"></script>');
+    expect(page.text).toContain('<head><script src="/__graft/context.js" nonce="dev1"></script><script src="/__graft/history.js" nonce="dev1"></script>');
     expect(String(page.headers["content-security-policy"]).match(/'nonce-[^']+'/g)).toEqual(["'nonce-dev1'"]);
     ({ base, app } = await serve({ routing: { bindable: true }, csp: { "script-src": ["'strict-dynamic'"] } }));
     expect((await getAs(base, "/", app)).text).not.toContain("/__graft/history.js");
 
     ({ base, app } = await serve({}));
-    expect((await getAs(base, "/", app)).text).not.toContain("/__graft/history.js");
+    page = await getAs(base, "/", app);
+    expect(page.text).not.toContain("/__graft/history.js");
+    expect(page.text).toContain('<head><script src="/__graft/context.js"></script>');
   }, 60_000);
 });
 

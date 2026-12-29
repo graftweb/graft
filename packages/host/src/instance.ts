@@ -27,7 +27,7 @@ import { safeRoute } from "./runtime/provider.js";
 import type { BoundInstance, HostBinding, NavigateInfo } from "./bind/binding.js";
 import type { IsolatedHistory } from "./bind/isolated.js";
 import type { Binding } from "./bind/types.js";
-import { FRAME_NAME_PREFIX, type HistoryHostMessage } from "@graftweb/protocol";
+import { FRAME_NAME_PREFIX, frameContextOf, withFrameContext, type FrameContext, type HistoryHostMessage } from "@graftweb/protocol";
 
 /** docs/design/04 §SDK.3.4 */
 export type InstanceState = "loading" | "booting" | "ready" | "hibernated" | "crashed" | "terminated";
@@ -293,7 +293,26 @@ export class AppInstance {
   }
 
   #setFrameName(name: string): void {
-    if (this.#frame) (this.#frame as { name?: string }).name = name;
+    if (this.#frame) (this.#frame as { name?: string }).name = withFrameContext(name, this.#frameContext());
+  }
+
+  /** The theme and locale the frame name carries, for the document to read before it connects (04 §SDK.4.1). */
+  #frameContext(): FrameContext | null {
+    return frameContextOf(this.#env.context(this) as Parameters<typeof frameContextOf>[0]);
+  }
+
+  /** The frame's color-scheme: the theme's mode, unless the host set one in MountOptions.frame.style. */
+  #colorScheme(ctx: FrameContext | null): string | undefined {
+    return this.#attrs.style?.["color-scheme"] !== undefined ? undefined : (ctx?.theme ?? "");
+  }
+
+  /** @internal The host's context changed: the frame's color-scheme now, the frame name for the next document. */
+  contextChanged(): void {
+    if (!this.#frame) return;
+    const ctx = this.#frameContext();
+    const scheme = this.#colorScheme(ctx);
+    if (scheme !== undefined) this.#env.dom.setStyle?.(this.#frame, "color-scheme", scheme);
+    this.#setFrameName((this.#binding ?? this.#isolated)?.frameName() ?? FRAME_NAME_PREFIX + this.appId);
   }
 
   /** Load a route in the frame in place: no history entry, unlike setting src (docs/design/07 §9.6). */
@@ -467,7 +486,10 @@ export class AppInstance {
   #mountFrame(plan: FramePlan, name: string, container: unknown | null): void {
     // The seed goes into the frame name before the frame is in the document: the shim reads it before the app's router starts.
     const history = this.#binding ?? this.#isolated;
-    const frame = this.#env.dom.createFrame(history ? { ...plan, name: history.frameName() } : plan, { ...this.#attrs, title: this.#attrs.title ?? name });
+    const ctx = this.#frameContext();
+    const scheme = this.#colorScheme(ctx);
+    const attrs = { ...this.#attrs, title: this.#attrs.title ?? name, ...(scheme ? { style: { ...this.#attrs.style, "color-scheme": scheme } } : {}) };
+    const frame = this.#env.dom.createFrame({ ...plan, name: withFrameContext(history ? history.frameName() : plan.name, ctx) }, attrs);
     this.#frame = frame;
     this.#plan = plan;
     // A new frame: announcements of the one before are not its documents'.

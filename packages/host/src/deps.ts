@@ -287,6 +287,8 @@ export interface Dom {
   remove(frame: FrameLike): void;
   /** Change a frame's csp attribute: the frame's next navigation requires the new one. */
   setCsp?(frame: FrameLike, csp: string): void;
+  /** Set a style property of a frame; an empty value removes it. */
+  setStyle?(frame: FrameLike, property: string, value: string): void;
   /**
    * Tab mode (host.openTab): open an empty tab, synchronously, from the user's click; null when the browser blocked
    * it. guard: while the tab is open, leaving the host page asks the user first.

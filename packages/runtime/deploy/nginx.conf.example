@@ -62,6 +62,13 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
   }
+  location = /__graft/context.js {
+    add_header Cache-Control no-cache always;
+    add_header Cross-Origin-Resource-Policy cross-origin always;
+    add_header Origin-Agent-Cluster "?1" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+  }
   location = /__graft/runtime.json {
     add_header Cache-Control no-cache always;
     add_header Cross-Origin-Resource-Policy cross-origin always;

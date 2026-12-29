@@ -1,8 +1,13 @@
-// The scripts the runtime inserts first in an app's HTML documents (docs/design/01 §5.4, 07 §5.1–5.2): the history
-// shim of a bindable app, then the early diagnostics script. One function for the service worker, the dev server and
+// The scripts the runtime inserts first in an app's HTML documents (docs/design/01 §5.4, 07 §5.1–5.2, 04 §SDK.4.1):
+// the host's context (theme, locale), the history shim of a bindable app, then the early diagnostics script. One function for the service worker, the dev server and
 // Tauri's protocol (which ports it).
 
 export interface InjectOptions {
+  /**
+   * /__graft/context.js, the host's theme and locale before the app connects. Only where it costs the document
+   * nothing: not when it alone would need a nonce of its own (which makes every response differ).
+   */
+  context?: boolean;
   /** /__graft/history.js; "mpa" for a multi-page site (routes.mode "static"). */
   history?: "spa" | "mpa";
   /** /__graft/early.js (manifest diagnostics.early). */
@@ -56,7 +61,7 @@ const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/
 
 /** The document with the scripts first in its head, or null when none applies or the document's policy refuses them. */
 export function injectScripts(html: string, csp: string, o: InjectOptions, nonce: () => string): Injected | null {
-  if (!o.history && !o.early) return null;
+  if (!o.history && !o.early && !o.context) return null;
   // A policy of the document's own (<meta http-equiv>) also applies, and no nonce of ours is in it.
   for (const m of tagsAt(html, /<meta\b/gi)) {
     if (!META_CSP.test(m.tag)) continue;
@@ -70,7 +75,7 @@ export function injectScripts(html: string, csp: string, o: InjectOptions, nonce
     // A nonce of the policy's own serves as it is: the CSP stays, and so does the document.
     n = /'nonce-([^']+)'/.exec(scriptList(parse(csp))!.join(" "))?.[1] ?? "";
     if (!n) {
-      if (o.embedded) return null;
+      if (o.embedded || (!o.history && !o.early)) return null;
       n = nonce();
       fresh = true;
       const w = withNonce(csp, n);
@@ -80,6 +85,7 @@ export function injectScripts(html: string, csp: string, o: InjectOptions, nonce
   }
   const attr = n ? ' nonce="' + n + '"' : "";
   const tags =
+    (o.context ? '<script src="/__graft/context.js"' + attr + "></script>" : "") +
     (o.history ? '<script src="/__graft/history.js"' + (o.history === "mpa" ? ' data-mode="mpa"' : "") + attr + "></script>" : "") +
     (o.early ? '<script src="/__graft/early.js"' + attr + "></script>" : "");
   return { html: insertFirst(html, tags), csp: out, nonce: fresh };

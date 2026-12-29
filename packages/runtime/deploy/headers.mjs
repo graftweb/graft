@@ -33,6 +33,7 @@ export const RULES = [
   ["/__graft/runtime.json", { "Cache-Control": "no-cache", "Content-Type": "application/json" }],
   ["/__graft/early.js", { "Cache-Control": "no-cache", "Content-Type": "text/javascript; charset=utf-8" }],
   ["/__graft/history.js", { "Cache-Control": "no-cache", "Content-Type": "text/javascript; charset=utf-8" }],
+  ["/__graft/context.js", { "Cache-Control": "no-cache", "Content-Type": "text/javascript; charset=utf-8" }],
   ["/__graft/sdk/app.js", { "Cache-Control": "no-cache", "Content-Type": "text/javascript; charset=utf-8" }],
   ["/__graft/sdk/chunks/*", { "Cache-Control": IMMUTABLE, "Content-Type": "text/javascript; charset=utf-8" }],
 ];

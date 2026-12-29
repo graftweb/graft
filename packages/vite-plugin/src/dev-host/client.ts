@@ -4,6 +4,7 @@
  * app's methods and emit host events. Runs in the browser.
  */
 import { VERSION, originKey } from "@graftweb/host";
+import { FRAME_NAME_PREFIX, frameContextOf, withFrameContext } from "@graftweb/protocol";
 import { historyAdapter } from "@graftweb/host/bind";
 import { createBindingController, createRouter, createStorageService, type BindingController, type ChannelEvent } from "@graftweb/host/internal";
 
@@ -230,6 +231,10 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
     ),
   );
 
+  // The theme and locale before the app connects, as a host gives them (the runtime's context.js reads them).
+  const early = frameContextOf(stubs.context as Parameters<typeof frameContextOf>[0]);
+  frame.name = withFrameContext(frame.name || FRAME_NAME_PREFIX + appId, early);
+  if (early?.theme) frame.style.colorScheme = early.theme;
   router.attach({ instanceId: INSTANCE, appId, version, window: frame.contentWindow, origin, context, frame });
   const start = binding ? binding.binding.route : entry;
   frame.src = own ? origin + start : start;

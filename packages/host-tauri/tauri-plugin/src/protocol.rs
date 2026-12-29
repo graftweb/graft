@@ -112,12 +112,12 @@ fn range(h: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
     Ok(Some((start, end)))
 }
 
-/// The runtime's scripts (/__graft/history.js, /__graft/early.js) and the app SDK for apps without a build step
+/// The runtime's scripts (/__graft/context.js, /__graft/history.js, /__graft/early.js) and the app SDK for apps without a build step
 /// (/__graft/sdk/app.js and its chunks): the host application ships these files of @graftweb/runtime's dist/site/__graft/
 /// among its frontend assets, at the same paths.
 pub type SdkAsset<'a> = &'a dyn Fn(&str) -> Option<(Vec<u8>, String)>;
 
-const RUNTIME_SCRIPTS: [&str; 2] = ["/__graft/history.js", "/__graft/early.js"];
+const RUNTIME_SCRIPTS: [&str; 3] = ["/__graft/context.js", "/__graft/history.js", "/__graft/early.js"];
 
 fn is_html(t: &str) -> bool {
     t.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("text/html")
@@ -193,8 +193,8 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
             let mut etag = Some(format!("\"{}\"", f.h));
             let mut cache = "no-cache";
             let history = b.history.then_some(if b.routes.mode == Mode::Static { "mpa" } else { "spa" });
-            if (history.is_some() || b.early) && is_html(&f.t) {
-                if let Some(r) = std::str::from_utf8(&bytes).ok().and_then(|html| inject_scripts(html, &csp, history, b.early, nonce)) {
+            if is_html(&f.t) {
+                if let Some(r) = std::str::from_utf8(&bytes).ok().and_then(|html| inject_scripts(html, &csp, true, history, b.early, nonce)) {
                     bytes = r.html.into_bytes();
                     csp = r.csp;
                     if r.nonce {
@@ -203,7 +203,7 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
                         cache = "no-store";
                     } else {
                         let kind = match history { Some("mpa") => "m", Some(_) => "h", None => "" };
-                        etag = Some(format!("\"{}-{}{}\"", f.h, kind, if b.early { "e" } else { "" }));
+                        etag = Some(format!("\"{}-c{}{}\"", f.h, kind, if b.early { "e" } else { "" }));
                     }
                 }
             }
@@ -271,11 +271,11 @@ mod tests {
     fn documents_get_the_runtime_scripts() {
         let html = "<!doctype html><html><head><title>t</title></head></html>";
         let (body, csp, etag, _) = page(html, serde_json::json!({}));
-        assert_eq!(body, html);
-        assert!(etag.unwrap().ends_with("\""));
+        assert_eq!(body, html.replace("<head>", "<head><script src=\"/__graft/context.js\"></script>"));
+        assert!(etag.unwrap().ends_with("-c\""));
         let (body, _, etag, _) = page(html, serde_json::json!({ "history": true, "early": true }));
-        assert!(body.starts_with("<!doctype html><html><head><script src=\"/__graft/history.js\"></script><script src=\"/__graft/early.js\"></script><title>"), "{body}");
-        assert!(etag.unwrap().ends_with("-he\""));
+        assert!(body.starts_with("<!doctype html><html><head><script src=\"/__graft/context.js\"></script><script src=\"/__graft/history.js\"></script><script src=\"/__graft/early.js\"></script><title>"), "{body}");
+        assert!(etag.unwrap().ends_with("-che\""));
         assert_eq!(csp.unwrap(), "default-src 'self'; script-src 'self'");
         let mut mpa = serde_json::json!({ "history": true });
         mpa["routes"] = serde_json::json!({ "mode": "static", "fallback": "/index.html", "exclude": [], "cleanUrls": true, "trailingSlash": "auto", "rewrites": [] });

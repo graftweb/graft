@@ -644,6 +644,7 @@ export class GraftHost {
   setContext(ctx: Partial<HostContext>): void {
     this.#context = { ...this.#context, ...ctx };
     for (const inst of this.#instances.values()) {
+      inst.contextChanged();
       if (inst.state === "ready") this.#router.emit("graft.context", this.#instanceContext(inst), { to: inst.id });
     }
   }

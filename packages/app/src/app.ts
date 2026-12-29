@@ -11,7 +11,7 @@ import type {
   Target,
 } from "@graftweb/protocol";
 import { GraftError } from "@graftweb/protocol";
-import { readContext, type AppContext } from "./context.js";
+import { readContext, syncDocument, type AppContext } from "./context.js";
 import type { AppStorage } from "./storage/index.js";
 import type {
   AppEndpoint,
@@ -95,12 +95,14 @@ export class GraftApp {
     this.#ep = endpoint;
     this.#opts = opts;
     this.#context = readContext(endpoint.context, endpoint, endpoint.host);
+    syncDocument(this.#context);
     this.#lifecycle = new Lifecycle();
     this.#offs.push(this.#lifecycle.attach(endpoint));
     const ctxSub = endpoint.on(
       "graft.context",
       (p) => {
         this.#context = readContext({ ...(p as Record<string, unknown>) }, endpoint, endpoint.host);
+        syncDocument(this.#context);
         for (const fn of this.#contextListeners) fn(this.#context);
       },
       { from: "host" },

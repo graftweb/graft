@@ -1,6 +1,6 @@
 //! The runtime's scripts in an app's HTML documents (docs/design/01 §5.4, 07 §5.1–5.2), inserted as the service worker
-//! inserts them (packages/runtime/src/inject.ts): the history shim of a bindable app, then the early script, first in
-//! the head; a nonce where the app's CSP refuses same-origin scripts.
+//! inserts them (packages/runtime/src/inject.ts): the host's context (theme, locale), the history shim of a bindable app,
+//! then the early script, first in the head; a nonce where the app's CSP refuses same-origin scripts.
 
 use regex::Regex;
 use std::sync::OnceLock;
@@ -60,9 +60,10 @@ fn unescape(s: &str) -> String {
 }
 
 /// The document with the scripts first in its head, or None when none applies or the document's policy refuses them.
-/// history: Some("spa") or Some("mpa") for a bindable app.
-pub fn inject_scripts(html: &str, csp: &str, history: Option<&str>, early: bool, nonce: impl FnOnce() -> String) -> Option<Injected> {
-    if history.is_none() && !early {
+/// context: /__graft/context.js, only where it alone needs no nonce of its own. history: Some("spa") or Some("mpa") for
+/// a bindable app.
+pub fn inject_scripts(html: &str, csp: &str, context: bool, history: Option<&str>, early: bool, nonce: impl FnOnce() -> String) -> Option<Injected> {
+    if !context && history.is_none() && !early {
         return None;
     }
     static META: OnceLock<Regex> = OnceLock::new();
@@ -84,6 +85,9 @@ pub fn inject_scripts(html: &str, csp: &str, history: Option<&str>, early: bool,
         let d = parse(csp);
         n = script_list(&d).and_then(|i| d[i].iter().find_map(|x| x.strip_prefix("'nonce-").and_then(|v| v.strip_suffix('\'')).map(String::from))).unwrap_or_default();
         if n.is_empty() {
+            if history.is_none() && !early {
+                return None;
+            }
             n = nonce();
             fresh = true;
             out = with_nonce(csp, &n)?;
@@ -91,6 +95,9 @@ pub fn inject_scripts(html: &str, csp: &str, history: Option<&str>, early: bool,
     }
     let attr = if n.is_empty() { String::new() } else { format!(" nonce=\"{n}\"") };
     let mut tags = String::new();
+    if context {
+        tags += &format!("<script src=\"/__graft/context.js\"{attr}></script>");
+    }
     if let Some(mode) = history {
         let m = if mode == "mpa" { " data-mode=\"mpa\"" } else { "" };
         tags += &format!("<script src=\"/__graft/history.js\"{m}{attr}></script>");
@@ -138,16 +145,16 @@ mod tests {
 
     #[test]
     fn inserts_history_then_early() {
-        let r = inject_scripts(DOC, SELF, Some("spa"), true, nonce).unwrap();
+        let r = inject_scripts(DOC, SELF, false, Some("spa"), true, nonce).unwrap();
         assert_eq!(r.html, DOC.replace("<head>", "<head><script src=\"/__graft/history.js\"></script><script src=\"/__graft/early.js\"></script>"));
         assert_eq!((r.csp.as_str(), r.nonce), (SELF, false));
-        assert!(inject_scripts(DOC, SELF, Some("mpa"), false, nonce).unwrap().html.contains("<head><script src=\"/__graft/history.js\" data-mode=\"mpa\"></script><meta"));
-        assert!(inject_scripts(DOC, SELF, None, false, nonce).is_none());
-        assert_eq!(inject_scripts("<!DOCTYPE html><p>x", SELF, None, true, nonce).unwrap().html, "<!DOCTYPE html><script src=\"/__graft/early.js\"></script><p>x");
-        assert_eq!(inject_scripts("<p>x", SELF, None, true, nonce).unwrap().html, "<script src=\"/__graft/early.js\"></script><p>x");
-        assert_eq!(inject_scripts("<HEAD lang=\"x\"><header>", SELF, None, true, nonce).unwrap().html, "<HEAD lang=\"x\"><script src=\"/__graft/early.js\"></script><header>");
+        assert!(inject_scripts(DOC, SELF, false, Some("mpa"), false, nonce).unwrap().html.contains("<head><script src=\"/__graft/history.js\" data-mode=\"mpa\"></script><meta"));
+        assert!(inject_scripts(DOC, SELF, false, None, false, nonce).is_none());
+        assert_eq!(inject_scripts("<!DOCTYPE html><p>x", SELF, false, None, true, nonce).unwrap().html, "<!DOCTYPE html><script src=\"/__graft/early.js\"></script><p>x");
+        assert_eq!(inject_scripts("<p>x", SELF, false, None, true, nonce).unwrap().html, "<script src=\"/__graft/early.js\"></script><p>x");
+        assert_eq!(inject_scripts("<HEAD lang=\"x\"><header>", SELF, false, None, true, nonce).unwrap().html, "<HEAD lang=\"x\"><script src=\"/__graft/early.js\"></script><header>");
         let tag = "<script src=\"/__graft/early.js\"></script>";
-        let at = |h: &str| inject_scripts(h, SELF, None, true, nonce).unwrap().html;
+        let at = |h: &str| inject_scripts(h, SELF, false, None, true, nonce).unwrap().html;
         assert_eq!(at("<!doctype html><!-- <head> --><head><title>t</title>"), format!("<!doctype html><!-- <head> --><head>{tag}<title>t</title>"));
         assert_eq!(at("<!doctype html><script>x()</script><head><title>t</title>"), format!("<!doctype html>{tag}<script>x()</script><head><title>t</title>"));
         assert_eq!(at("<!-- a --><!DOCTYPE html><!-- <head> --><p>x"), format!("<!-- a --><!DOCTYPE html>{tag}<!-- <head> --><p>x"));
@@ -157,17 +164,31 @@ mod tests {
     #[test]
     fn nonce_where_needed() {
         let csp = "default-src 'self'; script-src 'strict-dynamic' 'sha256-abc'; frame-ancestors https://host.example";
-        let r = inject_scripts(DOC, csp, Some("spa"), true, nonce).unwrap();
+        let r = inject_scripts(DOC, csp, false, Some("spa"), true, nonce).unwrap();
         assert!(r.nonce);
         assert_eq!(r.csp, "default-src 'self'; script-src 'strict-dynamic' 'sha256-abc' 'nonce-N0nce'; frame-ancestors https://host.example");
         assert!(r.html.contains("<script src=\"/__graft/history.js\" nonce=\"N0nce\"></script><script src=\"/__graft/early.js\" nonce=\"N0nce\"></script>"));
         let meta = DOC.replace("<title>", "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-x'\"><title>");
-        assert!(inject_scripts(&meta, SELF, Some("spa"), false, nonce).is_none());
-        let own = inject_scripts(DOC, "script-src 'strict-dynamic' 'nonce-app1'", Some("spa"), false, nonce).unwrap();
+        assert!(inject_scripts(&meta, SELF, false, Some("spa"), false, nonce).is_none());
+        let own = inject_scripts(DOC, "script-src 'strict-dynamic' 'nonce-app1'", false, Some("spa"), false, nonce).unwrap();
         assert_eq!((own.csp.as_str(), own.nonce), ("script-src 'strict-dynamic' 'nonce-app1'", false));
         assert!(own.html.contains("<script src=\"/__graft/history.js\" nonce=\"app1\"></script>"));
         let allowing = DOC.replace("<title>", "<meta http-equiv='content-security-policy' content=\"default-src 'self'\"><title>");
-        assert!(inject_scripts(&allowing, SELF, Some("spa"), false, nonce).is_some());
+        assert!(inject_scripts(&allowing, SELF, false, Some("spa"), false, nonce).is_some());
+    }
+
+    #[test]
+    fn context_first_and_without_a_nonce_of_its_own() {
+        let ctx = "<script src=\"/__graft/context.js\"></script>";
+        assert_eq!(inject_scripts(DOC, SELF, true, None, false, nonce).unwrap().html, DOC.replace("<head>", &format!("<head>{ctx}")));
+        let all = inject_scripts(DOC, SELF, true, Some("spa"), true, nonce).unwrap().html;
+        assert!(all.contains(&format!("<head>{ctx}<script src=\"/__graft/history.js\"></script><script src=\"/__graft/early.js\"></script>")));
+        let strict = "default-src 'self'; script-src 'strict-dynamic' 'sha256-abc'";
+        assert!(inject_scripts(DOC, strict, true, None, false, nonce).is_none());
+        let keyed = inject_scripts(DOC, "script-src 'strict-dynamic' 'nonce-app1'", true, None, false, nonce).unwrap();
+        assert!(keyed.html.contains("<script src=\"/__graft/context.js\" nonce=\"app1\"></script>"));
+        let r = inject_scripts(DOC, strict, true, None, true, nonce).unwrap();
+        assert!(r.nonce && r.html.contains("<script src=\"/__graft/context.js\" nonce=\"N0nce\"></script><script src=\"/__graft/early.js\" nonce=\"N0nce\"></script>"));
     }
 
     #[test]

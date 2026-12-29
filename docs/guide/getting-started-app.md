@@ -74,6 +74,18 @@ Opened on `http://localhost:<port>/__graft/dev`, the simulated host runs the app
 | `app.onNavigate(route => …)` | the host asks for a route; change it in place (router adapters use this) |
 | `app.setTitle / reportRoute / exit` | tell the host |
 
+## The host's theme from the first paint
+
+An app's documents know the host's theme and language before they connect: the runtime origin sets them on `<html>` before anything paints, and keeps them in step afterwards.
+
+```css
+:root { color-scheme: light dark; }            /* optional: the frame's color-scheme already follows the host */
+:root[data-graft-theme="dark"] { --bg: #111; --fg: #eee; }
+:root[data-graft-theme="light"] { --bg: #fff; --fg: #222; }
+```
+
+`data-graft-theme` is `"light"` or `"dark"` (`theme.mode` from the host), `data-graft-locale` the host's `locale`, and the document's `color-scheme` follows the theme unless the app's CSS sets its own, so `light-dark()` and the browser's own form controls and scrollbars match too. Theme tokens come only with `app.context.theme`, after `connect()`. Apps whose CSP accepts scripts only by nonce or with `'strict-dynamic'` do not get the early theme: read `app.context.theme` after `connect()` instead.
+
 ## Outside a host
 
 `connect({ fallback: "standalone" })` runs the app on its own (its dev server, a preview): its own methods and events work locally, host methods fail with `E_NOT_FOUND_METHOD`. Without the option, `connect()` rejects with `E_TARGET_UNAVAILABLE`.
