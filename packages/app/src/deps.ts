@@ -2,6 +2,7 @@
 // and the storage client (docs/design/03). connect() wires the implementations.
 import type {
   CallOptions,
+  ContextPosition,
   Contract,
   EmitOptions,
   EmitResult,
@@ -24,6 +25,12 @@ export type DynamicRemote = Record<string, RemoteMethod<(...args: any[]) => any>
 
 export interface ExposeOptions {
   allow?: AccessList;
+  /**
+   * Where the implementation gets the call context: "last" (default), fn(...args, ctx), or "first", fn(ctx, ...args),
+   * which stays in place when a caller leaves optional arguments out.
+   */
+  context?: ContextPosition;
+
   concurrency?: number;
   instances?: "primary" | "any";
   /** For capability descriptions (graft.describe, host.describeForAI). */
@@ -56,7 +63,8 @@ export interface AppEndpoint extends CallScope {
   /** From the welcome: what the host sends as app.context. */
   readonly context: Record<string, unknown>;
   expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
-  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C, "first">, opts: ExposeOptions & { context: "first" }): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions & { context?: "last" }): Unsubscribe;
   with(opts: CallOptions): CallScope;
   on(event: string, fn: EventHandler, opts?: SubscribeOptions): Subscription;
   declareEvent(name: string, opts: DeclareEventOptions): void;

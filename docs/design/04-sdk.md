@@ -339,6 +339,7 @@ interface GraftApp extends Endpoint<AppId> {
   // —— 方法 ——
   expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
   expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  // ExposeOptions.context: "last"（默认，fn(...args, ctx)）| "first"（fn(ctx, ...args)，契约实现的类型为 ImplOf<C, "first">）；Host 与 App 相同（§SDK.5.2）
   call(target: Target, method: string, ...args: unknown[]): Promise<unknown>;
   remote<C extends Contract>(target: Target, contract?: C): RemoteOf<C>;
   /** 带调用选项的视图：app.with({ timeoutMs, signal }).call(target, method, ...args) */
@@ -458,6 +459,8 @@ erp.getOrder(42);                                  // ✗ 编译错误
 app.on(Erp.events.beforeDelete, (p, ev) => ...);  // p 的类型自动推断；ev.cancel 可用（因为 cancelable）
 await app.emit(Erp.events.orderChanged, { id: "1" });
 ```
+
+**ctx 的位置**：实现默认收到 `(...args, ctx)`（`ImplOf<C>`）。调用方省略可选参数时实参变少，ctx 会前移到可选参数的位置，与类型不符；`expose(name | contract, fn, { context: "first" })` 让 ctx 作为第一个参数（`ImplOf<C, "first">`），不受调用方传几个参数影响。契约方法声明了 `args` schema 时，SDK 先把实参用 undefined 补齐到 schema 的个数再校验、再追加 ctx，所以两种位置下 ctx 都在类型声明的位置；实参多于 schema 个数时，多出的照旧原样传给实现（在 ctx 之前）。没有 schema 时运行时不知道参数个数，行为不变，有可选参数的方法推荐 `context: "first"`。
 
 `RemoteOf<C>` 把每个方法映射为 `(...args) => Promise<Awaited<R>>`，并在每个方法上附加 `.with({ signal, timeoutMs })` 以传入调用选项而不污染参数列表：`erp.getOrder.with({ signal, timeoutMs: 5000 })("42")`（`.with()` 返回同签名函数；不用 `.call` 以免与 Function.prototype.call 冲突）。动态调用同构：`app.with({ signal }).call("host", "erp.getOrder", "42")`。选项字段统一为 `CallOptions`：`signal / timeoutMs / transfer / waitForProviderMs / retry`（语义见 02 §5.2）。
 

@@ -9,6 +9,7 @@ import {
   assertName,
   assertPattern,
   collectTransferables,
+  contextAt,
   fromWireError,
   isContract,
   isTransferred,
@@ -19,6 +20,7 @@ import {
   type AccessList,
   type CallContext,
   type CallOptions,
+  type ContextPosition,
   type Contract,
   type EmitOptions,
   type EmitResult,
@@ -46,6 +48,12 @@ export type MethodImpl = (...args: any[]) => unknown;
 export interface ExposeOptions {
   /** Who may call it besides the host and this app's other instances. Default: nobody else. */
   allow?: AccessList;
+  /**
+   * Where the implementation gets the call context: "last" (default), fn(...args, ctx), or "first", fn(ctx, ...args),
+   * which stays in place when a caller leaves optional arguments out.
+   */
+  context?: ContextPosition;
+
   /** Extra local check of the caller. */
   check?: (caller: Source) => boolean;
   /** Transfer the transferables found in the result. */
@@ -273,14 +281,14 @@ export class Endpoint {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, checkedImpl(ref, f.bind(impl)), { description: ref.options.description, schema: ref.options.jsonSchema, ...opts } as ExposeOptions);
+        return this.expose(ref.name, checkedImpl(ref, f.bind(impl), opts.context), { description: ref.options.description, schema: ref.options.jsonSchema, ...opts, context: "last" } as ExposeOptions);
       });
       return () => offs.forEach((off) => off());
     }
     const name = nameOrContract;
     assertName(name, "method name");
     if (this.methods.has(name)) throw new GraftError("E_EXISTS", `method '${name}' is already exposed`);
-    this.methods.set(name, { fn: fn as MethodImpl, opts, running: 0, waiting: [] });
+    this.methods.set(name, { fn: contextAt(fn as MethodImpl, opts.context), opts, running: 0, waiting: [] });
     const meta: MethodMeta = pick(opts, ["allow", "instances", "description", "schema"]);
     this.link.send({ t: "reg", m: name, opts: meta });
     return () => {

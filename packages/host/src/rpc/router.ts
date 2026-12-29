@@ -10,6 +10,7 @@ import {
   HOST_SOURCE,
   Link,
   PROTOCOL_RANGE,
+  contextAt,
   StreamSet,
   decodeStreams,
   encodeStreams,
@@ -41,6 +42,7 @@ import {
   type MethodSchema,
   type CallOptions,
   type Cancellation,
+  type ContextPosition,
   type Contract,
   type EmitErrors,
   type EmitOptions,
@@ -225,6 +227,12 @@ export type HostMethodImpl = (...args: any[]) => unknown;
 export interface HostExposeOptions {
   /** Apps that may call it; default: every app. */
   allow?: AccessList;
+  /**
+   * Where the implementation gets the call context: "last" (default), fn(...args, ctx), or "first", fn(ctx, ...args),
+   * which stays in place when a caller leaves optional arguments out.
+   */
+  context?: ContextPosition;
+
   /** Offered only to loader documents (graft.boot.*), and only those. */
   loader?: boolean;
   /** For capability descriptions (graft.describe, describeForAI). */
@@ -1265,14 +1273,14 @@ export class Router {
       const offs = Object.entries(nameOrContract.methods as Record<string, MethodRef>).map(([key, ref]) => {
         const f = impl[key];
         if (typeof f !== "function") throw new GraftError("E_NOT_FOUND_METHOD", `missing implementation of ${ref.name}`);
-        return this.expose(ref.name, checkedImpl(ref, f.bind(impl)), { ...docOf(ref.options), ...opts });
+        return this.expose(ref.name, checkedImpl(ref, f.bind(impl), opts.context), { ...docOf(ref.options), ...opts, context: "last" });
       });
       return () => offs.forEach((off) => off());
     }
     const name = nameOrContract;
     assertName(name, "method name", true);
     if (this.hostMethods.has(name)) throw new GraftError("E_EXISTS", `method '${name}' is already exposed`);
-    const entry: HostMethod = { fn: fn as HostMethodImpl, opts };
+    const entry: HostMethod = { fn: contextAt(fn as HostMethodImpl, opts.context), opts };
     this.hostMethods.set(name, entry);
     return () => {
       if (this.hostMethods.get(name) === entry) this.hostMethods.delete(name);

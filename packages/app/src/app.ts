@@ -123,7 +123,8 @@ export class GraftApp {
   // —— methods ——
 
   expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
-  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C, "first">, opts: ExposeOptions & { context: "first" }): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions & { context?: "last" }): Unsubscribe;
   expose(a: string | Contract, b: unknown, opts?: ExposeOptions): Unsubscribe {
     return (this.#ep.expose as (a: unknown, b: unknown, o?: ExposeOptions) => Unsubscribe)(a, b, opts);
   }

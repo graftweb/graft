@@ -183,7 +183,7 @@ app.expose("orders.create", async (input, ctx) => { ... }, {
   concurrency?: number,                   // 本实例同时执行上限，超出排队
   instances?: "primary" | "any",          // 多实例时的目标选择（§5.4），默认 primary
 });
-// ctx（处理函数末参数）: { caller: Source; callerVersion?: string; signal: AbortSignal; deadline: number /* performance.now() 基准 */ }
+// ctx（处理函数末参数；expose 选项 context: "first" 时为首参数，04 §SDK.5.2）: { caller: Source; callerVersion?: string; signal: AbortSignal; deadline: number /* performance.now() 基准 */ }
 // callerVersion：调用方 App 的版本（由 Host 按实例注入，Host 调用时缺省）；身份判断只用 caller
 ~~~
 
@@ -596,7 +596,7 @@ Host 主线程繁忙（长任务、渲染）时延迟会被放大：Router 与 H
 
 - **01（应用包、加载与运行域）**：每 App 独立源 + Origin-Agent-Cluster（01 §3）；文档发起 hello 的握手，含 role:"loader"（01 §5.3）；加载器按 /__graft/runtime.json 的 hosts、App 页面按 SW 生成的 /__graft/env.json 的 hostOrigins（+ ancestorOrigins）校验 welcome（01 §3.4）；App hello 携带 contentHash（01 §5.5）；loader Channel 只开放 graft.boot.*；生命周期事件 graft.lifecycle.*（01 §7.3、§8.1）；加载器用 Channel(role:"loader") + PortStream 传包，包存运行域 Cache Storage（内容寻址），SW 只读本地缓存（01 §5.2、§5.6）；SW 按需拉取（lazy 资源）放 v2，届时用 requestPort；清单 exports 中的方法/事件声明供 Host 策略使用（01 §2.4）。
 - **03（文件存储与共享）**：graft.fs.connect / graft.fs.requestShared 为 Host 内置保留方法（经 Router，身份由 Host 注入）；connect 返回一个转移过来、绑定该实例身份的数据面 MessagePort，之后文件操作直连 Host 的 Storage Worker，不经 Router（03 §3.2、§3.6），错误形状用 GraftError，流复用 PortStream（≤1 MiB 块、窗口 4）；数据面端口、FileHandle、rw 文件锁与 storage.lock 代持的锁经 instance disconnect 钩子回收；变更通知用 Host 事件 graft.fs.change + 订阅 filter 定向投递（03 §3.10）。
-- **04（SDK API）**：API 形态以 04 为准，名称、选项与错误码以附录为准：call(target, method, ...args) + with(opts)、emit 选项 {await, cancelable, timeoutMs, subscriberTimeoutMs, onError, transfer}、处理器 (payload, ev)、ctx 为处理函数末参数；按需启动走清单 activation/wakeOn 与 policy.onDemand（04 §SDK.3.4）；§9 的数值与 04 §SDK.8 的资源分析一并使用。
+- **04（SDK API）**：API 形态以 04 为准，名称、选项与错误码以附录为准：call(target, method, ...args) + with(opts)、emit 选项 {await, cancelable, timeoutMs, subscriberTimeoutMs, onError, transfer}、处理器 (payload, ev)、ctx 为处理函数末参数（或 context: "first" 时为首参数）；按需启动走清单 activation/wakeOn 与 policy.onDemand（04 §SDK.3.4）；§9 的数值与 04 §SDK.8 的资源分析一并使用。
 
 ## 12. 已定的取舍
 

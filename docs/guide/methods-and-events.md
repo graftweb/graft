@@ -25,7 +25,18 @@ await app.with({ timeoutMs: 5_000, signal }).call("host", "erp.getOrder", "42");
 
 The host does the same with `host.expose` (every installed app may call a host method unless you pass `allow`), `host.call(target, …)` and `instance.call(…)`.
 
-Options of a call: `timeoutMs` (30 s by default; 0 = none, the host may cap it), `signal`, `transfer`, `waitForProviderMs` (wait for the target to register the method while it starts), `retry` (only on `E_DISCONNECTED`; for idempotent methods). Options of `expose`: `allow`, `concurrency`, `instances` (`"primary"` by default — the oldest instance — or `"any"`).
+Options of a call: `timeoutMs` (30 s by default; 0 = none, the host may cap it), `signal`, `transfer`, `waitForProviderMs` (wait for the target to register the method while it starts), `retry` (only on `E_DISCONNECTED`; for idempotent methods). Options of `expose`: `allow`, `concurrency`, `instances` (`"primary"` by default — the oldest instance — or `"any"`), `context` (`"last"` by default, or `"first"`: where the implementation gets `ctx`, see below).
+
+### Where ctx comes
+
+An implementation gets the caller's arguments, then `ctx`: `fn(...args, ctx)`. A caller that leaves an optional argument out sends fewer arguments, so `ctx` comes earlier: with `(q: string, limit?: number, ctx) => …`, a call with `q` alone gives `ctx` as `limit`. Expose such a method with `context: "first"`, and `ctx` comes first whatever the caller sends:
+
+```ts
+app.expose("orders.find", (ctx, q: string, limit?: number) => find(q, limit, ctx.signal), { context: "first" });
+host.expose(Erp, { getOrder: (ctx, id) => db.get(id, ctx.caller) }, { context: "first" });   // ImplOf<typeof Erp, "first">
+```
+
+The default stays `"last"`. A contract method with `args` schemas (below) gets its arguments up to the schemas' number, left-out ones as `undefined`, so `ctx` is where `ImplOf` puts it in either position; arguments beyond the schemas are passed on before `ctx`, as before. Without schemas the number of parameters is not known at run time, and `ctx` comes right after what the caller sent: use `context: "first"` for methods with optional parameters there.
 
 A host method that waits for the user — a consent dialog, a file picker — is exposed with `interactive: true`. Its calls have no deadline: neither the caller's `timeoutMs` nor the host's `policy.callTimeoutMs` and `maxTimeoutMs` end them, and `ctx.deadline` is `Infinity`. Only cancelling does: the caller's `signal`, or its document going away, aborts `ctx.signal`, so close the dialog then. The host tells the caller's SDK to stop its timer (apps built with an SDK older than this keep theirs). `graft.describe` marks such methods `interactive`.
 

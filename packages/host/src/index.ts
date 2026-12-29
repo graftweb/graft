@@ -36,7 +36,7 @@ export { requestedGrant } from "./registry/registry.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";
 export { defineContract, event, isGraftError, method, transfer } from "@graftweb/protocol";
-export type { Contract, GraftErrorCode, ImplOf, RemoteOf, Transfer } from "@graftweb/protocol";
+export type { ContextPosition, Contract, GraftErrorCode, ImplOf, RemoteOf, Transfer } from "@graftweb/protocol";
 export type {
   AppId,
   CallOptions,

@@ -571,7 +571,8 @@ export class GraftHost {
   // —— host endpoint (docs/design/04 §SDK.3.5) ——
 
   expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
-  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C, "first">, opts: ExposeOptions & { context: "first" }): Unsubscribe;
+  expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions & { context?: "last" }): Unsubscribe;
   expose(nameOrContract: string | Contract, fn: MethodImpl | Record<string, MethodImpl>, opts?: ExposeOptions): Unsubscribe {
     this.#assertAlive();
     if (typeof nameOrContract === "string") return this.#router.expose(nameOrContract, fn as MethodImpl, opts);
@@ -583,7 +584,7 @@ export class GraftHost {
       const doc: ExposeOptions = {};
       if (ref.options.description !== undefined) doc.description = ref.options.description;
       if (ref.options.jsonSchema !== undefined) doc.schema = ref.options.jsonSchema;
-      return this.#router.expose(ref.name, checkedImpl(ref, m), { ...doc, ...opts });
+      return this.#router.expose(ref.name, checkedImpl(ref, m, opts?.context), { ...doc, ...opts, context: "last" });
     });
     return () => offs.forEach((off) => off());
   }
