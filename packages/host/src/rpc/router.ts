@@ -227,6 +227,12 @@ export interface HostExposeOptions {
   /** For capability descriptions (graft.describe, describeForAI). */
   description?: string;
   schema?: MethodSchema;
+  /**
+   * The method waits for the user (a consent dialog, a file picker): its calls have no deadline, neither the
+   * caller's timeoutMs nor policy.callTimeoutMs or maxTimeoutMs; only cancelling the call (its signal, the caller's
+   * document going away) ends one. The caller's SDK is told to stop its own timer.
+   */
+  interactive?: boolean;
 }
 
 export interface HostEventDefinition {
@@ -998,6 +1004,7 @@ export class Router {
     ch.inflight.set(msg.id, { cancel: (e) => controller.abort(e) });
     const options: RouteOptions = { timeoutMs: msg.dl ?? 0, signal: controller.signal, role: ch.role, streams: ch.streams };
     if (msg.wp !== undefined) options.waitForProviderMs = msg.wp;
+    options.onInteractive = () => ch.inflight.has(msg.id) && ch.link.send({ t: "wait", id: msg.id });
     if (ch.inst.version !== undefined) options.callerVersion = ch.inst.version;
     this.route(ch.source, msg.to, msg.m, msg.a, msg.xs ?? [], options).then(
       ({ v, xs }) => {
@@ -1049,7 +1056,8 @@ export class Router {
         if (hm.opts.allow !== undefined && !matchAccess(hm.opts.allow, caller)) throw this.denied(caller, method, `'${caller.appId}' may not call '${method}'`);
         if (!(await this.policyAllowsCall(caller, "host", method, left, signal))) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
       }
-      return this.runHostMethod(hm, caller, args, remaining(), signal, options.callerVersion, options.streams);
+      if (hm.opts.interactive) options.onInteractive?.();
+      return this.runHostMethod(hm, caller, args, hm.opts.interactive ? 0 : remaining(), signal, options.callerVersion, options.streams);
     }
 
     if (options.role === "loader") throw this.notFound(method);
@@ -1780,10 +1788,11 @@ export class Router {
       }
       return this.verdict("canCall", verdict);
     };
-    const method = (name: string, doc: { description?: string; schema?: MethodSchema; allow?: AccessList }): DescribedMethod => {
+    const method = (name: string, doc: { description?: string; schema?: MethodSchema; allow?: AccessList; interactive?: boolean }): DescribedMethod => {
       const m: DescribedMethod = { name };
       if (doc.description !== undefined) m.description = doc.description;
       if (doc.schema !== undefined) m.schema = doc.schema;
+      if (doc.interactive) m.interactive = true;
       if (forHost && doc.allow !== undefined) m.allow = doc.allow;
       return m;
     };
@@ -1977,6 +1986,8 @@ interface RouteOptions {
   waitForProviderMs?: number;
   role: Role;
   callerVersion?: string;
+  /** The call reached an interactive host method: it has no deadline from now on. */
+  onInteractive?: () => void;
 }
 
 interface ChainOptions {

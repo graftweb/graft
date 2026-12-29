@@ -44,6 +44,12 @@ export interface ExposeOptions {
   /** For capability descriptions (graft.describe, host.describeForAI). */
   description?: string;
   schema?: MethodSchema;
+  /**
+   * The method waits for the user (a consent dialog, a file picker): its calls have no deadline, neither the
+   * caller's timeoutMs nor policy.callTimeoutMs or maxTimeoutMs. Only cancelling the call ends one: the caller's
+   * signal, the caller's document going away, or ctx.signal on this side. Callers' SDKs stop their own timers.
+   */
+  interactive?: boolean;
 }
 
 /** Host-only: deliver to one instance, every instance of an app, or several (docs/design/02 §6.5). */

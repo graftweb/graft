@@ -208,6 +208,14 @@ export interface CancelMsg {
   id: number;
   reason?: string;
 }
+/**
+ * Host to app: the call id went to an interactive host method, which waits for the user. The caller stops its
+ * timer; only cancelling the call ends it. SDKs that do not know it drop it, as any unknown t.
+ */
+export interface WaitMsg {
+  t: "wait";
+  id: number;
+}
 export interface DeclMsg {
   t: "decl";
   ev: string;
@@ -316,6 +324,7 @@ export type PortMessage =
   | RetMsg
   | ErrMsg
   | CancelMsg
+  | WaitMsg
   | DeclMsg
   | SubMsg
   | UnsubMsg

@@ -79,6 +79,8 @@ const MAX_PENDING = 1024;
 interface Pending {
   resolve(value: unknown): void;
   reject(error: GraftError): void;
+  /** The host said the request waits for the user: stop timing it. */
+  wait?(): void;
   /** For requests answered with ret carrying a value + transfers. */
 }
 
@@ -373,6 +375,7 @@ export class Endpoint {
       this.pending.set(id, {
         resolve: (v) => (done(), resolve(v)),
         reject: (err) => (done(), reject(err)),
+        wait: () => clearTimeout(timer),
       });
       if (timeoutMs > 0) timer = setTimeout(() => giveUp(new GraftError("E_TIMEOUT", `'${what}' timed out after ${timeoutMs} ms`)), timeoutMs);
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -674,6 +677,9 @@ export class Endpoint {
         p.resolve(result);
         break;
       }
+      case "wait":
+        this.pending.get(msg.id)?.wait?.();
+        break;
       case "cancel":
         this.incoming.get(msg.id)?.abort(new GraftError("E_ABORTED", msg.reason ?? "cancelled by the caller"));
         break;

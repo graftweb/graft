@@ -1,4 +1,4 @@
-<!-- source: ../02-communication.md sha256:d10a699f4417 -->
+<!-- source: ../02-communication.md sha256:1aec2d492971 -->
 > English translation of [02-communication.md](../02-communication.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 02 · Communication: transport, methods, events and security
@@ -141,6 +141,7 @@ When forwarding, the host does not rewrite the original message but builds a new
 | ret | Both | id, v | Return value |
 | err | Both | id, e | Error (§5.6) |
 | cancel | Both | id, reason? | Cancels a call/event in flight |
+| wait | Host→App | id | The call reached an interactive host method (it waits for the user): the caller stops its own timer; only cancelling ends it |
 | decl | App→Host | ev, opts | Declares an event (allowlist, cancelable, awaitable or not) |
 | sub | App→Host | id, sid, ev, from, prio, filter? | Subscribes; sid is the subscriber's local subscription id; the host answers with ret (in effect) or err (E_ACCESS_DENIED etc.), i.e. Subscription.subscribed |
 | unsub | App→Host | sid | Unsubscribes |
@@ -225,6 +226,7 @@ sequenceDiagram
 - The deadline is passed as **remaining milliseconds** (each document's performance.timeOrigin differs, so absolute times cannot be passed), with the elapsed time subtracted at every hop. The callee's ctx.signal aborts automatically at the deadline.
 - When the caller times out or aborts: it rejects locally at once (E_TIMEOUT / E_ABORTED) and sends cancel; the host forwards cancel to the callee, whose ctx.signal fires abort. A ret/err arriving afterwards is dropped.
 - The host calling an app and an app calling the host are the single-hop cases of the same flow.
+- **Interactive host methods** (`host.expose(name, fn, { interactive: true })`: consent dialogs, file pickers, methods that wait for the user) have no deadline: neither the caller's timeoutMs nor policy.callTimeoutMs and maxTimeoutMs apply, ctx.deadline is Infinity, and only cancellation (the caller's signal, the caller's document going away) ends a call. Before handing the call to the method the router sends the caller `{t:"wait", id}`, on which the caller's SDK stops timing the call; older SDKs, which do not know wait, drop it as an unknown t and still end the call at their own timeout. Capability descriptions mark such methods `interactive: true`.
 
 ### 5.3 Transfer declarations (zero-copy)
 

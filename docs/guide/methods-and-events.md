@@ -27,6 +27,15 @@ The host does the same with `host.expose` (every installed app may call a host m
 
 Options of a call: `timeoutMs` (30 s by default; 0 = none, the host may cap it), `signal`, `transfer`, `waitForProviderMs` (wait for the target to register the method while it starts), `retry` (only on `E_DISCONNECTED`; for idempotent methods). Options of `expose`: `allow`, `concurrency`, `instances` (`"primary"` by default — the oldest instance — or `"any"`).
 
+A host method that waits for the user — a consent dialog, a file picker — is exposed with `interactive: true`. Its calls have no deadline: neither the caller's `timeoutMs` nor the host's `policy.callTimeoutMs` and `maxTimeoutMs` end them, and `ctx.deadline` is `Infinity`. Only cancelling does: the caller's `signal`, or its document going away, aborts `ctx.signal`, so close the dialog then. The host tells the caller's SDK to stop its timer (apps built with an SDK older than this keep theirs). `graft.describe` marks such methods `interactive`.
+
+```ts
+host.expose("erp.perm.request", (scope: string, ctx) => showConsentDialog(scope, { signal: ctx.signal }), { interactive: true });
+
+// app: wait as long as the user takes, or bound it yourself
+const ok = await app.with({ signal: AbortSignal.timeout(5 * 60_000) }).call("host", "erp.perm.request", "crm.write");
+```
+
 A method that throws reaches the caller as a `GraftError` with code `E_REMOTE` and the original name and message. Throw a `GraftError` yourself to give a code, `detail` and a `hint`.
 
 ## Typed contracts

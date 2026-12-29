@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:5594e640c592 -->
+<!-- source: ../04-sdk.md sha256:9c5d60b982aa -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -243,6 +243,9 @@ host.expose("erp.getOrder", async (id: string, ctx) => {
   ctx.signal;          // aborted when the caller cancels or times out
   return db.orders.get(id);
 }, { allow: ["com.acme.*", "com.acme.report"] }); // allow list (wildcards only as a trailing *); omitted = every installed app
+
+// A method that waits for the user (a consent dialog, a file picker): interactive calls have no deadline, only cancellation ends them (02 §5.2)
+host.expose("erp.perm.request", (scope: string, ctx) => showConsentDialog(scope, ctx.signal), { interactive: true });
 
 // A group at once (with a contract, see §SDK.5)
 host.expose(ErpContract, { getOrder, listOrders }, { allow: "*" });

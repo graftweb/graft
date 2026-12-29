@@ -241,6 +241,9 @@ host.expose("erp.getOrder", async (id: string, ctx) => {
   return db.orders.get(id);
 }, { allow: ["com.acme.*", "com.acme.report"] }); // 允许名单（通配仅后缀 *），省略 = 所有已安装 App
 
+// 要等用户的方法（确认弹窗、文件选择）：interactive 时没有截止时间，只有取消能结束调用（02 §5.2）
+host.expose("erp.perm.request", (scope: string, ctx) => showConsentDialog(scope, ctx.signal), { interactive: true });
+
 // 一次注册一组（配合契约，见 §SDK.5）
 host.expose(ErpContract, { getOrder, listOrders }, { allow: "*" });
 
