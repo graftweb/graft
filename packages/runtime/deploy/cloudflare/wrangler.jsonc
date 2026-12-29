@@ -19,6 +19,8 @@
   "preview_urls": false,
   "vars": {
     // A public runtime origin: any host may embed apps (each host's apps live in its own storage partition).
+    // Otherwise the host origins, separated by spaces ("https://*.example.com" for every subdomain), as in
+    // __graft/runtime.json "hosts".
     "FRAME_ANCESTORS": "*"
   }
 }

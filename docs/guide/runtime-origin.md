@@ -28,7 +28,7 @@ It is plain files: `_headers` (Netlify, Cloudflare Pages), an `index.html` at th
 2. **Wildcard DNS and a wildcard certificate** for `*.graftrun.example`.
 3. **The same files on every subdomain**, with the headers of `_headers`: `Cross-Origin-Resource-Policy: cross-origin`, `Origin-Agent-Cluster: ?1`, `nosniff`, no referrer and no cookies everywhere; on the loader page (every path that is not a file) a strict CSP and `Cross-Origin-Embedder-Policy: require-corp`; `Service-Worker-Allowed: /` on `/__graft/sw.js`.
 4. **Every unknown path answers with the loader page** (status 200). On Cloudflare Pages do not add a `_redirects` rule for it: Pages applies redirects before its files, so a `/*` rewrite would hide them; the root `index.html` does it.
-5. **`/__graft/runtime.json`** lists the host origins allowed to embed apps (`{ "hosts": ["https://erp.example.com"] }`; `"*"` for a public runtime origin), and the loader page's `frame-ancestors` says the same.
+5. **`/__graft/runtime.json`** lists the host origins allowed to embed apps (`{ "hosts": ["https://erp.example.com"] }`; `"https://*.example.com"` for every subdomain of a domain; `"*"` for a public runtime origin), and the loader page's `frame-ancestors` says the same.
 
 To run it in production (checks before going live, deploying and rolling back, monitoring, Safe Browsing, what to do in an incident), see [Operating a runtime origin](runtime-operations.md).
 
@@ -39,7 +39,7 @@ For a repository of its own (Workers Builds, a "Deploy to Cloudflare" button), s
 From this repository, the same Worker runs on the site you built: `packages/runtime/deploy/cloudflare/` is a Worker with static assets. The Worker maps every path outside `/__graft/` to the loader page and sets the headers itself; the assets are `dist/site`.
 
 1. In the Cloudflare dashboard: the zone of your domain, and a **proxied wildcard DNS record** `*` (any target, for example `AAAA 100::`), which the Worker route needs. Universal SSL covers `*.<domain>`.
-2. In `wrangler.jsonc`: the route `*.<domain>/*` with its `zone_name`, and `vars.FRAME_ANCESTORS` (`*` for a public runtime origin, else your host origins; keep `__graft/runtime.json` in step).
+2. In `wrangler.jsonc`: the route `*.<domain>/*` with its `zone_name`, and `vars.FRAME_ANCESTORS` (`*` for a public runtime origin, else your host origins separated by spaces, such as `https://erp.example.com https://*.erp.example.com`; keep `__graft/runtime.json` in step).
 3. Deploy, then check it:
 
 ```sh

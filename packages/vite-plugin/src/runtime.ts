@@ -6,7 +6,7 @@ import { createRuntimeHandler } from "@graftweb/runtime/node";
 import type { Plugin } from "vite";
 
 export interface GraftRuntimeOptions {
-  /** The host origins allowed to embed apps (runtime.json, frame-ancestors); default any. */
+  /** The host origins allowed to embed apps (runtime.json, frame-ancestors), "https://*.example.com" for subdomains; default any. */
   hosts?: string[];
   /** The runtime origin's built site; default @graftweb/runtime's. */
   site?: string;

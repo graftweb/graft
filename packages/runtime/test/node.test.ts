@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 // @ts-expect-error: plain ES module of the deployment, without types
 import worker from "../deploy/cloudflare/worker.js";
-import { serve } from "../src/cli.js";
+import { main, serve } from "../src/cli.js";
 import { createRuntimeHandler } from "../src/node.js";
 
 const files: Record<string, string> = {
@@ -104,9 +104,28 @@ describe("createRuntimeHandler", () => {
     expect(JSON.parse((await at(none, "/__graft/runtime.json")).text)).toEqual({ hosts: ["http://localhost:5173"] });
     await rm(bare, { recursive: true });
   });
+
+  test("hosts: subdomain wildcards pass through to frame-ancestors; anything else is refused", async () => {
+    const base = await listen(createRuntimeHandler({ site, hosts: ["https://*.example.com", "https://erp.example.com"] }));
+    expect(JSON.parse((await at(base, "/__graft/runtime.json")).text).hosts).toEqual(["https://*.example.com", "https://erp.example.com"]);
+    expect((await at(base, "/")).headers.get("content-security-policy")).toMatch(/frame-ancestors https:\/\/\*\.example\.com https:\/\/erp\.example\.com$/);
+    expect(() => createRuntimeHandler({ site, hosts: ["https://a.example.com; script-src *"] })).toThrow(TypeError);
+    expect(() => createRuntimeHandler({ site, hosts: ["*.example.com"] })).toThrow(/https:\/\/\*\.example\.com/);
+  });
 });
 
 describe("graft-runtime serve", () => {
+  test("--host-origin takes origins and subdomain wildcards", async () => {
+    const lines: string[] = [];
+    for (const bad of ["*", "*.example.com", "https://example.com/path"]) {
+      await expect(main(["serve", "--port", "0", "--host-origin", bad], (l) => lines.push(l))).resolves.toBe(2);
+    }
+    expect(lines.join("\n")).toContain("https://*.example.com for its subdomains");
+    const server = await main(["serve", "--port", "0", "--host-origin", "https://*.example.com"], () => {});
+    expect(typeof server).toBe("object");
+    (server as import("node:http").Server).close();
+  });
+
   test("serves app host names; localhost itself gets 421 with the origin to use", async () => {
     const server = await serve({ port: 0, site });
     servers.push(server);

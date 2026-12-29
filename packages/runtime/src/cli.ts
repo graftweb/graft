@@ -6,6 +6,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { parseArgs } from "node:util";
+import { isHostEntry } from "./hosts.js";
 import { createRuntimeHandler } from "./node.js";
 import { VERSION } from "./version.js";
 
@@ -14,7 +15,8 @@ const USAGE = `usage: graft-runtime serve [--port 4400] [--listen 127.0.0.1] [--
 Serves the runtime origin on http://{app}.localhost:<port>, for local development.
   --port         the port (default 4400; 0: any free port)
   --listen       the address to listen on (default 127.0.0.1)
-  --host-origin  a host origin allowed to embed apps, such as http://localhost:5173; repeat for more (default: any)`;
+  --host-origin  a host origin allowed to embed apps, such as http://localhost:5173, or
+                 https://*.example.com for its subdomains; repeat for more (default: any)`;
 
 export interface ServeOptions {
   port?: number;
@@ -60,7 +62,7 @@ export async function main(argv: string[], out: (s: string) => void = console.lo
   if (!Number.isInteger(port) || port < 0 || port > 65535) { out("bad --port " + values.port); return 2; }
   const hosts = values["host-origin"] ?? [];
   for (const h of hosts) {
-    if (!/^https?:\/\/[^/\s]+$/.test(h)) { out("bad --host-origin " + h + ": an origin such as http://localhost:5173"); return 2; }
+    if (h === "*" || !isHostEntry(h)) { out("bad --host-origin " + h + ": an origin such as http://localhost:5173, or https://*.example.com for its subdomains"); return 2; }
   }
   const server = await serve({ port, hosts, ...(values.listen ? { listen: values.listen } : {}) });
   const origin = "http://{app}.localhost:" + (server.address() as AddressInfo).port;
