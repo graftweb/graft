@@ -64,7 +64,7 @@ Opened on `http://localhost:<port>/__graft/dev`, the simulated host runs the app
 
 | | |
 |---|---|
-| `app.context` | `appId`, `instanceId`, `version`, `params` (from the host's mount), `route`, `host: { name, origin, capabilities }`, `locale`, `theme`; `app.onContext(fn)` for changes |
+| `app.context` | `appId`, `instanceId`, `version`, `params` (from the host's mount), `route`, `host: { name, origin, capabilities }`, `locale`, `theme`, and if the host gives them `user: { id, displayName, avatar? }` (for display, not proof of who is signed in) and `timeZone`; `app.onContext(fn)` for changes |
 | `app.expose / call / remote / with` | methods — see [Methods and events](methods-and-events.md) |
 | `app.on / emit / declareEvent / once` | events |
 | `app.storage` | files in the host's storage — see [Storage](storage.md) |

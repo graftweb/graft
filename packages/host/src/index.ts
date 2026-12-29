@@ -5,6 +5,7 @@ export type {
   AppRegistry,
   CreateHostOptions,
   HostContext,
+  HostUser,
   HostDiagnostics,
   HostLifecycleEvents,
   InstanceDiagnostics,

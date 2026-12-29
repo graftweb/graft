@@ -102,6 +102,18 @@ describe("GraftApp", () => {
     expect(seen).toEqual(["dark"]);
   });
 
+  test("context.user keeps only its display fields; timeZone is a string", async () => {
+    const ep = new FakeEndpoint();
+    const app = new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false });
+    expect(app.context.user).toBeUndefined();
+    expect(app.context.timeZone).toBeUndefined();
+    await ep.fire("graft.context", { ...ep.context, user: { id: "u1", displayName: "Ada", avatar: "https://x.test/a.png", token: "t" }, timeZone: "Asia/Shanghai" });
+    expect(app.context.user).toEqual({ id: "u1", displayName: "Ada", avatar: "https://x.test/a.png" });
+    expect(app.context.timeZone).toBe("Asia/Shanghai");
+    await ep.fire("graft.context", { ...ep.context, user: { id: 1 } });
+    expect(app.context.user).toBeUndefined();
+  });
+
   test("suspend runs onSuspend hooks and returns the snapshot; resume hands it back", async () => {
     const ep = new FakeEndpoint();
     const app = new GraftApp(asEndpoint(ep), { autoRoute: false, diagnostics: false });

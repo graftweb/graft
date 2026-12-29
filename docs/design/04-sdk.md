@@ -308,6 +308,7 @@ app.context;
 //   route: "/orders/42",
 //   host: { name: "Acme ERP", sdkVersion: "1.0.0", capabilities: ["storage", "events.await", "transfer"] },
 //   locale: "zh-CN", theme: { mode: "dark", tokens?: {...} }   // Host 可选提供，变化时发 "context" 事件
+//   user?: { id: "u_42", displayName: "Ada", avatar?: "https://…" }, timeZone?: "Asia/Shanghai"   // 同上，Host 决定给不给
 // }
 
 // 先注册方法/订阅，再声明就绪：Host 在 ready 后才放行排队的调用，避免竞态
@@ -315,6 +316,7 @@ app.expose("report.render", async (orderId: string, ctx) => renderTo(orderId), {
 app.ready();
 ```
 
+- `user` 与 `timeZone`（可选）：Host 在 `createHost({ user, timeZone })` 或 `host.setContext()` 中提供。`user` 只用于显示：Host 只转发 `id`、`displayName`、`avatar`（URL）三个字段，其余字段（令牌、邮箱等）一律丢弃，不是身份凭据——App 要确认身份须调用 Host 的方法；`setContext({ user: null })` 表示无人登录。`timeZone` 是 IANA 名，Host 用 `Intl.DateTimeFormat` 校验，不合法时 `setContext` 抛 RangeError。这样 App 不必知道平台自己的用户接口。
 - `connect()` **幂等**：多次调用返回同一对象（多个库/组件都可以调用）。
 - **在 Graft 之外运行**（直接打开 App 的 dev server）：`connect()` 在超时后抛 `E_TARGET_UNAVAILABLE`；`connect({ fallback: "standalone" })` 则返回一个本地模拟 Host（方法未实现即报错、存储用当前源 OPFS/内存），方便开发与 AI 预览。`@graftweb/vite-plugin` 的 dev 模式提供完整模拟 Host（§SDK.7.4）。
 - **connect 之前的主题与语言**：Host 把 `theme.mode` 与 `locale` 写进 App iframe 的 frame 名（`"graft:<appId>\n{...,"ctx":{"theme":"dark","locale":"zh-CN"}}"`，与 07 的历史种子同一 JSON；不放 tokens 或任何 Host 内部信息——frame 名对 App 可见；locale 须是 BCP 47 形状、≤ 35 字符，否则省略；超出 frame 名长度上限时整个 ctx 省略），并给 iframe 设置 `color-scheme` 样式（MountOptions.frame.style 中已有 `color-scheme` 时不动）。运行域的 `/__graft/context.js`（01 §3.5）在首帧前据此设置 `<html data-graft-theme="dark" data-graft-locale="zh-CN">` 与零特异性的 `color-scheme`，App 的 CSS 可直接用 `:root[data-graft-theme="dark"]` 或 `light-dark()`，避免先亮后暗的闪烁。`host.setContext()` 立即更新 iframe 的 `color-scheme` 并改写 frame 名（供之后的文档读取），已连接的 App 收到 context 事件，SDK 同步 `<html>` 属性。只认 nonce 或使用 `'strict-dynamic'` 的 App 不注入 context.js（01 §3.5），connect 前拿不到主题，iframe 的 `color-scheme` 仍然生效。
