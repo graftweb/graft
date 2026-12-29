@@ -1,4 +1,4 @@
-<!-- source: ../02-communication.md sha256:4da700a8b857 -->
+<!-- source: ../02-communication.md sha256:d10a699f4417 -->
 > English translation of [02-communication.md](../02-communication.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 02 · Communication: transport, methods, events and security
