@@ -110,7 +110,8 @@ interface FileEntry {
   "instances": { "multiple": true },            // false：同一 Host 页面只允许一个实例，再次打开即聚焦
   "isolation": "app",                           // "app"（默认，同 App 实例共享源）| "instance"（每实例独立源，见 7.2）
   "update": "prompt",                           // "reload" | "prompt" | "next-launch"
-  "requires": { "graft": "^1.0.0", "crossOriginIsolated": false } // true：需要 SharedArrayBuffer，Host 须跨源隔离
+  "requires": { "graft": "^1.0.0", "crossOriginIsolated": false }, // true：需要 SharedArrayBuffer，Host 须跨源隔离
+  "extensions": { "com.acme.portal": { "menu": "报表" } } // 平台元数据，按命名空间（平台名或反向域名）；Graft 原样保留、不读取
 }
 ~~~
 
@@ -122,6 +123,7 @@ interface FileEntry {
 - 路由规则在安装时编译为紧凑结构写入 PackageIndex.manifest，SW 不做 glob 编译。
 - 路径模式（routes.exclude、rewrites 与 headers 的 source）编译成正则，互相重叠的通配符在不匹配的长路径上会多项式回溯，恶意包可借此卡住安装（表头规则在 Host 线程上逐个文件匹配）。因此加以限制：每条 ≤ 256 字符，同一段内最多 2 个通配符，整条最多 3 个，其中跨段的（`**`、`:name*`、`:name+`）最多 2 个；每个列表 ≤ 64 条。validateManifest 与 importPackage（对编译后的规则）都检查，超限报 `pattern-limit`。
 - 未知字段保留并报警告（不报错），便于前向兼容与 AI 生成容错。
+- 基于 Graft 的平台（应用商店、门户、业务套件）要在清单里放自己的元数据时，用 `extensions`：键为命名空间（小写的平台名或反向域名），值原样保留在 ResolvedManifest.extensions，不报未知字段，Graft 不读取，计入 contentHash；各平台自行校验自己的命名空间。命名空间不合格式报错（`extension-name`）。
 
 ### 2.5 完整性与签名
 
