@@ -9,6 +9,8 @@ export interface DescribedMethod {
   name: string;
   description?: string;
   schema?: MethodSchema;
+  /** A host method that waits for the user: no timeout applies to calls of it. */
+  interactive?: boolean;
   /** Only in descriptions made for the host. */
   allow?: AccessList;
 }
@@ -74,6 +76,7 @@ function schemaBlock(label: string, s: unknown): string[] {
 function methodLines(m: DescribedMethod, target: string): string[] {
   const out = [`- \`${signature(m)}\`${m.description ? " — " + m.description : ""}`];
   out.push(`  Call: \`await app.call(${JSON.stringify(target)}, ${JSON.stringify(m.name)}, …)\``);
+  if (m.interactive) out.push("  Waits for the user: no timeout applies; cancel the call with a signal to stop waiting.");
   if (m.allow !== undefined) out.push(`  Allowed callers: ${JSON.stringify(m.allow)}`);
   m.schema?.params?.forEach((p, i) => out.push(...schemaBlock(`Parameter ${i + 1}`, p)));
   out.push(...schemaBlock("Returns", m.schema?.returns));

@@ -138,6 +138,7 @@ Host 转发时不改写原消息，而是构造新消息：重新分配 id（维
 | ret | 双向 | id, v | 返回值 |
 | err | 双向 | id, e | 错误（§5.6） |
 | cancel | 双向 | id, reason? | 取消在途调用/事件 |
+| wait | Host→App | id | 这次调用到了交互式 Host 方法（等待用户）：调用方停止自己的计时，只有取消能结束它 |
 | decl | App→Host | ev, opts | 声明事件（允许名单、可取消、是否可等待） |
 | sub | App→Host | id, sid, ev, from, prio, filter? | 订阅；sid 为订阅者本地订阅 id；Host 以 ret（已生效）或 err（E_ACCESS_DENIED 等）应答，即 Subscription.subscribed |
 | unsub | App→Host | sid | 退订 |
@@ -222,6 +223,7 @@ sequenceDiagram
 - 截止时间以**剩余毫秒**传递（各文档的 performance.timeOrigin 不同，不能传绝对时间），每跳减去已耗时。被调用方 ctx.signal 在截止时自动 abort。
 - 调用方超时或 abort 时：本地立即 reject（E_TIMEOUT / E_ABORTED），并发送 cancel；Host 将 cancel 转给被调用方，被调用方的 ctx.signal 触发 abort。之后到达的 ret/err 被丢弃。
 - Host 调用 App、App 调用 Host 是同一流程的单跳情形。
+- **交互式 Host 方法**（`host.expose(name, fn, { interactive: true })`：确认弹窗、文件选择等要等用户的方法）没有截止时间：调用方的 timeoutMs、policy.callTimeoutMs 与 maxTimeoutMs 都不适用，ctx.deadline 为 Infinity，只有取消（调用方的 signal、调用方文档消失）能结束它。Router 在交给方法之前向调用方发 `{t:"wait", id}`，调用方 SDK 收到后停止这次调用的计时；不认识 wait 的旧 SDK 按未知 t 丢弃，仍按自己的超时结束。能力描述里这类方法带 `interactive: true`。
 
 ### 5.3 转移声明（零拷贝）
 
