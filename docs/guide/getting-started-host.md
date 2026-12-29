@@ -107,6 +107,30 @@ host.on("report.generated", (payload, ev) => console.log(ev.source), { from: "*"
 
 Each running app is an iframe, often a process of its own. `policy.maxLiveInstances` (8 on desktops, 3 on small devices) bounds how many run: above it, the least recently used background instances hibernate — their app saves a small snapshot (`onSuspend`), the iframe goes, and the next call or `resume()` brings it back. Mark instances that must keep running with `keepAlive`. `host.prewarm(appIds)` pushes packages and starts service workers ahead of time; `host.diagnostics()` shows instances, timings and pending calls.
 
+### Dashboards with many apps
+
+A dashboard of a dozen widgets, each an app, is a dozen iframes: memory and first paint grow with every one of them, and in Safari they share the host page's process. Visible instances never hibernate, so a page that shows more than `maxLiveInstances` at once only gets a warning in the log. What keeps such a page light:
+
+- **Mount when visible, hibernate when not.** An `IntersectionObserver` on each widget's container mounts the instance the first time it scrolls into view and hibernates it once it has been out of view for a while; `resume(container)` brings it back with the snapshot the app saved in `onSuspend`. Until then the container shows a skeleton of the host's own.
+
+  ```ts
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const el = e.target as HTMLElement;
+      const inst = instances.get(el);
+      if (e.isIntersecting) {
+        if (!inst) instances.set(el, host.mount(el.dataset.app!, el, { instanceId: el.id }));
+        else if (inst.state === "hibernated") void inst.resume(el);
+      } else if (inst?.state === "ready") void inst.hibernate();
+    }
+  }, { rootMargin: "200px" });
+  document.querySelectorAll<HTMLElement>("[data-app]").forEach((el) => seen.observe(el));
+  ```
+
+- **Raise `maxLiveInstances` to what the page shows at once**, not to the number of widgets; the background ones still hibernate first.
+- **One app, several widgets.** When the widgets show the same app's data, one instance per widget with different `params` costs an iframe each; an app that renders several regions itself (a "board" app) costs one.
+- **`host.prewarm(appIds)`** while the page is idle, so that the first mount of each app does not fetch its package.
+
 ## Debugging
 
 `@graftweb/devtools` is a panel for the host page — instances and their timings, calls in flight, subscriptions, a message log, storage domains and leases, the apps' errors, the capability description. Load it on demand:
