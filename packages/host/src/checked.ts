@@ -1,13 +1,18 @@
-import { checkSchemas, type MethodRef } from "@graftweb/protocol";
+import { checkSchemas, contextAt, type ContextPosition, type MethodRef } from "@graftweb/protocol";
 import type { MethodImpl } from "./deps.js";
 
-/** The implementation of a contract method, which checks its arguments against the contract's schemas first. */
-export function checkedImpl(ref: MethodRef, f: MethodImpl): MethodImpl {
+/**
+ * The implementation of a contract method, called as fn(...args, ctx), for one that takes ctx at the given position.
+ * With args schemas, it checks the arguments first; those left out are undefined up to the schemas' number, so that
+ * ctx comes where ImplOf puts it.
+ */
+export function checkedImpl(ref: MethodRef, f: MethodImpl, at?: ContextPosition): MethodImpl {
   const s = ref.options.args;
-  if (!s) return f;
+  const g = contextAt(f, at);
+  if (!s) return g;
   return async (...a: unknown[]) => {
     const ctx = a.pop();
-    return f(...(await checkSchemas(ref.name, "args", s, a)), ctx);
+    return g(...(await checkSchemas(ref.name, "args", s, a)), ctx);
   };
 }
 

@@ -10,7 +10,8 @@ export interface SchemaIssue {
 
 /**
  * Checks values against a contract method's Standard Schemas (an undefined schema checks nothing), waiting for
- * asynchronous ones. Resolves to the schemas' outputs; rejects with E_SERIALIZE and detail.issues when any fails.
+ * asynchronous ones. Resolves to the schemas' outputs, with values left out as undefined up to the schemas' number;
+ * rejects with E_SERIALIZE and detail.issues when any fails.
  */
 export async function checkSchemas(
   method: string,
@@ -22,7 +23,10 @@ export async function checkSchemas(
   const issues: SchemaIssue[] = [];
   for (let i = 0; i < schemas.length; i++) {
     const schema = schemas[i];
-    if (!schema) continue;
+    if (!schema) {
+      out[i] = values[i];
+      continue;
+    }
     const r = await schema["~standard"].validate(values[i]);
     if (!r.issues) { out[i] = r.value; continue; }
     for (const issue of r.issues) {

@@ -6,6 +6,7 @@ import type {
   CallContext,
   CallOptions,
   CapabilityDescription,
+  ContextPosition,
   Contract,
   MethodSchema,
   EmitOptions,
@@ -39,6 +40,12 @@ export type AccessList = "*" | "host" | string[];
 
 export interface ExposeOptions {
   allow?: AccessList;
+  /**
+   * Where the implementation gets the call context: "last" (default), fn(...args, ctx), or "first", fn(ctx, ...args),
+   * which stays in place when a caller leaves optional arguments out.
+   */
+  context?: ContextPosition;
+
   concurrency?: number;
   instances?: "primary" | "any";
   /** For capability descriptions (graft.describe, host.describeForAI). */

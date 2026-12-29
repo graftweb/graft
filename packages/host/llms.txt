@@ -30,7 +30,7 @@
 
 ## Methods
 
-- `host.expose(name, (...args, ctx) => result, { allow?, description?, schema? })` returns an unexpose function. ctx: `{ caller, signal, deadline }`; `caller` is `{ kind: "app", appId, instanceId }`, written by the host's router (cannot be forged).
+- `host.expose(name, (...args, ctx) => result, { allow?, description?, schema?, context? })` returns an unexpose function; with `context: "first"` it is `(ctx, ...args)`, which stays right when a caller leaves optional arguments out. ctx: `{ caller, signal, deadline }`; `caller` is `{ kind: "app", appId, instanceId }`, written by the host's router (cannot be forged).
 - Every installed app may call a host method unless you pass `allow` (an app id list; "com.acme.*" is a prefix that never matches drafts).
 - `await host.call(target, name, ...args)` or `inst.call(name, ...args)`; target: an appId or `{ app, instance }`. `host.with({ timeoutMs, signal, transfer, retry }).call(...)`. Default timeout 30 s.
 - Typed: `const Erp = defineContract("erp", { methods: { getOrder: method<(id: string) => Order>() }, events: { changed: event<{ id: string }>() } })`; `host.expose(Erp, { getOrder(id, ctx) { ... } })`; `host.remote(appId, Contract).method(...)`.

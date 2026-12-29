@@ -27,7 +27,7 @@ Package it: `npx graft pack <dir>` (@graftweb/pack), or `vite build` with @graft
 
 ## Methods
 
-- `app.expose(name, (…args, ctx) => result, { allow?, check?, concurrency?, instances? })`. ctx: `{ caller, callerVersion?, signal, deadline }`; `caller` is `{ kind: "host" }` or `{ kind: "app", appId, instanceId }`, written by the host (cannot be forged).
+- `app.expose(name, (…args, ctx) => result, { allow?, check?, concurrency?, instances?, context? })`; with `context: "first"` it is `(ctx, …args)`, which stays right when a caller leaves optional arguments out (use it for methods with optional parameters). ctx: `{ caller, callerVersion?, signal, deadline }`; `caller` is `{ kind: "host" }` or `{ kind: "app", appId, instanceId }`, written by the host (cannot be forged).
 - Without `allow` only the host (and this app's other instances) may call. `allow: "*"` lets every app call; `allow: ["com.acme.*", "org.x.y"]` lists apps (".*" is a prefix; it never matches draft ids "<appId>--draft-<n>").
 - `await app.call(target, name, …args)`; target: `"host"`, an appId, or `{ app, instance }`. Options: `app.with({ timeoutMs, signal, transfer, waitForProviderMs, retry }).call(…)`. Default timeout 30 s.
 - Typed: `const Erp = defineContract("erp", { methods: { getOrder: method<(id: string) => Order>() }, events: { changed: event<{ id: string }>() } })`; `app.remote("host", Erp).getOrder("42")`; `.getOrder.with({ timeoutMs: 5000 })("42")`; `app.expose(Erp, { getOrder(id, ctx) { … } })`.

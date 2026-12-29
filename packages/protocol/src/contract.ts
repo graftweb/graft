@@ -136,11 +136,21 @@ export type RemoteOf<C extends Contract> = {
   readonly [K in keyof C["methods"]]: C["methods"][K] extends MethodRef<infer F> ? RemoteMethod<F> : never;
 };
 
-/** What implementing a contract takes: each method gets its arguments (untransferred) and the call context. */
-export type ImplOf<C extends Contract> = {
+/**
+ * What implementing a contract takes: each method gets its arguments (untransferred) and the call context, last
+ * (the default) or, with the expose option context: "first", first.
+ */
+export type ImplOf<C extends Contract, P extends "first" | "last" = "last"> = {
   [K in keyof C["methods"]]: C["methods"][K] extends MethodRef<infer F>
-    ? (...args: [...UntransferAll<Parameters<F>>, CallContext]) => ReturnType<F> | Promise<Awaited<ReturnType<F>>>
+    ? (...args: P extends "first" ? [CallContext, ...UntransferAll<Parameters<F>>] : [...UntransferAll<Parameters<F>>, CallContext]) => ReturnType<F> | Promise<Awaited<ReturnType<F>>>
     : never;
 };
+
+/** Where a method's implementation gets the call context: after the arguments (default), or before them. */
+export type ContextPosition = "first" | "last";
+
+/** A method called as fn(...args, ctx), for an implementation that takes the context at the given position. */
+export const contextAt = <F extends (...a: any[]) => unknown>(fn: F, at?: ContextPosition): F =>
+  at == "first" ? (((...a: unknown[]) => fn(a.pop(), ...a)) as F) : fn;
 
 export type PayloadOf<E> = E extends EventRef<infer P> ? P : unknown;

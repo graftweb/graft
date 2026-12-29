@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:8648e7b45f26 -->
+<!-- source: ../04-sdk.md sha256:96a78c661811 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -342,6 +342,7 @@ interface GraftApp extends Endpoint<AppId> {
   // —— methods ——
   expose(name: string, fn: MethodImpl, opts?: ExposeOptions): Unsubscribe;
   expose<C extends Contract>(contract: C, impl: ImplOf<C>, opts?: ExposeOptions): Unsubscribe;
+  // ExposeOptions.context: "last" (default, fn(...args, ctx)) | "first" (fn(ctx, ...args); a contract's implementation is typed ImplOf<C, "first">); the same on the host and in apps (§SDK.5.2)
   call(target: Target, method: string, ...args: unknown[]): Promise<unknown>;
   remote<C extends Contract>(target: Target, contract?: C): RemoteOf<C>;
   /** A view with call options: app.with({ timeoutMs, signal }).call(target, method, ...args) */
@@ -461,6 +462,8 @@ erp.getOrder(42);                                  // ✗ compile error
 app.on(Erp.events.beforeDelete, (p, ev) => ...);  // p's type is inferred; ev.cancel is available (because it is cancelable)
 await app.emit(Erp.events.orderChanged, { id: "1" });
 ```
+
+**Where ctx comes**: an implementation gets `(...args, ctx)` by default (`ImplOf<C>`). A caller that leaves optional arguments out sends fewer of them, and ctx moves to an optional parameter's place, against its type; `expose(name | contract, fn, { context: "first" })` gives ctx as the first parameter (`ImplOf<C, "first">`), whatever the caller sends. When a contract method declares `args` schemas, the SDK first gives the arguments up to the schemas' number (as undefined), checks them, then adds ctx, so ctx is where the type puts it in either position; arguments beyond the schemas' number are still passed to the implementation as they are (before ctx). Without schemas the number of parameters is not known at run time and nothing changes; methods with optional parameters should use `context: "first"`.
 
 `RemoteOf<C>` maps each method to `(...args) => Promise<Awaited<R>>`, and gives every method `.with({ signal, timeoutMs })` to pass call options without cluttering the parameters: `erp.getOrder.with({ signal, timeoutMs: 5000 })("42")` (`.with()` returns a function with the same signature; not `.call`, which would clash with Function.prototype.call). The dynamic call has the same shape: `app.with({ signal }).call("host", "erp.getOrder", "42")`. The options are always `CallOptions`: `signal / timeoutMs / transfer / waitForProviderMs / retry` (semantics in 02 §5.2).
 
