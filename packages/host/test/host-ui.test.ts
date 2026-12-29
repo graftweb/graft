@@ -41,7 +41,8 @@ describe("graft.ui", () => {
     const { app, host } = await setup();
     const ui = hostUi(app);
     expect(["toast", "confirm", "prompt", "shortcut"].map((m) => ui.has(m as "toast"))).toEqual([false, false, false, false]);
-    expect(await codeOf(ui.toast("hi"))).toBe("E_NOT_FOUND_METHOD");
+    // Each call fails at once with the same error, interactive ones too: nothing waits for a user.
+    expect(await Promise.all([ui.toast("hi"), ui.confirm("Sure?"), ui.prompt("Name?"), ui.shortcut("Mod+K")].map(codeOf))).toEqual(Array(4).fill("E_NOT_FOUND_METHOD"));
     expect(host.describe({ forApp: "com.acme.card" }).host.methods.map((m) => m.name)).toEqual([]);
   });
 
@@ -104,13 +105,19 @@ describe("graft.ui", () => {
     expect(listeners.size).toBe(0);
   });
 
-  test("forwardShortcuts reports nothing to a host that does not offer graft.ui.shortcut", async () => {
+  test("forwardShortcuts leaves every key alone and calls nothing when the host does not offer graft.ui.shortcut", async () => {
     const { app } = await setup();
+    const calls: unknown[][] = [];
+    const watched = { context: app.context, remote: app.remote.bind(app), call: (...a: unknown[]) => (calls.push(a), Promise.resolve()) } as unknown as typeof app;
     let added: ((e: Event) => void) | undefined;
-    forwardShortcuts(app, ["Escape"], { addEventListener: (_t: string, l: (e: Event) => void) => void (added = l), removeEventListener() {} } as never);
-    let prevented = false;
-    added!({ key: "Escape", code: "Escape", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, defaultPrevented: false, preventDefault: () => void (prevented = true) } as unknown as Event);
-    expect(prevented).toBe(false);
+    forwardShortcuts(watched, ["Escape", "Mod+K"], { addEventListener: (_t: string, l: (e: Event) => void) => void (added = l), removeEventListener() {} } as never);
+    for (const init of [{ key: "Escape", code: "Escape" }, { key: "k", code: "KeyK", ctrlKey: true, metaKey: true }]) {
+      let touched = false;
+      const e = Object.freeze({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, defaultPrevented: false, isComposing: false, repeat: false, ...init, preventDefault: () => void (touched = true), stopPropagation: () => void (touched = true), stopImmediatePropagation: () => void (touched = true) });
+      added!(e as unknown as Event);
+      expect(touched).toBe(false);
+    }
+    expect(calls).toEqual([]);
   });
 
   test("normalizeShortcut", () => {

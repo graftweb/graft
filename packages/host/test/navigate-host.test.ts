@@ -40,10 +40,14 @@ const codeOf = (p: Promise<unknown>) => p.then(() => "resolved", (e: unknown) =>
 
 describe("app.navigateHost", () => {
   test("without policy.onNavigateRequest: no capability, E_UNSUPPORTED_OPERATION", async () => {
-    const { app, host } = await setup();
+    const { app, host, history } = await setup();
     expect(app.context.host.capabilities).not.toContain(CAPS.navigateHost);
     expect(await codeOf(app.navigateHost("/crm"))).toBe("E_UNSUPPORTED_OPERATION");
+    expect(await codeOf(app.navigateHost({ app: "com.acme.crm", route: "/customers/42" }, { newTab: true }))).toBe("E_UNSUPPORTED_OPERATION");
     expect(host.describe().host.capabilities).toBeUndefined();
+    // Nothing else happens: the host page stays where it is.
+    expect(history.calls).toEqual([]);
+    expect(history.current().pathname).toBe("/crm");
   });
 
   test("the host decides: true resolves, false refuses with E_ACCESS_DENIED", async () => {
