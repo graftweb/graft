@@ -1,5 +1,7 @@
 import type { AppId, InstanceId, RouterPolicy, Source, Target } from "./deps.js";
 import type { SharedStoragePolicy } from "./storage/service.js";
+import type { Grant } from "./registry/registry.js";
+import type { ResolvedManifest } from "@graftweb/protocol";
 
 export type { SharedStoragePolicy } from "./storage/service.js";
 
@@ -18,6 +20,13 @@ export interface HostPolicy {
   suspendTimeoutMs?: number;
   canCall?: (caller: Source, target: Target, method: string) => boolean;
   canSubscribe?: (subscriber: Source, source: Source | AppId, event: string) => boolean;
+  /**
+   * What to grant of what a manifest asks for (docs/design/01 §2.4), at every install and publish of a version;
+   * previous is the app's grant until then, undefined at its first install. May ask a server or the user. The
+   * install's grant option overrides fields of the result. Default: everything the manifest asks for
+   * (requestedGrant). host.apps.setGrant changes a grant later.
+   */
+  decideGrant?: (manifest: ResolvedManifest, previous: Grant | undefined) => Grant | Promise<Grant>;
   /** May the host start or wake this app because something called it or sent it a wakeOn event? */
   onDemand?: (appId: AppId, instanceId?: InstanceId) => boolean;
   /** Second mount of an app whose manifest says instances.multiple: false. */
@@ -50,12 +59,13 @@ export interface HostPolicy {
   tabMode?: "off" | "all" | AppId[];
 }
 
-export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "watchdog" | "tabMode">> {
+export interface ResolvedPolicy extends Required<Omit<HostPolicy, "canCall" | "canSubscribe" | "onDemand" | "decideGrant" | "watchdog" | "tabMode">> {
   tabMode: "off" | "all" | AppId[];
   watchdog: { timeoutMs: number; action: "report" | "terminate" };
   canCall?: HostPolicy["canCall"];
   canSubscribe?: HostPolicy["canSubscribe"];
   onDemand?: HostPolicy["onDemand"];
+  decideGrant?: HostPolicy["decideGrant"];
 }
 
 const MiB = 2 ** 20;
@@ -89,6 +99,10 @@ export function resolvePolicy(policy: HostPolicy = {}, deviceMemory?: number): R
   if (policy.canCall) resolved.canCall = policy.canCall;
   if (policy.canSubscribe) resolved.canSubscribe = policy.canSubscribe;
   if (policy.onDemand) resolved.onDemand = policy.onDemand;
+  if (policy.decideGrant !== undefined) {
+    if (typeof policy.decideGrant !== "function") throw new TypeError("decideGrant must be a function");
+    resolved.decideGrant = policy.decideGrant;
+  }
   if (resolved.maxLiveInstances < 1) throw new RangeError("maxLiveInstances must be at least 1");
   if (!(resolved.maxMessageBytes > 0)) throw new RangeError("maxMessageBytes must be positive");
   if (!(resolved.watchdog.timeoutMs >= 0)) throw new RangeError("watchdog.timeoutMs must be 0 or more");

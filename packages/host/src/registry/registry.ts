@@ -35,6 +35,23 @@ export function requestedGrant(m: ResolvedManifest): Grant {
   };
 }
 
+/** A grant from outside (the host's decision, setGrant): its shape is checked, so that loads can rely on it. */
+export function checkGrant(g: unknown, what = "grant"): Grant {
+  const fail = (field: string, want: string): never => {
+    throw new TypeError(what + "." + field + " must be " + want);
+  };
+  if (typeof g !== "object" || g === null) throw new TypeError(what + " must be an object");
+  const o = g as Record<string, unknown>;
+  const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
+  if (!strings(o.browser)) fail("browser", "a list of strings");
+  for (const k of ["popups", "downloads", "forms", "modals", "crossOriginIsolated"]) if (typeof o[k] !== "boolean") fail(k, "a boolean");
+  if (typeof o.csp !== "object" || o.csp === null || Array.isArray(o.csp) || !Object.values(o.csp).every(strings)) fail("csp", "an object of lists of strings");
+  if (!Array.isArray(o.shared) || !o.shared.every((x) => typeof x === "object" && x !== null && typeof x.name === "string" && (x.access === "r" || x.access === "rw"))) fail("shared", 'a list of { name, access: "r" | "rw" }');
+  const ex = o.exports as Record<string, unknown> | null | undefined;
+  if (typeof ex !== "object" || ex === null || !strings(ex.methods) || !strings(ex.events)) fail("exports", "{ methods: string[], events: string[] }");
+  return g as Grant;
+}
+
 export interface InstalledVersion {
   version: string;
   contentHash: string;
@@ -99,6 +116,7 @@ export interface Registry {
   index(appId: string, version?: string): Promise<PackageIndex>;
   blob(hash: string): Promise<Blob>;
   grant(appId: string): Promise<Grant>;
+  /** Replace an app's grant; frames made from now on use it. */
   setGrant(appId: string, grant: Grant): Promise<void>;
   on(type: RegistryEvent, fn: (e: RegistryChange) => void): () => void;
 }
@@ -113,7 +131,10 @@ export interface RegistryChange {
 
 export interface RegistryOptions {
   store: ContentStore;
-  /** Decides what to grant of a manifest's requests at install; default: everything requested. */
+  /**
+   * Decides what to grant of a manifest's requests, at every install and publish; previous is the app's grant until
+   * then. The install's grant option overrides fields of the result. Default: everything requested.
+   */
   decide?: (manifest: ResolvedManifest, previous: Grant | undefined) => Grant | Promise<Grant>;
   limits?: Partial<PackageLimits>;
   now?: () => number;
@@ -235,8 +256,8 @@ export function createRegistry(opts: RegistryOptions): Registry {
     await store.setJSON(indexKey(index.contentHash), index);
     const prev = d.apps[appId];
     const prevActive = prev?.active ?? undefined;
-    const decided = await (opts.decide ?? ((m) => requestedGrant(m)))(index.manifest, prev?.grant);
-    const grant: Grant = { ...decided, ...o.grant };
+    const decided = opts.decide ? checkGrant(await opts.decide(index.manifest, prev?.grant && structuredClone(prev.grant)), "the decided grant") : requestedGrant(index.manifest);
+    const grant: Grant = checkGrant({ ...decided, ...o.grant });
     const rec: AppRecord = prev ?? { active: null, versions: {}, grant, ...(o.draftOf ? { draftOf: o.draftOf } : {}) };
     rec.grant = grant;
     const replaced = rec.versions[index.version]?.contentHash;
@@ -372,10 +393,11 @@ export function createRegistry(opts: RegistryOptions): Registry {
       if (!b) throw new GraftError("E_PACKAGE_INVALID", "file " + hash + " is missing from the package store");
       return b;
     },
-    async grant(appId) { return record(await load(), appId).grant; },
+    async grant(appId) { return structuredClone(record(await load(), appId).grant); },
     setGrant: (appId, grant) => exclusive(async () => {
+      const checked = structuredClone(checkGrant(grant));
       const d = await load();
-      record(d, appId).grant = grant;
+      record(d, appId).grant = checked;
       await save(d);
     }),
     on(type, fn) {

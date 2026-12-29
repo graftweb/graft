@@ -38,6 +38,7 @@ import { AppInstance, type FrameAttributes, type InstanceState } from "./instanc
 import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
+import type { Grant } from "./registry/registry.js";
 import { describeToMarkdown, type CapabilityDescription, type Contract, type ImplOf, type MethodRef } from "@graftweb/protocol";
 import { checkedImpl } from "./checked.js";
 import type { BindingContext, BindingDiagnostics, HostBinding } from "./bind/binding.js";
@@ -178,6 +179,14 @@ export interface AppRegistry {
   publish(draftId: AppId, opts?: { deleteDraft?: boolean }): Promise<InstalledApp>;
   uninstall(appId: AppId, opts?: { deleteStorage?: boolean; purgeRuntime?: boolean }): Promise<void>;
   export(appId: AppId, version?: string): Promise<Blob>;
+  /** What the host granted the app of what its manifest asks for (docs/design/01 §2.4). */
+  grant(appId: AppId): Promise<Grant>;
+  /**
+   * Replace the app's grant, without reinstalling. Frames made from now on use it: a running instance keeps its
+   * CSP, sandbox and allow until its frame is made again (reload, hibernate and resume, or the next launch), unless
+   * reload is "running", which reloads the app's running instances now. Default "next-launch".
+   */
+  setGrant(appId: AppId, grant: Grant, opts?: { reload?: "running" | "next-launch" }): Promise<void>;
 }
 
 let nextId = 0;
@@ -732,6 +741,17 @@ export class GraftHost {
         await r.uninstall(id, opts);
       },
       export: (id, v) => r.export(id, v),
+      grant: (id) => {
+        if (!r.grant) return Promise.reject(new GraftError("E_UNSUPPORTED_OPERATION", "this host's registry keeps no grants"));
+        return r.grant(id);
+      },
+      setGrant: async (id, grant, opts = {}) => {
+        if (!r.setGrant) throw new GraftError("E_UNSUPPORTED_OPERATION", "this host's registry keeps no grants");
+        const reload = opts.reload ?? "next-launch";
+        if (reload !== "running" && reload !== "next-launch") throw new TypeError('setGrant: reload must be "running" or "next-launch"');
+        await r.setGrant(id, grant);
+        if (reload === "running") await Promise.all([...this.#instances.values()].filter((i) => i.appId === id && i.live).map((i) => i.reload()));
+      },
     };
   }
 
