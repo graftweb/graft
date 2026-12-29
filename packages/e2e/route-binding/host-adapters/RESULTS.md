@@ -2,7 +2,7 @@
 
 环境：Playwright 1.66.1（Chromium 161、Firefox 162、WebKit 27.2 内核），Linux 无头。各 Host 页面均为生产构建（Next.js 为
 `next build --webpack && next start`，SvelteKit 为 adapter-node 构建后 `vite preview`，Angular 为 `ng build`）。版本：
-react-router 7.18.8、vue-router 4.6.5、Next.js 16.5.3、SvelteKit 3.7.0 / Svelte 5.63、Angular 22.3。
+react-router 7.18.8 / 8.5.5、vue-router 4.6.5、Next.js 16.5.3、SvelteKit 3.7.0 / Svelte 5.63、Angular 22.3。
 
 被测对象是正式实现：`createHost` + `host.mount({ bind })` / 框架组件的 `bind` / `<graft-app>`，适配器为
 `historyAdapter`、`navigationAdapter`、`useHostHistoryAdapter`（React / Vue / Svelte）、`useNextHistoryAdapter` 与 Angular
@@ -22,6 +22,7 @@ react-router 7.18.8、vue-router 4.6.5、Next.js 16.5.3、SvelteKit 3.7.0 / Svel
 | Navigation API（`navigationAdapter`，navigate 事件里的守卫） | ✅ | ✅ | ✅（已知：见下 1） |
 | react-router 7 声明式 | ✅ | ✅ | ✅ |
 | react-router 7 data router（`useBlocker`） | ✅ | ✅ | ✅ |
+| react-router 8 data router（`useBlocker`，`/data8`） | ✅ | ✅ | ✅ |
 | vue-router 4（`beforeEach` 守卫） | ✅ | ✅ | ✅ |
 | Next.js App Router（`useNextHistoryAdapter`，组件在 `app/products/layout`） | ✅ 0 RSC | ✅ 0 RSC | ✅ 0 RSC |
 | SvelteKit（`beforeNavigate` 守卫） | ✅ | ✅ | ✅ |

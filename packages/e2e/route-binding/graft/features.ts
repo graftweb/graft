@@ -44,7 +44,7 @@ const api = {
     return app.appId;
   },
   /** Mounts; resolves when the instance is ready, or with the error it failed with. */
-  async mount(appId: string, o: { bind?: BindOptions; history?: "isolated"; keepAlive?: boolean } = {}) {
+  async mount(appId: string, o: { bind?: BindOptions; history?: "isolated"; keepAlive?: boolean; route?: string } = {}) {
     const n = instances.length;
     const el = document.createElement("div");
     el.id = "c-" + n;

@@ -66,6 +66,25 @@ describe("@graftweb/create", () => {
     expect(built.ok).toBe(true);
   }, 60_000);
 
+  test("the react-router template: a bindable app with React Router, Vite 8 and Tailwind", async () => {
+    // Not built here: React Router 8 needs React 19.2 and Vite 8, newer than this repository's own.
+    const dir = join(await temp(), "routes-app");
+    const r = await scaffold({ dir, template: "react-router", id: "com.acme.routes" });
+    expect(r.files).toEqual(
+      expect.arrayContaining([".gitignore", "README.md", "graft.dev.ts", "index.html", "public/graft.json", "src/main.tsx", "src/Layout.tsx", "src/index.css", "src/routes/Item.tsx", "vite.config.ts"]),
+    );
+    const manifest = JSON.parse(await readFile(join(dir, "public", "graft.json"), "utf8"));
+    expect(validateManifest(manifest).ok).toBe(true);
+    expect([manifest.id, manifest.routing, manifest.routes]).toEqual(["com.acme.routes", { bindable: true }, { mode: "spa" }]);
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+    expect(pkg.dependencies).toMatchObject({ "@graftweb/app": "^" + VERSION, "@graftweb/react": "^" + VERSION, "react-router": "^8.5.5" });
+    expect(pkg.devDependencies).toMatchObject({ vite: "^8.0.0", "@vitejs/plugin-react": "^6.0.0", tailwindcss: "^4.3.0", "@tailwindcss/vite": "^4.3.0" });
+    expect(await readFile(join(dir, "src", "main.tsx"), "utf8")).toContain("createBrowserRouter");
+    expect(await readFile(join(dir, "src", "index.css"), "utf8")).toContain('@import "tailwindcss"');
+    expect(await readFile(join(dir, "vite.config.ts"), "utf8")).toMatch(/plugins: \[react\(\), tailwindcss\(\), graft\(\)\]/);
+    for (const f of r.files) expect(await readFile(join(dir, f), "utf8")).not.toMatch(/\{\{\w+\}\}/);
+  });
+
   test("the host template builds, and its app is a valid package", async () => {
     const parent = await temp(fileURLToPath(new URL(".", import.meta.url)));
     const dir = join(parent, "my-host");

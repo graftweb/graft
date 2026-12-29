@@ -38,6 +38,9 @@ for (const g of groups) {
   } else if (g === "sveltekit") {
     install(g);
     run(g, "npx", ["vite", "build"]);
+  } else if (g === "rr8-framework") {
+    install(g);
+    run(g, "npx", ["react-router", "build"]);
   } else if (g === "next") {
     install(g);
     run(g, "npx", ["next", "build"], { NEXT_TELEMETRY_DISABLED: "1" });

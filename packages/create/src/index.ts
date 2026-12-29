@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 export const VERSION = "0.0.0";
 /** The Rootstock packages the fullstack template depends on. */
 export const ROOTSTOCK_VERSION = "0.2.0";
-export const TEMPLATES = ["vite-ts", "react", "vue", "svelte", "vanilla", "host", "fullstack"] as const;
+export const TEMPLATES = ["vite-ts", "react", "react-router", "vue", "svelte", "vanilla", "host", "fullstack"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 export interface ScaffoldOptions {

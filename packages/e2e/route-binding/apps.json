@@ -18,6 +18,11 @@
     "dir": "apps/vite/dist/rr8",
     "guard": true
   },
+  "rr8-framework": {
+    "build": "rr8-framework",
+    "dir": "apps/rr8-framework/build/client",
+    "guard": true
+  },
   "tanstack": {
     "build": "vite",
     "dir": "apps/vite/dist/tanstack",
