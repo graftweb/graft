@@ -275,7 +275,9 @@ const keyed = (kind: "nonce" | "hash" | "dynamic") => {
 for (const kind of ["nonce", "hash", "dynamic"] as const) {
   test("with enforceCsp, an app whose scripts need " + (kind === "dynamic" ? "'strict-dynamic' alone gets its document" : "a " + kind + " loads cold and warm"), async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "CSP Embedded Enforcement is Chromium's");
-    await open(page, "readyTimeoutMs=6000");
+    // "dynamic" waits for the boot to fail: a short timeout. The others load through the loader against what may be a
+    // remote runtime origin, and their first hello comes after a chain of fetches (the hash case's injected script).
+    await open(page, kind === "dynamic" ? "readyTimeoutMs=6000" : "readyTimeoutMs=15000");
     const a = keyed(kind);
     await page.evaluate((f) => fullTest.install(f), a.files);
     const docOf = async (frameId: string) => {
