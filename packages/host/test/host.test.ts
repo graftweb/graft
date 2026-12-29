@@ -714,8 +714,9 @@ describe("tab mode", () => {
   test("the loader's ready gives the frame the app's csp attribute back; a refused direct load starts over through the loader", async () => {
     vi.useFakeTimers();
     try {
-      let ready: ((id: string) => void) | undefined;
+      let ready: ((id: string, navigate?: string) => unknown) | undefined;
       const set: string[] = [];
+      const navigated: string[] = [];
       const via = { src: "https://a.run.test/__graft/init?to=%2F", origin: "https://a.run.test", sandbox: "allow-scripts", allow: "", name: "graft:a", direct: false, csp: "script-src 'self'", appCsp: "script-src 'strict-dynamic' 'nonce-n'" };
       const start = async (direct: boolean) => {
         const rt: Runtime = {
@@ -723,7 +724,7 @@ describe("tab mode", () => {
           plan: async () => (direct ? { ...via, src: "https://a.run.test/", direct: true, csp: via.appCsp, fallback: via } : via),
           onLoaderReady: (fn) => ((ready = fn), () => (ready = undefined)),
         };
-        const dom = Object.assign(fakeDom(), { setCsp: (_f: FrameLike, csp: string) => void set.push(csp) });
+        const dom = Object.assign(fakeDom(), { setCsp: (_f: FrameLike, csp: string) => void set.push(csp), navigateFrame: (_f: FrameLike, src: string) => void navigated.push(set.length + " " + src) });
         const host = await createHostWith(
           { logger: silent, policy: { readyTimeoutMs: 10_000 } },
           { router: () => new FakeRouter(), registry: Object.assign(new FakeRegistry(), { apps: new Map([["a", app("a")]]) }) as unknown as Registry, runtime: rt, storage: {} as HostStorage, dom },
@@ -734,8 +735,11 @@ describe("tab mode", () => {
       };
       const cold = await start(false);
       expect(cold.dom.frames.map((f) => f.src)).toEqual([via.src]);
-      ready!(cold.inst.id);
+      expect(ready!(cold.inst.id)).toBe(false);
       expect(set).toEqual([via.appCsp]);
+      // With where the loader goes next, the host navigates the frame there, after the attribute changed.
+      expect(ready!(cold.inst.id, "/x?y=1")).toBe(true);
+      expect(navigated).toEqual(["2 https://a.run.test/x?y=1"]);
       const warm = await start(true);
       expect(warm.dom.frames.map((f) => f.src)).toEqual(["https://a.run.test/"]);
       // Nothing heard from the frame (the loader page met the app's attribute and was refused): via the loader.

@@ -258,8 +258,11 @@ export interface Runtime {
   check?(): Promise<RuntimeCheck>;
   /** The loader of an instance reported that it cannot load the app (E_RUNTIME_UNSUPPORTED, E_STORAGE_QUOTA, ...). */
   onLoadError?(fn: (instanceId: InstanceId, error: import("@graftweb/protocol").GraftError) => void): Unsubscribe;
-  /** The loader of an instance has the package in place and is about to navigate to the app (FramePlan.appCsp). */
-  onLoaderReady?(fn: (instanceId: InstanceId) => void): Unsubscribe;
+  /**
+   * The loader of an instance has the package in place and is about to navigate to the app (FramePlan.appCsp), to
+   * navigate (a path of its origin) when it says so. fn answers true when the host took the frame there itself.
+   */
+  onLoaderReady?(fn: (instanceId: InstanceId, navigate?: string) => unknown): Unsubscribe;
 }
 
 /**
@@ -300,6 +303,12 @@ export interface Dom {
   setAttributes?(frame: FrameLike, attrs: { title?: string; className?: string; style?: Record<string, string> }): void;
   /** Change a frame's csp attribute: the frame's next navigation requires the new one. */
   setCsp?(frame: FrameLike, csp: string): void;
+  /**
+   * Replace the frame's document with src, as the embedder: the browser applies the frame's attributes as they are
+   * now, which a navigation started inside the frame does not guarantee (the change and the navigation come from
+   * different processes).
+   */
+  navigateFrame?(frame: FrameLike, src: string): void;
   /** Set a style property of a frame; an empty value removes it. */
   setStyle?(frame: FrameLike, property: string, value: string): void;
   /**

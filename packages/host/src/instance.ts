@@ -655,9 +655,21 @@ export class AppInstance {
     clearTimeout(this.#docTimer);
   }
 
-  /** The loader has the package and navigates to the app next: the frame's attribute becomes the app's. */
-  loaderReady(): void {
-    if (this.#frame && this.#plan?.appCsp) this.#env.dom.setCsp?.(this.#frame, this.#plan.appCsp);
+  /**
+   * The loader has the package and navigates to the app next: the frame's attribute becomes the app's. A navigation the
+   * loader starts could reach the browser before the new attribute does, and be refused under the loader's: with a
+   * path to go to, the host navigates the frame itself, after the change, and answers true.
+   */
+  loaderReady(navigate?: string): boolean {
+    const frame = this.#frame;
+    const plan = this.#plan;
+    if (!frame || !plan?.appCsp) return false;
+    this.#env.dom.setCsp?.(frame, plan.appCsp);
+    if (navigate === undefined || !this.#env.dom.navigateFrame) return false;
+    const src = new URL(navigate, plan.origin);
+    if (src.origin !== plan.origin) return false;
+    this.#env.dom.navigateFrame(frame, src.href);
+    return true;
   }
 
   /** Bring the app to the user: its tab (tab mode) or its frame. */

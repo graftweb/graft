@@ -1,5 +1,5 @@
 import { BOOT_METHODS } from "@graftweb/protocol";
-import type { BootBeginRequest, BootPlan, BootReady } from "@graftweb/protocol";
+import type { BootBeginRequest, BootPlan, BootReady, BootReadyAnswer } from "@graftweb/protocol";
 import { connectLoader } from "./client.js";
 import { hostAllowed } from "./hosts.js";
 import type { BootClient } from "./client.js";
@@ -200,11 +200,15 @@ async function run(): Promise<void> {
       }
     }
     void ask(w, { type: "gc" }).catch(() => undefined);
-    await client.call(BOOT_METHODS.ready, { contentHash: plan.contentHash });
+    const raw = params.get("to") ?? "/";
+    const to = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
+    const navigate = explicit && op !== "prefetch";
+    // The host may navigate the frame itself: it changes the frame's csp attribute first, and a navigation this page
+    // started could reach the browser before that change does.
+    const answer = await client.call<BootReadyAnswer | undefined>(BOOT_METHODS.ready, { contentHash: plan.contentHash, ...(navigate ? { navigate: to } : {}) } satisfies BootReady);
     if (op === "prefetch") return;
     if (explicit) {
-      const to = params.get("to") ?? "/";
-      location.replace(to.startsWith("/") && !to.startsWith("//") ? to : "/");
+      if (!answer?.navigated) location.replace(to);
     } else {
       // Opened by the catch-all in place of an app page: load that page again, now through the service worker.
       const n = Number(sessionStorage.getItem(RELOAD_GUARD) ?? "0");

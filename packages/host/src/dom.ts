@@ -58,6 +58,10 @@ export function browserDom(doc: Document = document): Dom {
     setCsp(frame, csp) {
       (frame as HTMLIFrameElement).setAttribute("csp", csp);
     },
+    navigateFrame(frame, src) {
+      // replace(), as the loader would: no history entry for the loader page.
+      (frame as HTMLIFrameElement).contentWindow?.location.replace(src);
+    },
     setStyle(frame, property, value) {
       const style = (frame as HTMLIFrameElement).style;
       if (value) style.setProperty(property, value);

@@ -271,7 +271,7 @@ export class GraftHost {
     this.#offs.push(this.#registry.subscribe((e) => this.#registryEvent(e)));
     const offLoad = this.#runtime.onLoadError?.((id, e) => this.#instances.get(id)?.fail(e));
     if (offLoad) this.#offs.push(offLoad);
-    const offLoader = this.#runtime.onLoaderReady?.((id) => this.#instances.get(id)?.loaderReady());
+    const offLoader = this.#runtime.onLoaderReady?.((id, navigate) => this.#instances.get(id)?.loaderReady(navigate));
     if (offLoader) this.#offs.push(offLoader);
     this.#exposeBuiltins();
   }

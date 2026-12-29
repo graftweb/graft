@@ -1,5 +1,5 @@
 import { BOOT_METHODS, GraftError } from "@graftweb/protocol";
-import type { BootErrorReport, BootPlan, BootReady, Source } from "@graftweb/protocol";
+import type { BootErrorReport, BootPlan, BootReady, BootReadyAnswer, Source } from "@graftweb/protocol";
 import type { Registry } from "../registry/registry.js";
 import { buildCsp } from "./csp.js";
 import type { RuntimeProvider } from "./provider.js";
@@ -54,7 +54,8 @@ export interface LoaderServiceOptions {
   /** Frames carry the app's CSP in their csp attribute (policy.enforceCsp): the boot policy says so. */
   enforceCsp?: boolean;
   onError?(caller: Source, report: BootErrorReport): void;
-  onReady?(caller: Source, contentHash: string): void;
+  /** navigate: where the loader goes next (BootReady.navigate); true when the host took the frame there itself. */
+  onReady?(caller: Source, contentHash: string, navigate?: string): unknown;
 }
 
 interface CallCtx {
@@ -128,7 +129,7 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
       return Promise.all(hashes.map((h) => opts.registry.blob(h)));
     },
 
-    async [BOOT_METHODS.ready](arg, ctx): Promise<void> {
+    async [BOOT_METHODS.ready](arg, ctx): Promise<BootReadyAnswer | void> {
       const t = await target(ctx.caller);
       const r = arg as BootReady;
       if (t.probe) {
@@ -140,7 +141,9 @@ export function createLoaderService(opts: LoaderServiceOptions): LoaderService {
       if (!plan || r?.contentHash !== plan.contentHash) throw new GraftError("E_ACCESS_DENIED", "ready for a package that was not planned");
       hints.set(plan.origin, r.purged ? "" : plan.contentHash);
       plans.delete(key(ctx.caller));
-      opts.onReady?.(ctx.caller, r.purged ? "" : plan.contentHash);
+      // A path of the loader's own origin only.
+      const navigate = typeof r.navigate === "string" && r.navigate.startsWith("/") && !r.navigate.startsWith("//") ? r.navigate : undefined;
+      if (opts.onReady?.(ctx.caller, r.purged ? "" : plan.contentHash, navigate) === true) return { navigated: true };
     },
 
     async [BOOT_METHODS.error](arg, ctx): Promise<void> {
