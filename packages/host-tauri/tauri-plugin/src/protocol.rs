@@ -242,15 +242,14 @@ pub fn serve(store: &Store, bindings: &Bindings, sdk: SdkAsset<'_>, req: Request
 #[cfg(test)]
 mod tests {
     use super::{is_document, key_of, range, serve, Binding, Bindings};
-    use crate::store::Store;
-    use sha2::{Digest, Sha256};
+    use crate::store::{sha256_hex, Store};
     use tauri::http::{header, Request};
 
     /// An origin serving one index.html; what it answers for a navigation to /.
     fn page(html: &str, binding: serde_json::Value) -> (String, Option<String>, Option<String>, Option<String>) {
         let dir = std::env::temp_dir().join(format!("graft-protocol-test-{}-{:?}", std::process::id(), std::thread::current().id()));
         let store = Store::new(dir).unwrap();
-        let h = format!("{:x}", Sha256::digest(html.as_bytes()));
+        let h = sha256_hex(html.as_bytes());
         store.pkg_put(&h, html.as_bytes()).unwrap();
         let mut b = serde_json::json!({
             "appId": "com.acme.app", "version": "1.0.0", "contentHash": "c",

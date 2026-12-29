@@ -4,6 +4,7 @@
 use crate::error::{Error, Result};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -79,7 +80,7 @@ impl Store {
     /// Stores a package file under its SHA-256, refusing data that does not match.
     pub fn pkg_put(&self, sha: &str, data: &[u8]) -> Result<bool> {
         check_hex(sha)?;
-        let actual = format!("{:x}", Sha256::digest(data));
+        let actual = sha256_hex(data);
         if actual != sha {
             return Err(Error::invalid(format!("content does not match sha256 {sha}")));
         }
@@ -229,6 +230,14 @@ fn read_at(f: &mut File, offset: u64, length: u64) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
+/// The SHA-256 of data, in lowercase hex (the form package files are named by).
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data).iter().fold(String::with_capacity(64), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,7 +253,7 @@ mod tests {
     #[test]
     fn packages_are_content_addressed() {
         let s = store();
-        let sha = format!("{:x}", Sha256::digest(b"hello"));
+        let sha = sha256_hex(b"hello");
         assert_eq!(s.pkg_have(&[sha.clone()]).unwrap(), vec![false]);
         assert!(s.pkg_put(&sha, b"hello").unwrap());
         assert!(!s.pkg_put(&sha, b"hello").unwrap());
