@@ -271,7 +271,7 @@ describe("dev: documents a framework renders", () => {
     const app = "abc234.localhost:" + new URL(base).port;
     const page = await getAs(base, "/rendered", app);
     expect(page.status).toBe(200);
-    expect(page.text).toBe('<!doctype html><html><head><script src="/__graft/history.js"></script><title>fw</title></head><body>é</body></html>');
+    expect(page.text).toBe('<!doctype html><html><head><script src="/__graft/context.js"></script><script src="/__graft/history.js"></script><title>fw</title></head><body>é</body></html>');
     expect(page.headers["content-length"]).toBeUndefined();
     expect(String(page.headers["content-security-policy"])).toContain("default-src 'self'");
     expect((await getAs(base, "/data", app)).text).toBe('{"html":"<head>"}');
