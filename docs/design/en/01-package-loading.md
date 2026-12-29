@@ -1,4 +1,4 @@
-<!-- source: ../01-package-loading.md sha256:2cd5066d3157 -->
+<!-- source: ../01-package-loading.md sha256:029e86eb5670 -->
 > English translation of [01-package-loading.md](../01-package-loading.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 01 · App packages, loading and the runtime origin
@@ -113,7 +113,8 @@ The manifest says "how the host and the runtime origin treat this app", not what
   "instances": { "multiple": true },            // false: only one instance per host page; opening it again focuses it
   "isolation": "app",                           // "app" (default: instances of the same app share an origin) | "instance" (one origin per instance, see 7.2)
   "update": "prompt",                           // "reload" | "prompt" | "next-launch"
-  "requires": { "graft": "^1.0.0", "crossOriginIsolated": false } // true: needs SharedArrayBuffer; the host must be cross-origin isolated
+  "requires": { "graft": "^1.0.0", "crossOriginIsolated": false }, // true: needs SharedArrayBuffer; the host must be cross-origin isolated
+  "extensions": { "com.acme.portal": { "menu": "Reports" } } // platform metadata, by namespace (a platform's name or reverse domain name); kept as given, not read by Graft
 }
 ~~~
 
@@ -125,6 +126,7 @@ Principles:
 - Route rules are compiled at install time into a compact structure written into PackageIndex.manifest; the SW does no glob compilation.
 - Path patterns (routes.exclude, the sources of rewrites and headers) compile to regular expressions. Wildcards that overlap backtrack polynomially on a long path that does not match, so a malicious package could use them to hang the install (header rules are matched against every file, on the host's thread). They are therefore bounded: each is ≤ 256 characters, with at most 2 wildcards in one segment and 3 in all, of which at most 2 cross segments (`**`, `:name*`, `:name+`); each list has ≤ 64 rules. validateManifest and importPackage (on the compiled rules) both check them, and a pattern over the limits fails with `pattern-limit`.
 - Unknown fields are kept and reported as warnings (not errors), for forward compatibility and tolerance of AI-generated manifests.
+- A platform built on Graft (an app store, a portal, a business suite) that needs metadata of its own in the manifest uses `extensions`: the keys are namespaces (the platform's name or a reverse domain name, lowercase), the values are kept as given in ResolvedManifest.extensions, are not reported as unknown, are not read by Graft and count in the contentHash; each platform checks its own namespace. A namespace that is not of that form is an error (`extension-name`).
 
 ### 2.5 Integrity and signatures
 

@@ -27,6 +27,11 @@ export interface GraftManifest {
   update?: "reload" | "prompt" | "next-launch";
   requires?: { graft?: string; crossOriginIsolated?: boolean };
   routing?: ManifestRouting;
+  /**
+   * Metadata for the platforms a host is part of, by namespace (a platform's name or reverse domain name, such as
+   * "bizsnap" or "com.acme.portal"): kept as given, never reported as unknown, and not read by Graft.
+   */
+  extensions?: Record<string, unknown>;
   [unknown: string]: unknown;
 }
 
@@ -92,6 +97,8 @@ export interface ResolvedManifest {
   update: "reload" | "prompt" | "next-launch";
   requires: { graft?: string; crossOriginIsolated: boolean };
   routing: Required<ManifestRouting>;
+  /** The manifest's extensions, by namespace, as given; {} without any. */
+  extensions: Record<string, unknown>;
   /** Fields this version of Graft does not know, kept as given. */
   extra: Record<string, unknown>;
 }

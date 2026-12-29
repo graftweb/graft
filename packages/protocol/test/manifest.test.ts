@@ -63,6 +63,20 @@ describe("validateManifest", () => {
     if (r.ok) expect(r.manifest.extra).toEqual({ future: { x: 1 } });
   });
 
+  test("extensions: namespaces of platform metadata, kept as given without warnings", () => {
+    const extensions = { bizsnap: { widget: { w: 2, h: 1 } }, "com.acme.portal": ["x"] };
+    const r = validateManifest({ graft: 1, id: "com.acme", version: "1.0.0", extensions });
+    expect(r.issues).toEqual([]);
+    expect(r.ok && r.manifest.extensions).toEqual(extensions);
+    expect(r.ok && r.manifest.extra).toEqual({});
+    const none = validateManifest({ graft: 1, id: "com.acme", version: "1.0.0" });
+    expect(none.ok && none.manifest.extensions).toEqual({});
+    expect(codes({ graft: 1, id: "com.acme", version: "1.0.0", extensions: [] })).toContain("extensions:type");
+    for (const k of ["BizSnap", "x_y", ".a", "a..b", "a".repeat(129)]) {
+      expect(codes({ graft: 1, id: "com.acme", version: "1.0.0", extensions: { [k]: 1 } })).toContain("extensions." + k + ":extension-name");
+    }
+  });
+
   test("$schema: the current URL is the schema's $id; former URLs are accepted with a warning", () => {
     expect(manifestSchema.$id).toBe(MANIFEST_SCHEMA_URL);
     expect(validateManifest({ $schema: MANIFEST_SCHEMA_URL, graft: 1, id: "com.acme", version: "1.0.0" }).issues).toEqual([]);

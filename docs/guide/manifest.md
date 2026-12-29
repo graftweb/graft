@@ -101,6 +101,19 @@ Path patterns (`routes.exclude`, rewrite sources, header sources) become regular
 
 Other fields under `routing` are reported as unknown. `scope`, `search` and `hash` are not manifest fields: the host sets them when it binds the app.
 
+## Extensions
+
+A platform built on Graft (an app store, a portal, a business suite) often needs metadata of its own in its apps' manifests: a widget's size, shortcuts, a menu entry. `extensions` holds it, by namespace, without warnings:
+
+```json
+"extensions": {
+  "bizsnap": { "widget": { "w": 2, "h": 1 } },
+  "com.acme.portal": { "menu": "Reports" }
+}
+```
+
+A namespace is the platform's name or a reverse domain name, lowercase (`bizsnap`, `com.acme.portal`). Graft keeps the values as given (`manifest.extensions`) and does not read them; they are part of the package's content hash. The platform checks its own namespace. Other fields Graft does not know are still kept and reported as warnings.
+
 ## Checking
 
 `host.apps.validate(source)`, `checkPackage(files)` from `@graftweb/pack` and `graft check <dir>` run the same checks as install. Each issue has a `severity`, a `path` (such as `routes.fallback`), a `code`, a `message` and usually a `hint`. Unknown fields are kept and reported as warnings.

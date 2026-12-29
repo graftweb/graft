@@ -96,5 +96,11 @@ export const manifestSchema = {
       description: "Route binding: whether a host can bind the app's routes to its own URL.",
       properties: { bindable: { type: "boolean", default: false, description: "The runtime origin inserts the history shim into the app's HTML documents." } },
     },
+    extensions: {
+      type: "object",
+      description: "Metadata for the platforms a host is part of, by namespace (a platform's name or reverse domain name). Graft keeps it as given and does not read it.",
+      propertyNames: { pattern: "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)*$", maxLength: 128 },
+      additionalProperties: true,
+    },
   },
 } as const;

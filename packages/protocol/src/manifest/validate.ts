@@ -14,11 +14,13 @@ const USE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*(\.\*)?$/i;
 /** Shared storage domain names: "<namespace>/<name>" (docs/design/03 §3.3.2). */
 const SHARED_NAME = /^[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9._-]*$/i;
 const FEATURE = /^[a-z][a-z0-9-]*$/;
+/** Keys of extensions: a platform's name or reverse domain name, such as "bizsnap" or "com.acme.portal". */
+const EXTENSION_KEY = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/;
 
 const KNOWN = new Set([
   "$schema", "graft", "id", "version", "name", "description", "icon", "entry", "routes", "headers", "csp", "permissions", "storage",
   "exports", "uses", "activation", "wakeOn", "preload", "diagnostics", "instances", "isolation", "update", "requires",
-  "routing",
+  "routing", "extensions",
 ]);
 const ROUTING_KNOWN = new Set(["bindable"]);
 
@@ -263,6 +265,16 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
   }
   const bindable = bool("routing.bindable", rt.bindable, false);
 
+  // extensions: metadata of the platforms a host is part of, kept as given; Graft does not read it.
+  if (m.extensions !== undefined && !isObj(m.extensions)) err("extensions", "type", "extensions must be an object of namespaces");
+  const extensions: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(isObj(m.extensions) ? m.extensions : {})) {
+    if (k.length > 128 || !EXTENSION_KEY.test(k)) {
+      err("extensions." + k, "extension-name", "extensions." + k + ": a namespace is a lowercase name or reverse domain name",
+        "Use the platform's name, such as \"bizsnap\" or \"com.acme.portal\"");
+    } else extensions[k] = val;
+  }
+
   if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
 
   const extra: Record<string, unknown> = {};
@@ -292,6 +304,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
     update: oneOf("update", m.update, ["reload", "prompt", "next-launch"] as const, "prompt"),
     requires: { ...(graftRange ? { graft: graftRange } : {}), crossOriginIsolated: bool("requires.crossOriginIsolated", req.crossOriginIsolated, false) },
     routing: { bindable },
+    extensions,
     extra,
   };
   if (issues.some((i) => i.severity === "error")) return { ok: false, issues };
