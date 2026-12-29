@@ -51,6 +51,31 @@ export interface HostContext {
   name?: string;
   locale?: string;
   theme?: { mode: "light" | "dark"; tokens?: Record<string, string> };
+  /** Who is signed in, for display only: apps see id, displayName and avatar (a URL), nothing else. null: no one. */
+  user?: HostUser | null;
+  /** An IANA time zone name, such as "Asia/Shanghai". */
+  timeZone?: string;
+}
+
+export interface HostUser {
+  id: string;
+  displayName: string;
+  avatar?: string;
+}
+
+/** The context as the host keeps it: the user reduced to its display fields (no credentials), the time zone checked. */
+function hostContext(ctx: Partial<HostContext>): Partial<HostContext> {
+  const out = { ...ctx };
+  const u = ctx.user;
+  if (u) {
+    if (typeof u.id !== "string" || typeof u.displayName !== "string" || (u.avatar !== undefined && typeof u.avatar !== "string")) {
+      throw new TypeError("context.user: { id, displayName, avatar? } of strings, or null");
+    }
+    out.user = { id: u.id, displayName: u.displayName, ...(u.avatar !== undefined && { avatar: u.avatar }) };
+  }
+  // A RangeError for a name that is not an IANA time zone.
+  if (ctx.timeZone !== undefined) new Intl.DateTimeFormat("en", { timeZone: ctx.timeZone });
+  return out;
 }
 
 export interface CreateHostOptions extends HostContext {
@@ -222,7 +247,8 @@ export class GraftHost {
     this.#dom = parts.dom;
     this.#logger = options.logger ?? console;
     this.policy = resolvePolicy(options.policy, parts.dom.deviceMemory());
-    this.#context = { name: options.name ?? "", ...(options.locale ? { locale: options.locale } : {}), ...(options.theme ? { theme: options.theme } : {}) };
+    const { locale, theme, user, timeZone } = options;
+    this.#context = hostContext({ name: options.name ?? "", locale, theme, user, timeZone });
     for (const app of installed) this.#manifests.set(app.appId, app);
     this.#registry = parts.registry;
     this.#runtime = parts.runtime;
@@ -640,9 +666,12 @@ export class GraftHost {
     return this.#router.on(event, fn, opts);
   }
 
-  /** Change what apps see as app.context (locale, theme, ...); each instance gets a graft.context event. */
+  /**
+   * Change what apps see as app.context (locale, theme, user, timeZone, ...); each instance gets a graft.context event.
+   * user: null (or undefined) signs the user out of the context.
+   */
   setContext(ctx: Partial<HostContext>): void {
-    this.#context = { ...this.#context, ...ctx };
+    this.#context = { ...this.#context, ...hostContext(ctx) };
     for (const inst of this.#instances.values()) {
       inst.contextChanged();
       if (inst.state === "ready") this.#router.emit("graft.context", this.#instanceContext(inst), { to: inst.id });
@@ -843,6 +872,8 @@ export class GraftHost {
       host: { name: this.#context.name ?? "", sdkVersion: VERSION },
       ...(this.#context.locale ? { locale: this.#context.locale } : {}),
       ...(this.#context.theme ? { theme: this.#context.theme } : {}),
+      ...(this.#context.user ? { user: this.#context.user } : {}),
+      ...(this.#context.timeZone ? { timeZone: this.#context.timeZone } : {}),
     };
   }
 }

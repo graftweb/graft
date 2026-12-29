@@ -10,6 +10,10 @@ export interface AppContext {
   host: { name: string; sdkVersion: string; origin: string; capabilities: string[] };
   locale?: string;
   theme?: { mode: "light" | "dark"; tokens?: Record<string, string> };
+  /** Who is signed in to the host, for display only (the host decides whether to give it). */
+  user?: { id: string; displayName: string; avatar?: string };
+  /** The host's IANA time zone name, such as "Asia/Shanghai". */
+  timeZone?: string;
   /** Diagnostics the manifest asked for (docs/design/04 §SDK.7.5). */
   diagnostics: { errors: boolean; console: boolean };
   /** How the host binds the app's history (docs/design/07 §10.2); null when it does not. */
@@ -60,5 +64,10 @@ export function readContext(
   if (mode === "path" || mode === "param" || mode === "isolated") ctx.binding = { mode };
   if (typeof raw.locale === "string") ctx.locale = raw.locale;
   if (raw.theme && typeof raw.theme === "object") ctx.theme = raw.theme as AppContext["theme"] & object;
+  const u = raw.user as Record<string, unknown> | null | undefined;
+  if (u && typeof u === "object" && typeof u.id === "string" && typeof u.displayName === "string") {
+    ctx.user = { id: u.id, displayName: u.displayName, ...(typeof u.avatar === "string" ? { avatar: u.avatar } : {}) };
+  }
+  if (typeof raw.timeZone === "string") ctx.timeZone = raw.timeZone;
   return ctx;
 }

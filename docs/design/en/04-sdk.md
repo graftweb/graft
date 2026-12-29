@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:d93a9f8b219c -->
+<!-- source: ../04-sdk.md sha256:4cd954e09569 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -311,6 +311,7 @@ app.context;
 //   route: "/orders/42",
 //   host: { name: "Acme ERP", sdkVersion: "1.0.0", capabilities: ["storage", "events.await", "transfer"] },
 //   locale: "zh-CN", theme: { mode: "dark", tokens?: {...} }   // optional, from the host; a "context" event when they change
+//   user?: { id: "u_42", displayName: "Ada", avatar?: "https://…" }, timeZone?: "Asia/Shanghai"   // the same; the host decides whether to give them
 // }
 
 // Register methods/subscriptions first, then declare ready: the host lets queued calls through only after ready, so there is no race
@@ -318,6 +319,7 @@ app.expose("report.render", async (orderId: string, ctx) => renderTo(orderId), {
 app.ready();
 ```
 
+- `user` and `timeZone` (optional): the host gives them in `createHost({ user, timeZone })` or `host.setContext()`. `user` is for display only: the host passes on only `id`, `displayName` and `avatar` (a URL) and drops every other field (tokens, email and the like); it is not a credential, and an app that must know who the user is calls a host method. `setContext({ user: null })` means no one is signed in. `timeZone` is an IANA name; the host checks it with `Intl.DateTimeFormat` and `setContext` throws a RangeError for one that is not. Apps so need not know the platform's own user API.
 - `connect()` is **idempotent**: every call returns the same object (several libraries/components can all call it).
 - **Running outside Graft** (opening the app's dev server directly): `connect()` throws `E_TARGET_UNAVAILABLE` after the timeout; `connect({ fallback: "standalone" })` returns a local simulated host instead (unimplemented methods fail, storage uses the current origin's OPFS/memory), for development and AI previews. The dev mode of `@graftweb/vite-plugin` provides a complete simulated host (§SDK.7.4).
 - **The theme and language before connect**: the host writes `theme.mode` and `locale` in the frame name of the app's iframe (`"graft:<appId>\n{...,"ctx":{"theme":"dark","locale":"zh-CN"}}"`, the same JSON as the history seed of 07; no tokens and nothing else of the host's: the app can read the frame name; a locale must have the shape of a BCP 47 tag and at most 35 characters, or it is left out; when the frame name's length limit leaves no room the whole ctx is left out), and sets a `color-scheme` style on the iframe (unless MountOptions.frame.style has a `color-scheme`). The runtime origin's `/__graft/context.js` (01 §3.5) uses it to set `<html data-graft-theme="dark" data-graft-locale="zh-CN">` and a `color-scheme` of no specificity before the first paint, so the app's CSS can use `:root[data-graft-theme="dark"]` or `light-dark()` without a flash of the wrong theme. `host.setContext()` updates the iframe's `color-scheme` at once and rewrites the frame name (for later documents to read); a connected app gets a context event and the SDK updates the attributes on `<html>`. Apps whose policy only accepts nonces or uses `'strict-dynamic'` do not get context.js (01 §3.5) and have no theme before connect; the iframe's `color-scheme` still applies.
