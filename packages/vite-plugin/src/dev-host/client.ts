@@ -1,7 +1,8 @@
 /**
  * The simulated host of /__graft/dev: the app in an iframe of this page, connected
- * through a real router; stub host methods, a message log, and forms to call the
- * app's methods and emit host events. Runs in the browser.
+ * through a real router; stub host methods, a message log, forms to call the
+ * app's methods and emit host events, and one to change the host's context (theme,
+ * locale, params) as host.setContext() does. Runs in the browser.
  */
 import { VERSION, originKey } from "@graftweb/host";
 import { FRAME_NAME_PREFIX, frameContextOf, withFrameContext } from "@graftweb/protocol";
@@ -19,11 +20,12 @@ const INSTANCE = "dev-1";
 
 const css = `
   body { margin: 0; font: 13px system-ui, sans-serif; display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
-  iframe { border: 0; width: 100%; height: 100%; background: #fff; }
-  aside { border-left: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; background: #fafafa; }
+  iframe { border: 0; width: 100%; height: 100%; background: Canvas; }
+  aside { border-left: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; background: #fafafa; color: #111; color-scheme: light; }
   aside header { padding: 8px 10px; border-bottom: 1px solid #ddd; }
   aside header b { font-size: 14px; }
   aside section { padding: 8px 10px; border-bottom: 1px solid #ddd; }
+  aside select { font: inherit; margin: 2px 0; }
   aside input, aside textarea { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; margin: 2px 0; }
   aside button { margin: 2px 4px 2px 0; }
   #log { flex: 1; overflow: auto; margin: 0; padding: 6px 10px; font: 11px ui-monospace, monospace; white-space: pre-wrap; }
@@ -166,17 +168,25 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
     if (e.type === "diag") for (const i of e.items) write("err", "early error: " + i.message);
   });
 
+  // The host's context as graft.dev.ts gives it, then as the panel changes it.
+  const live: Record<string, unknown> = { params: {}, ...stubs.context };
   const context = () => ({
     appId,
     instanceId: INSTANCE,
     version,
-    params: {},
     route: binding ? binding.binding.route : entry,
     host: { name: "Graft dev host", sdkVersion: VERSION },
     binding: binding ? { mode: binding.binding.mode } : null,
     diagnostics: manifest.diagnostics ?? { errors: true, console: false },
-    ...stubs.context,
+    ...live,
   });
+  // The theme and locale before the app connects, as a host gives them (the runtime's context.js reads them): in the
+  // frame name for the frame's next document, and as the frame's color-scheme now.
+  const early = () => {
+    const ctx = frameContextOf(live as Parameters<typeof frameContextOf>[0]);
+    frame.name = withFrameContext(binding?.frameName() ?? FRAME_NAME_PREFIX + appId, ctx);
+    frame.style.colorScheme = ctx?.theme ?? "";
+  };
 
   const method = el("input", { placeholder: "app method, e.g. orders.get" });
   const args = el("textarea", { rows: "2", placeholder: "arguments as a JSON array, e.g. [\"42\"]" });
@@ -197,6 +207,31 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
     b.onclick = onclick;
     return b;
   };
+
+  const theme = live.theme as { mode?: string; tokens?: Record<string, string> } | undefined;
+  const mode = el("select", { "aria-label": "theme" }, el("option", { value: "" }, "no theme"), el("option", { value: "light" }, "light"), el("option", { value: "dark" }, "dark"));
+  mode.value = theme?.mode ?? "";
+  const tokens = el("textarea", { rows: "2", placeholder: 'theme tokens as a JSON object, e.g. {"primary":"#2563eb"}' });
+  tokens.value = theme?.tokens ? JSON.stringify(theme.tokens) : "";
+  const locale = el("input", { placeholder: "locale, e.g. zh-CN" });
+  locale.value = typeof live.locale === "string" ? live.locale : "";
+  const params = el("textarea", { rows: "2", placeholder: "params as a JSON object" });
+  params.value = JSON.stringify(live.params ?? {});
+  // What host.setContext() does: the frame's color-scheme and name, and a graft.context event to the connected app.
+  const setContext = () =>
+    void run("setContext", () => {
+      const t = parse(tokens, undefined) as Record<string, string> | undefined;
+      const p = parse(params, {}) as Record<string, unknown>;
+      if (mode.value) live.theme = { mode: mode.value, ...(t ? { tokens: t } : {}) };
+      else delete live.theme;
+      if (locale.value.trim()) live.locale = locale.value.trim();
+      else delete live.locale;
+      live.params = p;
+      early();
+      write("note", "context: " + JSON.stringify({ theme: live.theme ?? null, locale: live.locale ?? null, params: p }));
+      return router.emit("graft.context", context(), { to: INSTANCE });
+    });
+  mode.onchange = setContext;
 
   document.body.append(
     frame,
@@ -219,6 +254,7 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
         button("Emit", () => void run(`emit ${eventName.value}`, () => router.emit(eventName.value, parse(payload, null)))),
         button("Emit and await", () => void run(`emit ${eventName.value} (await)`, () => router.emit(eventName.value, parse(payload, null), { await: true, cancelable: true }))),
       ),
+      el("section", {}, mode, " ", locale, tokens, params, button("Set context", setContext)),
       el(
         "section",
         {},
@@ -231,10 +267,7 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
     ),
   );
 
-  // The theme and locale before the app connects, as a host gives them (the runtime's context.js reads them).
-  const early = frameContextOf(stubs.context as Parameters<typeof frameContextOf>[0]);
-  frame.name = withFrameContext(frame.name || FRAME_NAME_PREFIX + appId, early);
-  if (early?.theme) frame.style.colorScheme = early.theme;
+  early();
   router.attach({ instanceId: INSTANCE, appId, version, window: frame.contentWindow, origin, context, frame });
   const start = binding ? binding.binding.route : entry;
   frame.src = own ? origin + start : start;
