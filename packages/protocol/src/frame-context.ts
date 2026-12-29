@@ -1,7 +1,8 @@
 /**
  * What an app's document can know of the host's context before it connects (docs/design/04 §SDK.4.1): the theme's
  * mode and the locale, in the frame name the host gives the app's iframe. The runtime origin's /__graft/context.js
- * reads it first in every document, so that the document's color scheme is right from its first paint.
+ * reads it first in every document, so that the document's color scheme is right from its first paint. With
+ * MountOptions.autoHeight the name also asks the script for the document's height (04 §SDK.3.2).
  */
 import { FRAME_NAME_PREFIX, HISTORY_LIMITS } from "./history.js";
 
@@ -9,6 +10,19 @@ export interface FrameContext {
   theme?: "light" | "dark";
   /** A BCP 47 language tag, such as "zh-CN". */
   locale?: string;
+  /** The host sizes the frame to the document's height (MountOptions.autoHeight): context.js reports it. */
+  size?: true;
+}
+
+/** The document's height, from context.js to the host: a window-level message, as early.js's diagnostics. */
+export interface SizeMessage {
+  graft: "size";
+  height: number;
+}
+
+export function isSizeMessage(data: unknown): data is SizeMessage {
+  const d = data as SizeMessage | null;
+  return typeof d === "object" && d !== null && d.graft === "size" && typeof d.height === "number" && Number.isFinite(d.height);
 }
 
 /** BCP 47 asks implementations to support tags of at least 35 characters; longer ones are left out. */
@@ -51,8 +65,10 @@ export function readFrameContext(name: string): FrameContext | null {
   const nl = name.indexOf("\n");
   if (nl < 0) return null;
   try {
-    const ctx = (JSON.parse(name.slice(nl + 1)) as { ctx?: unknown } | null)?.ctx as { theme?: unknown; locale?: unknown } | undefined;
-    return frameContextOf(ctx && typeof ctx === "object" ? { theme: { mode: ctx.theme }, locale: ctx.locale } : null);
+    const ctx = (JSON.parse(name.slice(nl + 1)) as { ctx?: unknown } | null)?.ctx as { theme?: unknown; locale?: unknown; size?: unknown } | undefined;
+    if (!ctx || typeof ctx !== "object") return null;
+    const out = frameContextOf({ theme: { mode: ctx.theme }, locale: ctx.locale });
+    return ctx.size === true ? { ...out, size: true } : out;
   } catch {
     return null;
   }

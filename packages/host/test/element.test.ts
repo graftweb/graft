@@ -31,6 +31,19 @@ describe("<graft-app>", () => {
     expect((el as unknown as { instance: FakeInstance }).instance).toBe(only());
   });
 
+  test("auto-height, with auto-height-min and auto-height-max", () => {
+    const el = document.createElement("graft-app-test");
+    el.setAttribute("app-id", "a");
+    el.setAttribute("auto-height", "");
+    el.setAttribute("auto-height-max", "640");
+    document.body.append(el);
+    expect(host.mounts[0]!.opts.autoHeight).toEqual({ max: 640 });
+    const plain = document.createElement("graft-app-test");
+    plain.setAttribute("app-id", "b");
+    document.body.append(plain);
+    expect(host.mounts[1]!.opts.autoHeight).toBeUndefined();
+  });
+
   test("attribute changes navigate and update params", async () => {
     const el = document.createElement("graft-app-test");
     el.setAttribute("app-id", "a");

@@ -29,7 +29,7 @@ export type {
   PathBindOptions,
 } from "./bind/types.js";
 export { AppInstance } from "./instance.js";
-export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings, LocalEvents, WatchdogReport } from "./instance.js";
+export type { AppRuntimeError, AutoHeight, FrameAttributes, InstanceState, InstanceTimings, LocalEvents, WatchdogReport } from "./instance.js";
 export type { HostPolicy, ResolvedPolicy, SharedStoragePolicy } from "./policy.js";
 export type { Grant, InstallExpectation, InstalledVersion } from "./registry/registry.js";
 export { requestedGrant } from "./registry/registry.js";

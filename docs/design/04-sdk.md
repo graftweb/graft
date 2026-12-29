@@ -106,6 +106,8 @@ interface GraftHost extends Endpoint<"host"> {
 interface MountOptions extends LaunchOptions {
   /** iframe 的 className / style（CSS 属性名 → 值）/ title（无障碍，默认 App 名称），默认 100% 填满容器；挂载后用 instance.setFrameAttributes() 修改 */
   frame?: { className?: string; style?: Record<string, string>; title?: string };
+  /** iframe 高度跟随 App 文档的高度，限定在 [min, max]（默认 1 与 100000 CSS 像素）；mount 时读取 */
+  autoHeight?: boolean | { min?: number; max?: number };
   /** 首次加载时显示的占位（默认无，React 绑定提供 fallback prop） */
   placeholder?: HTMLElement;
 }
@@ -121,6 +123,8 @@ interface LaunchOptions {
   signal?: AbortSignal;          // 中止启动 = terminate
 }
 ```
+
+**内容高度（autoHeight）**：仪表盘小部件、嵌入卡片按内容定高。Host 在 frame 名的 ctx 里加 `"size":true`，运行域的 context.js（01 §3.5）据此用 ResizeObserver 观察 `<html>`，每帧至多一次、高度（向上取整）变化时，用窗口级消息 `postMessage({graft:"size", height}, 父窗口源)` 上报（父窗口源取 location.ancestorOrigins，没有时取运行域的 hostOrigins，02 §3.1）。App 也可以调用 `app.reportSize(h)` 自己上报（走 Channel 的 `graft.app.size`），调用之后 context.js 停止上报，适合高度不等于 `<html>` 的布局。Host 只接受该实例窗口与源的上报，裁剪到 [min, max]，并限速（每 50 ms 至多改一次 iframe 的 `height`，期间最后一次上报在间隔结束时生效）；休眠后恢复的新 iframe 沿用上次的高度。min 至少为 1：没有面积的 iframe 浏览器不渲染，其文档就无法再报告变高。App 自己的 `html, body { height: 100% }` 会让高度只增不减（文档高度跟随 iframe）。不注入 context.js 的 App（01 §3.5）只能用 `app.reportSize`。React `<GraftApp autoHeight>`、Vue `:auto-height`、Svelte `autoHeight`、`<graft-app auto-height auto-height-min auto-height-max>`。
 
 ### SDK.3.3 应用注册表
 
@@ -365,6 +369,7 @@ interface GraftApp extends Endpoint<AppId> {
   setSnapshot(data: JsonValue): void;           // 休眠时交给 Host 保存的小状态（≤ 64 KB），resume 时回传
   setTitle(title: string): void;                // Host 可显示在标签页/窗口标题
   reportRoute(route: string): void;             // SPA 路由变化（路由适配器会自动调用）
+  reportSize(height: number): void;             // 文档高度，供 autoHeight（§SDK.3.2）；调用后运行域的自动上报停止
   exit(): void;
 }
 

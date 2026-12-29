@@ -31,7 +31,7 @@ const options = { name: "Acme ERP", runtime: { origin: "https://{app}.graftrun.e
 </GraftHostProvider>
 ```
 
-A change of `params` reaches the app as `app.context.params`; `route` is controlled (a change asks the app to navigate); with `keep-alive`, unmounting hibernates the instance and mounting again resumes it.
+A change of `params` reaches the app as `app.context.params`; `route` is controlled (a change asks the app to navigate); with `keep-alive`, unmounting hibernates the instance and mounting again resumes it. `:auto-height="{ max: 800 }"` (or `auto-height`) makes the frame as tall as the app's content.
 
 ```ts
 // HostMethods.vue: registered while the component is mounted
@@ -106,7 +106,7 @@ To tie the app's routes to the host URL, pass `bind` instead of `route`. In Svel
 <div style="height: 600px" use:graftApp={{ host, appId: "com.acme.products", keepAlive: true, bind: { path: "/products", adapter } }} />
 ```
 
-The element gets `data-state`; `params` and `route` changes go to the instance; another `appId` or `instanceId` is another instance; removing the element ends it (`keepAlive`: hibernates). Stores: `instanceOf(appIdOrInstanceId)`, `instanceState(instance)`; `onHostEvent(name, fn, opts)`.
+`autoHeight: true` (or `{ min, max }`) makes the frame as tall as the app's content. The element gets `data-state`; `params` and `route` changes go to the instance; another `appId` or `instanceId` is another instance; removing the element ends it (`keepAlive`: hibernates). Stores: `instanceOf(appIdOrInstanceId)`, `instanceState(instance)`; `onHostEvent(name, fn, opts)`.
 
 ### App
 

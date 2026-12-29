@@ -293,6 +293,19 @@ export class GraftApp {
     this.#notify("graft.app.route", route);
   }
 
+  /**
+   * Report the document's height for a host that sizes the frame to it (MountOptions.autoHeight). The runtime origin
+   * reports the height of <html> by itself; from the first call on, the app's reports are the only ones.
+   */
+  reportSize(height: number): void {
+    try {
+      (globalThis as { __graftContext?: { stopSize?(): void } }).__graftContext?.stopSize?.();
+    } catch {
+      // Not the runtime's script.
+    }
+    this.#notify("graft.app.size", height);
+  }
+
   /** Ask the host to end this instance. */
   exit(): void {
     this.#notify("graft.app.exit");

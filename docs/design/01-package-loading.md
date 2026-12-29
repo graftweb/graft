@@ -179,7 +179,7 @@ interface FileEntry {
 | /__graft/runtime.json | { "hosts": ["https://erp.example"] }：允许的 Host 源（"*" = 任意；"https://*.example.com" = 该域的所有子域，任意层级，不含 example.com 本身，scheme 与端口须相同，与 CSP frame-ancestors 的写法和含义一致） | 运行域服务器 |
 | /__graft/sdk/app.js | @graftweb/app 的 ESM 构建（无构建步骤的 App 直接 import） | 运行域服务器，按版本目录长缓存 |
 | /__graft/early.js | 早期错误捕获脚本（diagnostics.early） | 运行域服务器 |
-| /__graft/context.js | 早期主题与语言：读 frame 名中的上下文，设置 <html>（04 §SDK.4.1） | 运行域服务器 |
+| /__graft/context.js | 早期主题与语言：读 frame 名中的上下文，设置 <html>（04 §SDK.4.1）；autoHeight 时上报文档高度（04 §SDK.3.2） | 运行域服务器 |
 | /__graft/env.json | 虚拟资源：hostOrigins、appId、version、contentHash、runtimeVersion | SW 生成（App SDK 校验 welcome 用，02） |
 | 其他任意路径 | App 的文件 | SW（来自包缓存）；SW 不在时服务器 catch-all 返回加载器页 |
 
@@ -324,7 +324,7 @@ fetch(event):
 
 **早期错误捕获**（diagnostics.early，默认 false）：SW 在 HTML 响应的 <head> 起始处插入 <script src="/__graft/early.js"></script>。它是同源外部脚本，CSP 含 script-src 'self' 即可放行，不需要 hash；只有 App 的策略只认 nonce 或使用 'strict-dynamic'（'self' 被忽略）时才需额外处理——此时 SW 给插入的标签加上该文档 CSP 中的 nonce（SW 生成 HTML 响应时可读到自己写入的 CSP），做不到时跳过注入并在诊断中说明。early.js 缓冲 error / unhandledrejection / 资源加载失败 / connect 之前的 console.error，用窗口级消息 postMessage({graft:"diag",...}, hostOrigin) 发给 Host（02 §3.1：窗口级消息只有 hello 与 diag；Host 只接受来自已知实例窗口 + 源的 diag，仅作诊断，不建立 Channel）；App SDK connect 后接管并补发缓冲。diagnostics.errors / console 由 App SDK 在 connect 后捕获（04 §SDK.7.5），不改写 HTML。early 默认关闭；除下面的 context.js 与 07 的 history.js 外不做通用的 HTML 重写降级（v1 也不做 importMap 注入）。
 
-**早期主题与语言**（始终开启）：SW 在每个 HTML 响应的 <head> 起始处、history.js 与 early.js 之前插入 <script src="/__graft/context.js"></script>，加载器页 /__graft/init 也直接引用它。它读取 Host 写在 frame 名里的上下文（只有 theme.mode 与 BCP 47 形状、≤ 35 字符的 locale，04 §SDK.4.1），在首帧前给 <html> 设置 data-graft-theme、data-graft-locale，并以零特异性的 :where(:root){color-scheme:…} 规则设置配色方案（App 自己的 color-scheme 仍然优先）；App SDK 在 connect 后与每次 context 事件时调用 globalThis.__graftContext.apply(context) 保持一致。注入与 early/history 同一次改写、同一套 CSP 判定，唯一不同：只有它需要注入、而文档 CSP 需要 nonce 才能放行时，**不注入**（不为它单独生成 nonce、不让响应变成 no-store）。因此只认 nonce 或使用 'strict-dynamic' 的 App 拿不到早期主题，要等 SDK connect 后补上。ETag 带 -c 后缀，旧缓存的未注入版本不会被复用。
+**早期主题与语言**（始终开启）：SW 在每个 HTML 响应的 <head> 起始处、history.js 与 early.js 之前插入 <script src="/__graft/context.js"></script>，加载器页 /__graft/init 也直接引用它。它读取 Host 写在 frame 名里的上下文（只有 theme.mode 与 BCP 47 形状、≤ 35 字符的 locale，04 §SDK.4.1），在首帧前给 <html> 设置 data-graft-theme、data-graft-locale，并以零特异性的 :where(:root){color-scheme:…} 规则设置配色方案（App 自己的 color-scheme 仍然优先）；App SDK 在 connect 后与每次 context 事件时调用 globalThis.__graftContext.apply(context) 保持一致。注入与 early/history 同一次改写、同一套 CSP 判定，唯一不同：只有它需要注入、而文档 CSP 需要 nonce 才能放行时，**不注入**（不为它单独生成 nonce、不让响应变成 no-store）。因此只认 nonce 或使用 'strict-dynamic' 的 App 拿不到早期主题，要等 SDK connect 后补上。ETag 带 -c 后缀，旧缓存的未注入版本不会被复用。frame 名的 ctx 含 "size":true 时（MountOptions.autoHeight），context.js 还用 ResizeObserver 观察 <html> 的高度，变化时以窗口级消息 {graft:"size", height} 发给父窗口（04 §SDK.3.2）。
 
 实现：early.js 约 1.3 KB，缓冲最多 200 条、每 200 ms 合并为一条 diag 消息，目标源取 location.ancestorOrigins[0]（须在 env.json 的 hostOrigins 中）或唯一的 hostOrigin；30 秒后或 App SDK 调用 globalThis.__graftEarly.stop()（返回尚未发送的条目）后停止。SW 改写 HTML 时读取字节而不是 Blob.text()：WebKit 的 worker 脚本读不了 Cache 中 Blob 的切片（NotFoundError），作为响应体返回则没有问题。
 

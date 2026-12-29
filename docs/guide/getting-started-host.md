@@ -87,6 +87,8 @@ console.log(await inst.call("hello.ping"));            // calls wait until the a
 
 To give the app's routes host URLs, so that back and forward, reloads and links reach them, bind it: `host.mount("com.acme.products", el, { bind: { path: "/products" } })` or `{ bind: { param: "panel" } }`; see [Route binding](route-binding.md).
 
+For a widget or a card that is as tall as its content, mount it with `autoHeight`: `host.mount(id, el, { autoHeight: { min: 80, max: 800 } })`. The runtime origin reports the height of the app's `<html>` (or the app calls `app.reportSize(h)`), and the host sets the iframe's height, within `min` and `max`, at most every 50 ms. The container should not have a fixed height then.
+
 `mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
 
 Some browser settings block the runtime origin in frames (Firefox blocking all third-party cookies): the instance then fails with `E_RUNTIME_UNSUPPORTED`. `host.checkRuntime()` finds out before the user opens an app, and `host.openTab(appId)`, from a click, runs an app the host trusts in a tab of its own; see [When the browser blocks the runtime origin](runtime-unsupported.md).

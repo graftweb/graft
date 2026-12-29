@@ -18,7 +18,7 @@ export function Erp() {
         fallback={<Skeleton />}              // until the app is ready
         errorFallback={(error, retry) => <Failed error={error} onRetry={retry} />}
         autoRestart={1}
-        style={{ height: 600 }}
+        style={{ height: 600 }}              // or autoHeight={{ max: 800 }}: as tall as the app's content
       />
     </GraftHostProvider>
   );
@@ -85,4 +85,4 @@ function App() {
 </script>
 ```
 
-Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash` and the others listed there, or `history="isolated"`; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). `title`, `frame-class` and `frame-style` (CSS declarations) go to the iframe and follow changes; the iframe is in the element's shadow root, so page styles do not reach it: use `frame-style`, or adopt a style sheet into `element.shadowRoot` for `frame-class`. Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
+Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash` and the others listed there, or `history="isolated"`; `auto-height` (with `auto-height-min` and `auto-height-max`) sizes the frame to the app's content; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). `title`, `frame-class` and `frame-style` (CSS declarations) go to the iframe and follow changes; the iframe is in the element's shadow root, so page styles do not reach it: use `frame-style`, or adopt a style sheet into `element.shadowRoot` for `frame-class`. Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.

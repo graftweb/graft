@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 
 type Full = {
   install(files: Record<string, string>): Promise<{ appId: string; version: string }>;
-  mount(appId: string, o?: { route?: string }): Promise<{ id: string; frameId: string; state: string }>;
+  mount(appId: string, o?: { route?: string; autoHeight?: boolean | { min?: number; max?: number } }): Promise<{ id: string; frameId: string; state: string }>;
   call(id: string, method: string, ...args: unknown[]): Promise<unknown>;
   hibernate(id: string): Promise<string>;
   resume(id: string): Promise<{ state: string; src: string }>;
@@ -92,6 +92,30 @@ test("hibernate and resume reopen the app directly", async ({ page }) => {
   expect(r.state).toBe("ready");
   expect(r.src).not.toContain("/__graft/init");
   expect(await page.evaluate((id) => fullTest.call(id, "s.ping"), m.id)).toBe("pong");
+});
+
+test("autoHeight: the frame follows the document's height, within max; app.reportSize takes over", async ({ page }) => {
+  await open(page);
+  await page.evaluate((f) => fullTest.install(f), sdkApp("com.e2e.card", "1.0.0", [
+    "document.body.insertAdjacentHTML('beforeend', '<div id=\"box\" style=\"height:300px\"></div>');",
+    "const app = await connect();",
+    "const height = () => Math.ceil(document.documentElement.getBoundingClientRect().height);",
+    "app.expose('card.grow', (px) => { document.getElementById('box').style.height = px + 'px'; return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(height())))); });",
+    "app.expose('card.report', (px) => app.reportSize(px));",
+    "app.ready();",
+  ].join("\n")));
+  const m = await page.evaluate(() => fullTest.mount("com.e2e.card", { autoHeight: { max: 900 } }));
+  const frameHeight = () => page.evaluate((id) => document.getElementById(id)!.getBoundingClientRect().height, m.frameId);
+  const grown = (await page.evaluate((id) => fullTest.call(id, "card.grow", 500), m.id)) as number;
+  await expect.poll(frameHeight).toBe(grown);
+  await page.evaluate((id) => fullTest.call(id, "card.grow", 2000), m.id);
+  await expect.poll(frameHeight).toBe(900);
+  await page.evaluate((id) => fullTest.call(id, "card.report", 420), m.id);
+  await expect.poll(frameHeight).toBe(420);
+  // The document's own reports have stopped.
+  await page.evaluate((id) => fullTest.call(id, "card.grow", 100), m.id);
+  await page.waitForTimeout(200);
+  expect(await frameHeight()).toBe(420);
 });
 
 test("an app checks the arguments of its contract methods, with a chunk only such apps load", async ({ page }) => {

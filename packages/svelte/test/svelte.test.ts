@@ -49,6 +49,12 @@ describe("use:graftApp", () => {
     action.destroy();
   });
 
+  test("autoHeight goes to mount", () => {
+    const host = new FakeHost();
+    graftApp(document.createElement("div"), { host: asHost(host), appId: "a", autoHeight: { max: 400 } });
+    expect(host.mounts[0]!.opts).toMatchObject({ autoHeight: { max: 400 } });
+  });
+
   test("keepAlive hibernates; a new appId is a new instance; autoRestart then onCrash", async () => {
     const host = new FakeHost();
     const node = document.createElement("div");

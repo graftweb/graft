@@ -21,6 +21,7 @@ import {
 import {
   createHost,
   type AppInstance,
+  type AutoHeight,
   type CreateHostOptions,
   type EventContext,
   type ExposeOptions,
@@ -164,7 +165,8 @@ const parting = new Map<AppInstance, ReturnType<typeof setTimeout>>();
  * Props: appId, params (a change goes to the app), route (controlled), bind (a host path or query parameter the
  * app's routes are bound to, while mounted; not with route), history ("isolated"), keepAlive, instanceId,
  * version, autoRestart, title, frame ({ className, style } of the iframe itself; a change applies to the current
- * frame and to later ones). Events: ready, state-change, route-change, app-error.
+ * frame and to later ones), autoHeight (true or { min, max }: the frame follows the app's height; read at mount).
+ * Events: ready, state-change, route-change, app-error.
  * Slots: fallback (until ready), error({ error, retry }).
  */
 export const GraftApp = defineComponent({
@@ -181,6 +183,7 @@ export const GraftApp = defineComponent({
     autoRestart: { type: Number, default: 0 },
     title: { type: String, default: undefined },
     frame: { type: Object as PropType<{ className?: string; style?: Record<string, string> }>, default: undefined },
+    autoHeight: { type: [Boolean, Object] as PropType<boolean | AutoHeight>, default: undefined },
   },
   emits: {
     ready: (_i: AppInstance) => true,
@@ -223,6 +226,7 @@ export const GraftApp = defineComponent({
         if (props.version !== undefined) opts.version = props.version;
         if (props.bind) opts.bind = props.bind;
         if (props.history) opts.history = props.history;
+        if (props.autoHeight) opts.autoHeight = props.autoHeight;
         opts.frame = frameOf(props);
         inst = host.mount(props.appId, el, opts);
         restarts = 0;

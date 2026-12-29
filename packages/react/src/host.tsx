@@ -14,6 +14,7 @@ import {
 import {
   createHost,
   type AppInstance,
+  type AutoHeight,
   type CreateHostOptions,
   type EventContext,
   type ExposeOptions,
@@ -171,6 +172,8 @@ export interface GraftAppProps {
   onStateChange?: (state: InstanceState, instance: AppInstance) => void;
   onAppError?: (error: { message: string; stack?: string }, instance: AppInstance) => void;
   title?: string;
+  /** Size the frame to the app's height, within { min, max } (MountOptions.autoHeight). Read at mount. */
+  autoHeight?: boolean | AutoHeight;
   /** The root element's class and style; frame for the app's iframe itself. */
   className?: string;
   style?: CSSProperties;
@@ -254,6 +257,7 @@ export function GraftApp(props: GraftAppProps): ReactNode {
       if (props.version !== undefined) opts.version = props.version;
       if (props.bind) opts.bind = props.bind;
       if (props.history) opts.history = props.history;
+      if (props.autoHeight) opts.autoHeight = props.autoHeight;
       opts.frame = frameOf(props);
       inst = host.mount(props.appId, el, opts);
       instanceRef.current = inst;

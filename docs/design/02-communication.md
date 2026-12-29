@@ -69,7 +69,7 @@ sequenceDiagram
 - App 页面的 hello 携带 env.json 中的 contentHash，Host 与期望版本不符时按增量更新流程处理（01 §5.5）。
 - 身份**只**由"哪个 iframe 窗口 + 哪个源"决定，Host 在创建 iframe 时就把 instanceId→appId 绑定好（appId 来自 Host 自己的包注册表），从不采信消息内容中的身份。
 - 同一页面中 App 自己嵌套的子 iframe（如第三方广告）发来的 hello，因 e.source 不匹配而被忽略。
-- **窗口级消息只有三种**：hello（建立 Channel）、diag（运行域的 early.js 在 SDK 连接前用 postMessage({graft:"diag", …}, hostOrigin) 上报早期错误）与 history（路由绑定的历史 shim 与 Host 之间的消息，07 §7）。Host 对 diag 与 history 做与 hello 相同的 e.source + e.origin 校验；diag 的内容只作诊断展示（instance.on("error")），history 只交给该实例的绑定；两者都不建立 Channel、不作身份依据、限速限长；其余 graft 窗口消息一律丢弃。之后的所有通信都走 MessagePort。
+- **窗口级消息只有四种**：hello（建立 Channel）、diag（运行域的 early.js 在 SDK 连接前用 postMessage({graft:"diag", …}, hostOrigin) 上报早期错误）、history（路由绑定的历史 shim 与 Host 之间的消息，07 §7）与 size（运行域的 context.js 上报文档高度，仅限 MountOptions.autoHeight，04 §SDK.3.2）。Host 对 diag、history 与 size 做与 hello 相同的 e.source + e.origin 校验；diag 的内容只作诊断展示（instance.on("error")），history 只交给该实例的绑定，size 只用来设置该实例 iframe 的高度（裁剪、限速）；它们都不建立 Channel、不作身份依据、限速限长；其余 graft 窗口消息一律丢弃。之后的所有通信都走 MessagePort。
 - **新标签页模式**（01 §10.4）：实例的"窗口"是 Host 用 window.open 得到的 WindowProxy 而非 iframe.contentWindow。Host 以该 WindowProxy 做 e.source 校验；文档侧校验 welcome 时用 e.source === window.opener（opener 存在且无 iframe 父级时）。本章其余处所说"iframe 窗口"均指"Host 为该实例创建的 iframe 或窗口"。
 - 版本协商：hello 携带支持的协议主版本区间 v:[min,max]，Host 选定版本写入 welcome；不兼容时 welcome 带 error，App SDK 抛 E_PROTOCOL_VERSION。caps 列出可选能力（batch、native-streams、…）。
 - role："loader"（运行域的 init 加载器页）或 "app"。loader 的 Channel 上只开放 Host 内置的 graft.boot.* 方法组（status / index / want / ready / error 与 blob 流，见 01 §5.3），不参与 App 方法表与事件，避免加载器被当作 App。

@@ -52,6 +52,12 @@ describe("<GraftApp>", () => {
     expect(only(host).calls).toContain("terminate");
   });
 
+  test("autoHeight goes to mount", () => {
+    const host = new FakeHost();
+    withHost(host, <GraftApp appId="a" autoHeight={{ min: 80, max: 600 }} />);
+    expect(host.mounts[0]!.opts).toMatchObject({ autoHeight: { min: 80, max: 600 } });
+  });
+
   test("keepAlive hibernates on unmount and resumes the same instance on mount", async () => {
     const host = new FakeHost();
     const r = withHost(host, <GraftApp appId="a" keepAlive />);

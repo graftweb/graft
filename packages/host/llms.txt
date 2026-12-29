@@ -24,7 +24,7 @@
 
 ## Run apps
 
-- `const inst = host.mount(appId, container, { params?, route?, version?, keepAlive?, instanceId?, frame? })`: returns at once, loads in the background. `host.launch(appId, opts)`: without a container (a background app). `host.instances`: the running ones.
+- `const inst = host.mount(appId, container, { params?, route?, version?, keepAlive?, instanceId?, frame?, autoHeight? })` (`autoHeight: true | { min?, max? }`: the iframe as tall as the app's content): returns at once, loads in the background. `host.launch(appId, opts)`: without a container (a background app). `host.instances`: the running ones.
 - An instance: `await inst.ready`, `inst.state` (loading, booting, ready, hibernated, crashed, terminated), `inst.on("state" | "error" | "navigate" | "title" | <app event>, fn)`, `call`, `remote`, `emit`, `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)`, `terminate()`.
 - `policy.maxLiveInstances` (8; 3 on small devices): above it the least recently used background instances hibernate (the app saves a snapshot in onSuspend); the next call or resume() brings them back. keepAlive instances are spared. `host.prewarm(appIds)` loads ahead of time.
 

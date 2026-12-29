@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:eab6ab45cf1c -->
+<!-- source: ../04-sdk.md sha256:e85b09925ca2 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -109,6 +109,8 @@ interface GraftHost extends Endpoint<"host"> {
 interface MountOptions extends LaunchOptions {
   /** The iframe's className / style / title (accessibility); fills the container by default */
   frame?: { className?: string; style?: Record<string, string>; title?: string };
+  /** The iframe's height follows the app document's, within [min, max] (1 and 100000 CSS pixels by default); read at mount */
+  autoHeight?: boolean | { min?: number; max?: number };
   /** Shown during the first load (none by default; the React binding has a fallback prop) */
   placeholder?: HTMLElement;
 }
@@ -124,6 +126,8 @@ interface LaunchOptions {
   signal?: AbortSignal;          // aborting the start = terminate
 }
 ```
+
+**Content height (autoHeight)**: dashboard widgets and embedded cards take the height of their content. The host adds `"size":true` to the ctx of the frame name; the runtime origin's context.js (01 §3.5) then watches `<html>` with a ResizeObserver and, at most once a frame and when the height (rounded up) changed, reports it with a window-level message `postMessage({graft:"size", height}, parent origin)` (the parent's origin from location.ancestorOrigins, or else the runtime's hostOrigins, 02 §3.1). An app can also report it itself with `app.reportSize(h)` (over the Channel, `graft.app.size`); from then on context.js reports nothing, for layouts whose height is not that of `<html>`. The host takes reports only from the instance's window and origin, clamps them to [min, max] and limits the rate (the iframe's `height` changes at most once every 50 ms; the last report in between applies when the interval is over); the new iframe of a resumed instance keeps the last height. min is at least 1: browsers do not render an iframe with no area, and its document could not report growing again. An app's own `html, body { height: 100% }` makes the height grow only (the document's height follows the iframe's). Apps that do not get context.js (01 §3.5) can only use `app.reportSize`. React `<GraftApp autoHeight>`, Vue `:auto-height`, Svelte `autoHeight`, `<graft-app auto-height auto-height-min auto-height-max>`.
 
 ### SDK.3.3 The app registry
 
@@ -368,6 +372,7 @@ interface GraftApp extends Endpoint<AppId> {
   setSnapshot(data: JsonValue): void;           // a small state (≤ 64 KB) the host keeps while hibernated and hands back on resume
   setTitle(title: string): void;                // the host can show it as a tab/window title
   reportRoute(route: string): void;             // an SPA route change (router adapters call it automatically)
+  reportSize(height: number): void;             // the document's height, for autoHeight (§SDK.3.2); the runtime origin's own reports stop
   exit(): void;
 }
 

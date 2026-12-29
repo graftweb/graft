@@ -54,6 +54,13 @@ describe("<GraftApp>", () => {
     w.unmount();
   });
 
+  test("autoHeight goes to mount", async () => {
+    const host = new FakeHost();
+    withHost(host, () => h(GraftApp, { appId: "a", autoHeight: true }));
+    await nextTick();
+    expect(host.mounts[0]!.opts).toMatchObject({ autoHeight: true });
+  });
+
   test("unmount ends the instance after a tick; keepAlive hibernates and resumes the same instance", async () => {
     const host = new FakeHost();
     const w = withHost(host, () => h(GraftApp, { appId: "a" }));

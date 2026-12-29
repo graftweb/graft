@@ -64,7 +64,8 @@ export interface GraftAppElementEvents {
  * params (JSON); route binding (docs/design/07): bind-path or bind-param, with bind-host-params (comma separated),
  * bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-host-navigation, bind-allow-leave,
  * bind-title (route is ignored while bound), and history="isolated"; the iframe's title, frame-class and frame-style
- * (CSS declarations; the frame is in the element's shadow root, so a class needs styles adopted there). element.adapter sets the host history adapter (default historyAdapter()).
+ * (CSS declarations; the frame is in the element's shadow root, so a class needs styles adopted there); auto-height sizes
+ * the frame to the app's height, within auto-height-min and auto-height-max (read at mount). element.adapter sets the host history adapter (default historyAdapter()).
  * Removing the element ends the instance (keep-alive: hibernates it) and its binding; moving it keeps both.
  * element.instance is the AppInstance.
  */
@@ -187,6 +188,12 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
       const version = this.getAttribute("version");
       if (version) opts.version = version;
       if (this.hasAttribute("keep-alive")) opts.keepAlive = true;
+      if (this.hasAttribute("auto-height")) {
+        const n = (a: string) => (this.hasAttribute(a) ? Number(this.getAttribute(a)) : undefined);
+        const min = n("auto-height-min");
+        const max = n("auto-height-max");
+        opts.autoHeight = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
+      }
       let inst: AppInstance;
       try {
         inst = host.mount(appId, this.#box, opts);
