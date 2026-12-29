@@ -1,4 +1,4 @@
-<!-- source: ../02-communication.md sha256:4da700a8b857 -->
+<!-- source: ../02-communication.md sha256:d10a699f4417 -->
 > English translation of [02-communication.md](../02-communication.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 02 · Communication: transport, methods, events and security
@@ -423,8 +423,8 @@ createHost({
     defaultMethodAccess: "host-only" | "open", // methods without allow: host-only by default (callable only by the host; other instances of the same appId too)
     defaultEventAccess: "open" | "host-only",  // fire-and-forget events without a declared allow: open by default
     defaultWaitableEventAccess: "host-only" | "open", // awaitable/cancelable events without a declared allow: only the host can subscribe by default
-    canCall?(caller, target, method): boolean, // for example combined with the permissions declared in the manifest
-    canSubscribe?(subscriber, source, event): boolean,
+    canCall?(caller, target, method): boolean | Promise<boolean>, // for example combined with the permissions declared in the manifest; a promise holds the call within its deadline
+    canSubscribe?(subscriber, source, event): boolean, // synchronous: asked on every delivery
     wildcardSource: boolean,                  // whether from:"*" subscriptions are allowed
     maxTimeoutMs: 120_000,
     onDemand?(appId): boolean | Promise<boolean>, // whether to start a target that is not running on demand (§5.4)
@@ -432,6 +432,8 @@ createHost({
   },
 });
 ~~~
+
+The policy predicates fail on the safe side: `canCall` and `canSubscribe` allow on true and refuse on false; any other answer (undefined, a string, an object) refuses too and is logged as an error (once per predicate). `canCall` may answer with a promise (to ask a server, or the user): the router holds the call until it settles. The wait counts against the call's deadline (E_TIMEOUT past it, E_ABORTED when the call is cancelled), a rejected promise fails the call with its error, and the target method gets what time is left. Capability descriptions (`graft.describe`) are synchronous: a method for which `canCall` answers with a promise is left out. `canSubscribe` must answer synchronously, since it is asked on every event delivery; a promise refuses.
 
 The method/event declarations in graft.json (exports, 01 §2.4) let the host know an app's exposed surface before it runs, and show/approve it at install time accordingly (for example an AI-generated app requesting to call erp.orders.*).
 

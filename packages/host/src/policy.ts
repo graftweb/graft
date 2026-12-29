@@ -18,7 +18,15 @@ export interface HostPolicy {
   /** Hidden page for this long: hibernate every background instance that is not keepAlive. */
   hiddenHibernateMs?: number;
   suspendTimeoutMs?: number;
-  canCall?: (caller: Source, target: Target, method: string) => boolean;
+  /**
+   * Whether caller may call method of target, above allow lists and exports. It may answer with a promise: the call
+   * waits for it within its deadline (E_TIMEOUT past it). Anything but true or false refuses the call and is logged.
+   */
+  canCall?: (caller: Source, target: Target, method: string) => boolean | Promise<boolean>;
+  /**
+   * Whether subscriber may receive event from source. Synchronous, because it is asked on every delivery: anything
+   * but true or false, a promise included, refuses and is logged.
+   */
   canSubscribe?: (subscriber: Source, source: Source | AppId, event: string) => boolean;
   /**
    * What to grant of what a manifest asks for (docs/design/01 §2.4), at every install and publish of a version;

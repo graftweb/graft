@@ -54,6 +54,16 @@ createHost({
 });
 ```
 
+`canCall` and `canSubscribe` must answer `true` or `false`: anything else refuses and is logged as an error. `canCall` may also return a promise, for a decision that needs a server or the user: the call waits for it within its deadline (`E_TIMEOUT` past it), and the method gets the time left. Methods it answers with a promise for are left out of `graft.describe`, which is synchronous. `canSubscribe` is asked on every event delivery, so it must answer synchronously; a promise refuses.
+
+```ts
+createHost({
+  policy: {
+    canCall: async (caller, target, method) => method.startsWith("erp.admin.") ? await isAdmin(caller.appId) : true,
+  },
+});
+```
+
 `runtime.sandbox` and `runtime.allow` are upper bounds: a frame gets what its grant gives and the host lists.
 
 An app in a tab of its own (`host.openTab`, for browsers that block the runtime origin in frames) has no frame, so none of the sandbox applies, and it can navigate the host page away through `window.opener`. Only the apps `policy.tabMode` lists may open in a tab; see [When the browser blocks the runtime origin](runtime-unsupported.md).

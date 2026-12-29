@@ -420,8 +420,8 @@ createHost({
     defaultMethodAccess: "host-only" | "open", // 未设 allow 的方法：默认 host-only（仅 Host 可调；同 appId 的其他实例也可）
     defaultEventAccess: "open" | "host-only",  // 未声明 allow 的 fire-and-forget 事件：默认 open
     defaultWaitableEventAccess: "host-only" | "open", // 未声明 allow 的可等待/可取消事件：默认仅 Host 可订阅
-    canCall?(caller, target, method): boolean, // 例如结合清单中的权限声明
-    canSubscribe?(subscriber, source, event): boolean,
+    canCall?(caller, target, method): boolean | Promise<boolean>, // 例如结合清单中的权限声明；Promise 时调用挂起等待裁决，计入调用的 deadline
+    canSubscribe?(subscriber, source, event): boolean, // 同步：每次投递都会询问
     wildcardSource: boolean,                  // 是否允许 from:"*" 订阅
     maxTimeoutMs: 120_000,
     onDemand?(appId): boolean | Promise<boolean>, // 目标未运行时是否按需启动（§5.4）
@@ -429,6 +429,8 @@ createHost({
   },
 });
 ~~~
+
+策略谓词失败于安全一侧：`canCall`、`canSubscribe` 返回 true 放行、false 拒绝，返回其他任何值（undefined、字符串、对象）都按拒绝处理，并记一条 error 日志（每个谓词一次）。`canCall` 可以返回 Promise（例如要查服务器或弹窗），Router 挂起这次调用等它落定；等待时间计入调用的 deadline，超时为 E_TIMEOUT，被取消为 E_ABORTED，Promise 被拒绝则这次调用以该错误失败；剩余时间才交给目标方法。能力描述（`graft.describe`）是同步的：`canCall` 对某个方法返回 Promise 时，该方法不列出。`canSubscribe` 必须同步回答，因为每次事件投递都会询问；返回 Promise 按拒绝处理。
 
 graft.json 中的方法/事件声明（exports，01 §2.4）可让 Host 在 App 运行前就知道其暴露面，并据此在安装时展示/审批（例如 AI 生成的 App 申请调用 erp.orders.*）。
 

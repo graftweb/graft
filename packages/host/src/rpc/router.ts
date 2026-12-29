@@ -80,8 +80,15 @@ export interface RouterPolicy {
   defaultEventAccess?: "open" | "host-only";
   /** Awaited or cancelable app events without allow: "host-only" (default) or "open". */
   defaultWaitableEventAccess?: "host-only" | "open";
-  canCall?(caller: Source, target: Target, method: string): boolean;
-  /** source: "host" or the emitting appId. */
+  /**
+   * Whether caller may call method of target. A promise holds the call until it settles, within the call's deadline.
+   * Anything but true or false (or a promise of one) refuses the call.
+   */
+  canCall?(caller: Source, target: Target, method: string): boolean | Promise<boolean>;
+  /**
+   * source: "host" or the emitting appId. Synchronous: it is asked on every delivery. Anything but true or false,
+   * a promise included, refuses.
+   */
   canSubscribe?(subscriber: Source, source: string, event: string): boolean;
   /** Whether subscriptions with from "*" are allowed (default true). */
   wildcardSource?: boolean;
@@ -123,6 +130,7 @@ export interface RouterLimits {
 export interface Logger {
   debug?(message: string, data?: unknown): void;
   warn?(message: string, data?: unknown): void;
+  error?(message: string, data?: unknown): void;
 }
 
 export interface RouterOptions {
@@ -442,6 +450,10 @@ function abortError(signal: AbortSignal): GraftError {
   return r instanceof GraftError ? r : new GraftError("E_ABORTED", r instanceof Error ? r.message : "aborted");
 }
 
+function isThenable(v: unknown): v is PromiseLike<unknown> {
+  return (typeof v === "object" || typeof v === "function") && v !== null && typeof (v as { then?: unknown }).then === "function";
+}
+
 function graftError(e: unknown): GraftError {
   return e instanceof GraftError ? e : fromWireError(toWireError(e));
 }
@@ -492,6 +504,7 @@ export class Router {
   private rxSecond = 0;
   private rxCount = 0;
   private rxLast = 0;
+  private readonly badVerdicts = new Set<string>();
 
   constructor(private readonly options: RouterOptions) {
     this.policy = options.policy ?? {};
@@ -1023,6 +1036,8 @@ export class Router {
     const timeoutMs = this.effectiveTimeout(options.timeoutMs);
     const started = Date.now();
     const remaining = () => (timeoutMs > 0 ? Math.max(1, timeoutMs - (Date.now() - started)) : 0);
+    /** Time left before the deadline, 0 or less once it passed; Infinity without one. */
+    const left = () => (timeoutMs > 0 ? timeoutMs - (Date.now() - started) : Infinity);
     const signal = options.signal;
     if (signal?.aborted) throw abortError(signal);
 
@@ -1032,9 +1047,9 @@ export class Router {
       if (!hm || !!hm.opts.loader !== loaderCall) throw this.notFound(method);
       if (caller.kind === "app") {
         if (hm.opts.allow !== undefined && !matchAccess(hm.opts.allow, caller)) throw this.denied(caller, method, `'${caller.appId}' may not call '${method}'`);
-        if (this.policy.canCall?.(caller, "host", method) === false) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
+        if (!(await this.policyAllowsCall(caller, "host", method, left, signal))) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
       }
-      return this.runHostMethod(hm, caller, args, timeoutMs, signal, options.callerVersion, options.streams);
+      return this.runHostMethod(hm, caller, args, remaining(), signal, options.callerVersion, options.streams);
     }
 
     if (options.role === "loader") throw this.notFound(method);
@@ -1045,7 +1060,7 @@ export class Router {
       const allowed = meta.allow !== undefined ? matchAccess(meta.allow, caller) : this.policy.defaultMethodAccess === "open";
       if (!allowed) throw this.denied(caller, method, `'${ch.inst.appId}' does not let '${caller.appId}' call '${method}'`);
     }
-    if (caller.kind === "app" && this.policy.canCall?.(caller, { app: ch.inst.appId, instance: ch.inst.id }, method) === false) {
+    if (caller.kind === "app" && !(await this.policyAllowsCall(caller, { app: ch.inst.appId, instance: ch.inst.id }, method, left, signal))) {
       throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
     }
     if (caller.kind === "host") {
@@ -1055,6 +1070,50 @@ export class Router {
       return { v: decodeStreams(r.v, { set: ch.streams }), xs: r.xs };
     }
     return this.deliverCall(ch, caller, method, args, xs, remaining(), signal, options.callerVersion);
+  }
+
+  /**
+   * policy.canCall for one call. A promise holds the call until it settles, bounded by the call's deadline and
+   * signal; an answer that is not a boolean refuses (fail closed).
+   */
+  private async policyAllowsCall(caller: Source, target: Target, method: string, left: () => number, signal: AbortSignal | undefined): Promise<boolean> {
+    const canCall = this.policy.canCall;
+    if (!canCall) return true;
+    let verdict: unknown = canCall.call(this.policy, caller, target, method);
+    if (isThenable(verdict)) verdict = await this.withinDeadline(verdict, left(), signal, `the policy's decision on '${method}' timed out`);
+    return this.verdict("canCall", verdict);
+  }
+
+  /** A policy predicate's answer: true allows, false refuses, anything else refuses and is logged (once per predicate). */
+  private verdict(predicate: "canCall" | "canSubscribe", value: unknown): boolean {
+    if (typeof value === "boolean") return value;
+    if (!this.badVerdicts.has(predicate)) {
+      this.badVerdicts.add(predicate);
+      const why = isThenable(value) ? "a promise (canSubscribe must answer synchronously)" : `${value === null ? "null" : typeof value}`;
+      const log = this.logger.error ?? this.logger.warn;
+      log?.call(this.logger, `policy.${predicate} returned ${why} instead of a boolean; refusing`);
+    }
+    return false;
+  }
+
+  /** p, unless the deadline passes first (leftMs: 0 or less once it passed, Infinity without one) or signal aborts. */
+  private withinDeadline<T>(p: PromiseLike<T>, leftMs: number, signal: AbortSignal | undefined, message: string): Promise<T> {
+    if (signal?.aborted) return Promise.reject(abortError(signal));
+    if (!(leftMs > 0)) return Promise.reject(new GraftError("E_TIMEOUT", message));
+    return new Promise<T>((resolve, reject) => {
+      const timer = leftMs !== Infinity ? setTimeout(() => done(() => reject(new GraftError("E_TIMEOUT", message))), leftMs) : undefined;
+      const onAbort = () => done(() => reject(abortError(signal!)));
+      const done = (settle: () => void) => {
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        settle();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      p.then(
+        (v) => done(() => resolve(v)),
+        (e) => done(() => reject(e)),
+      );
+    });
   }
 
   private async findOrWait(appId: string, instanceId: string | undefined, method: string, waitMs: number | undefined, remaining: () => number, signal?: AbortSignal): Promise<Channel> {
@@ -1344,7 +1403,11 @@ export class Router {
   /** Whether subscriber may receive event name from emitter (docs/design/02 §6.4, §7.3). */
   private mayReceive(subscriber: Source, emitter: Source, name: string, waitable: boolean, decl: EventMeta | undefined): boolean {
     if (subscriber.kind === "host") return true;
-    if (this.policy.canSubscribe?.(subscriber, emitter.kind === "host" ? "host" : emitter.appId, name) === false) return false;
+    if (this.policy.canSubscribe) {
+      const verdict: unknown = this.policy.canSubscribe(subscriber, emitter.kind === "host" ? "host" : emitter.appId, name);
+      if (isThenable(verdict)) verdict.then(undefined, () => {});
+      if (!this.verdict("canSubscribe", verdict)) return false;
+    }
     if (emitter.kind === "host") {
       const def = this.hostEvents.get(name);
       return def?.allow === undefined || matchAccess(def.allow, subscriber);
@@ -1708,7 +1771,14 @@ export class Router {
       if (caller.kind === "host") return true;
       if (appId !== undefined && caller.appId === appId) return true;
       const allowed = allow !== undefined ? matchAccess(allow, caller) : appId === undefined || this.policy.defaultMethodAccess === "open";
-      return allowed && this.policy.canCall?.(caller, target, method) !== false;
+      if (!allowed || !this.policy.canCall) return allowed;
+      // An answer that takes a promise is not known here: such methods are left out, as refused ones are.
+      const verdict: unknown = this.policy.canCall(caller, target, method);
+      if (isThenable(verdict)) {
+        verdict.then(undefined, () => {});
+        return false;
+      }
+      return this.verdict("canCall", verdict);
     };
     const method = (name: string, doc: { description?: string; schema?: MethodSchema; allow?: AccessList }): DescribedMethod => {
       const m: DescribedMethod = { name };
