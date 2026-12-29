@@ -63,7 +63,7 @@ The binding code is a chunk of its own, loaded the first time a page binds. So `
 | `adapter` | how the binding reaches the host's router (below) | `historyAdapter()` |
 | `fallback` | when the app's documents have no history script (an older runtime origin, a blocking CSP): `"mirror"`, the host URL follows the routes the app reports, by replacing the current entry; `"refuse"`, the binding fails | `"mirror"` |
 | `allowLeave` | let the app's `history.back()` / `go(-n)` go past the entries this page's bindings made | `false` |
-| `title` | mirror the app's document title into the host's | `false` |
+| `title` | mirror the app's document title into the host's (`document.title`, as the history shim reports it, or `app.setTitle`) | `false` |
 | `filter(route)` | return `false` to refuse an app route for the host URL | |
 | `hostNavigation` | how the host's own navigations (`instance.navigate`, a host link or the host's router going to a URL of the binding) reach the app: `"pop"`, a `popstate` event in place; `"reload"`, the frame loads the route in place (`location.replace`, no history entry), and the app's router writes its own state for the entry. Next.js static exports and SvelteKit are handled without it (see Limits); use `"reload"` for an app whose router ignores a `popstate` whose state it did not write | `"pop"` |
 

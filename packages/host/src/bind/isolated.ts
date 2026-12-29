@@ -27,7 +27,7 @@ export class IsolatedHistory {
   }
 
   frameName(): string {
-    const seed: HistorySeed = { v: HISTORY_VERSION, route: this.#route(), i: 0, length: 1, host: this.#env.origin, mode: "isolated" };
+    const seed: HistorySeed = { v: HISTORY_VERSION, route: this.#route(), i: 0, length: 1, host: this.#env.origin, mode: "isolated", titles: true };
     return encodeFrameName(this.#inst.appId, seed) ?? encodeFrameName(this.#inst.appId)!;
   }
 
@@ -62,6 +62,7 @@ export class IsolatedHistory {
     if (!isHistoryAppMessage(data) || data.t === "go") return;
     if (cloneSizeOver([data], [], BINDING_LIMITS.messageBytes) !== undefined) return this.#count("too-large");
     this.#active = true;
+    if (data.t === "title") return this.#inst.reportTitle(data.title.slice(0, 500));
     this.#log.push({ at: this.#env.now(), dir: "in", t: data.t, route: data.route.slice(0, 200) });
     if (this.#log.length > 100) this.#log.shift();
     const route = canonicalRoute(data.route);

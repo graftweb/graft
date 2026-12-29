@@ -51,6 +51,7 @@ describe("history messages", () => {
     { graft: "history", t: "replace", route: "/c", ack: 1 },
     { graft: "history", t: "replace", route: "/c", real: true, ack: 1 },
     { graft: "history", t: "go", delta: -2, ack: 4 },
+    { graft: "history", t: "title", title: "Orders" },
   ];
   const badApp = [
     null, "history", { graft: "history" }, { graft: "diag", t: "push" },
@@ -63,6 +64,8 @@ describe("history messages", () => {
     { graft: "history", t: "replace", route: 5, ack: 0 },
     { graft: "history", t: "go", delta: 0, ack: 0 },
     { graft: "history", t: "go", delta: 1.5, ack: 0 },
+    { graft: "history", t: "title", title: 5 },
+    { graft: "history", t: "title" },
     { graft: "history", t: "pop", route: "/", i: 0, length: 1, seq: 1, cause: "traverse" },
   ];
   const host = [
@@ -96,6 +99,12 @@ describe("frame name seed", () => {
     const name = encodeFrameName("com.acme.app", seed)!;
     expect(name.startsWith("graft:com.acme.app\n")).toBe(true);
     expect(decodeFrameName(name)).toEqual({ appId: "com.acme.app", seed });
+  });
+  test("titles", () => {
+    const name = encodeFrameName("com.acme.app", { ...seed, titles: true })!;
+    expect(decodeFrameName(name)!.seed).toEqual({ ...seed, titles: true });
+    expect(decodeFrameName(encodeFrameName("com.acme.app", seed)!)!.seed).not.toHaveProperty("titles");
+    expect(decodeFrameName("graft:a\n" + JSON.stringify({ ...seed, titles: "yes" }))!.seed).toBeNull();
   });
   test("seq", () => {
     expect(decodeFrameName(encodeFrameName("a.b.c", { ...seed, seq: 7 })!)!.seed!.seq).toBe(7);

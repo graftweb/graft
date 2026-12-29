@@ -73,6 +73,7 @@ const api = {
     return b ? { key: b.key, mode: b.mode, route: b.route } : null;
   },
   route: (n: number) => instances[n]!.route,
+  title: (n: number) => instances[n]!.title,
   state: (n: number) => instances[n]!.state,
   async hibernate(n: number) { await instances[n]!.hibernate(); return instances[n]!.state; },
   async resume(n: number) { await instances[n]!.resume(); await instances[n]!.ready; return instances[n]!.state; },

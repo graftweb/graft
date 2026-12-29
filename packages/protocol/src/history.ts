@@ -47,6 +47,8 @@ export interface HistorySeed {
   mode: HistoryMode;
   /** seq of the last pop the host sent: a new document starts acknowledging from it (a document that never got that pop). */
   seq?: number;
+  /** The host follows the documents' titles: the shim reports document.title in title messages. */
+  titles?: true;
 }
 
 interface HistoryBase {
@@ -90,6 +92,12 @@ export interface HistoryReplaceMessage extends HistoryBase {
   ack: number;
 }
 
+/** The document's title (document.title) changed, or a document started with one; only when the seed says titles. */
+export interface HistoryTitleMessage extends HistoryBase {
+  t: "title";
+  title: string;
+}
+
 /** The app asked to traverse (back, forward, go); calls in one task are merged. */
 export interface HistoryGoMessage extends HistoryBase {
   t: "go";
@@ -123,7 +131,7 @@ export interface HistorySyncMessage extends HistoryBase {
   seed?: HistorySeed;
 }
 
-export type HistoryAppMessage = HistoryReadyMessage | HistoryPushMessage | HistoryReplaceMessage | HistoryGoMessage;
+export type HistoryAppMessage = HistoryReadyMessage | HistoryPushMessage | HistoryReplaceMessage | HistoryGoMessage | HistoryTitleMessage;
 export type HistoryHostMessage = HistoryPopMessage | HistorySyncMessage;
 export type HistoryMessage = HistoryAppMessage | HistoryHostMessage;
 
@@ -134,7 +142,8 @@ const isOptBool = (v: unknown) => v === undefined || typeof v === "boolean";
 const isScroll = (v: unknown): v is HistoryScroll => isObj(v) && Number.isFinite(v.x) && Number.isFinite(v.y);
 const isMode = (v: unknown): v is HistoryMode => v === "host" || v === "isolated";
 const isSeed = (s: unknown): s is HistorySeed => isObj(s) && s.v === HISTORY_VERSION && isRoute(s.route) && isCount(s.i) &&
-  isCount(s.length) && typeof s.host === "string" && isMode(s.mode) && (s.ref === undefined || s.ref === true) && (s.seq === undefined || isCount(s.seq));
+  isCount(s.length) && typeof s.host === "string" && isMode(s.mode) && (s.ref === undefined || s.ref === true) && (s.seq === undefined || isCount(s.seq)) &&
+  (s.titles === undefined || s.titles === true);
 
 /**
  * A history message from an app document, by its shape only. The host still checks the sender (e.source, e.origin),
@@ -152,6 +161,8 @@ export function isHistoryAppMessage(data: unknown): data is HistoryAppMessage {
       return isRoute(data.route) && isOptBool(data.real) && isCount(data.ack);
     case "go":
       return Number.isSafeInteger(data.delta) && data.delta !== 0 && isCount(data.ack);
+    case "title":
+      return typeof data.title === "string";
     default:
       return false;
   }
@@ -230,6 +241,7 @@ export function decodeFrameName(name: string): { appId: string; seed: HistorySee
   if (!isSeed(s)) return { appId, seed: null };
   const seed: HistorySeed = { v: HISTORY_VERSION, route: s.route, i: s.i, length: s.length, host: s.host, mode: s.mode };
   if (s.seq !== undefined) seed.seq = s.seq;
+  if (s.titles) seed.titles = true;
   if (s.ref) seed.ref = true;
   else if ("state" in s) seed.state = s.state;
   return { appId, seed };

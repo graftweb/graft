@@ -140,6 +140,7 @@ export async function startDevHost(options: DevHostOptions): Promise<void> {
           frame,
           options: options.bind as never,
           defaultAdapter: () => historyAdapter(),
+          onTitle: (title) => (document.title = title + " · Graft dev host"),
           onRoute: (route, info) => write("note", `route ${route} (${info.kind}${info.hostUrl ? " → " + info.hostUrl : ""})`),
           onLog: (e) =>
             write(
