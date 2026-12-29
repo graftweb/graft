@@ -25,6 +25,13 @@ jobs:
       - run: npm run size -- --check
       - run: npm run docs -- --check
       - run: npm run docs:api -- --treatWarningsAsErrors
+      # @graftweb/react's peer is react >=18, and the workspace develops with the latest major: its types and tests
+      # on React 18 as well. Last, since it changes node_modules.
+      - name: "@graftweb/react on React 18"
+        run: |
+          npm install --no-save react@18 react-dom@18 @types/react@18 @types/react-dom@18
+          npx tsc -p packages/react/tsconfig.build.json --noEmit
+          npx vitest run packages/react
 
   e2e:
     runs-on: ubuntu-24.04
