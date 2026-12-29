@@ -122,6 +122,35 @@ describe("build", () => {
     expect(r.ok && Object.keys(r.index.files).sort()).toEqual(["/assets/a.js", "/graft.json", "/index.html"]);
   });
 
+  test("Vite 7+ vite build without a framework's builder: the environments are built before the package", async () => {
+    // Vite runs the buildApp hooks for a plain vite build too, and builds the environments after them when none is.
+    const root = await project({ "public/graft.json": JSON.stringify(manifest) });
+    const [main, pack] = graft() as [Plugin, Plugin];
+    const config = { root, command: "build", publicDir: join(root, "public"), base: "/", build: { outDir: "dist" }, plugins: [main, pack], logger: { info() {}, warn() {} } };
+    (main.configResolved as (c: ResolvedConfig) => void)(config as unknown as ResolvedConfig);
+    const buildApp = (p: Plugin) => (p as unknown as { buildApp: { handler: Function } }).buildApp.handler;
+    const built: string[] = [];
+    const env = (name: string, outDir: string) => ({ isBuilt: false, config: { build: { outDir } }, name });
+    const builder = {
+      environments: { client: env("client", "dist") },
+      async build(e: ReturnType<typeof env>) {
+        built.push(e.name);
+        await mkdir(join(root, e.config.build.outDir), { recursive: true });
+        await writeFile(join(root, e.config.build.outDir, "index.html"), html);
+        e.isBuilt = true;
+      },
+    };
+    await buildApp(main)({});
+    await buildApp(pack)(builder);
+    expect(built).toEqual(["client"]);
+    expect(JSON.parse(await readFile(join(root, "dist/graft.json"), "utf8")).id).toBe("dev.graft.test.vite");
+    const r = await checkPackage(new Uint8Array(await readFile(join(root, "dev.graft.test.vite-0.3.0.graft"))));
+    expect(r.ok && Object.keys(r.index.files).sort()).toEqual(["/graft.json", "/index.html"]);
+    // Built already (by a framework's builder): not again.
+    await buildApp(pack)(builder);
+    expect(built).toEqual(["client"]);
+  });
+
   test("app ids from package names", () => {
     expect(appIdFromPackageName("@acme/crm-app")).toBe("acme.crm-app");
     expect(appIdFromPackageName("My_App")).toBe("my-app");

@@ -226,7 +226,18 @@ function devHostPage(name: string): string {
 
 /** Vite 7's buildApp hook, which the Vite types this package builds with do not have yet. */
 interface BuildAppHook {
-  buildApp?: { order: "pre" | "post"; handler(builder: { environments: Record<string, { config: ResolvedConfig }> }): Promise<void> };
+  buildApp?: { order: "pre" | "post"; handler(builder: AppBuilder): Promise<void> };
+}
+
+interface AppBuildEnvironment {
+  config: ResolvedConfig;
+  /** Vite 7+: false until the environment is built. */
+  isBuilt?: boolean;
+}
+
+interface AppBuilder {
+  environments: Record<string, AppBuildEnvironment>;
+  build?(environment: AppBuildEnvironment): Promise<unknown>;
 }
 
 export default function graft(options: GraftPluginOptions = {}): Plugin[] {
@@ -391,6 +402,10 @@ export default function graft(options: GraftPluginOptions = {}): Plugin[] {
     buildApp: {
       order: "post",
       async handler(builder) {
+        // vite build without a framework's builder (Vite 7+ runs these hooks for it too): Vite builds the
+        // environments after the hooks when none is built yet, which is after this one. Build them as Vite would.
+        const envs = Object.values(builder.environments);
+        if (envs.length && envs.every((e) => e.isBuilt === false)) for (const e of envs) await builder.build!(e);
         const client = builder.environments.client;
         if (!client) return;
         await pack(config.logger, resolve(config.root, client.config.build.outDir), (m) => {
