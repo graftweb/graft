@@ -41,6 +41,19 @@ describe("<GraftApp>", () => {
     w.unmount();
   });
 
+  test("frame gives the iframe's class and style; a change goes to the instance", async () => {
+    const host = new FakeHost();
+    const dark = ref(false);
+    const w = withHost(host, () => h(GraftApp, { appId: "a", frame: { className: dark.value ? "rounded dark" : "rounded", style: { colorScheme: dark.value ? "dark" : "light" } } }));
+    await nextTick();
+    expect(host.mounts[0]!.opts.frame).toEqual({ className: "rounded", style: { "color-scheme": "light" } });
+    dark.value = true;
+    await nextTick();
+    await nextTick();
+    expect(only(host).calls).toEqual(['frame:{"className":"rounded dark","style":{"color-scheme":"dark"}}']);
+    w.unmount();
+  });
+
   test("unmount ends the instance after a tick; keepAlive hibernates and resumes the same instance", async () => {
     const host = new FakeHost();
     const w = withHost(host, () => h(GraftApp, { appId: "a" }));

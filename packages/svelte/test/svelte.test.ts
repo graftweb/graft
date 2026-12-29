@@ -36,6 +36,19 @@ describe("use:graftApp", () => {
     expect(only(host).calls).toContain("terminate");
   });
 
+  test("frame gives the iframe's class and style; a change goes to the instance", () => {
+    const host = new FakeHost();
+    const node = document.createElement("div");
+    const p = (dark: boolean) => ({ host: asHost(host), appId: "a", title: "A", frame: { className: "rounded", style: { colorScheme: dark ? "dark" : "light" } } });
+    const action = graftApp(node, p(false));
+    expect(host.mounts[0]!.opts.frame).toEqual({ title: "A", className: "rounded", style: { "color-scheme": "light" } });
+    action.update(p(false));
+    expect(only(host).calls).toEqual([]);
+    action.update(p(true));
+    expect(only(host).calls).toEqual(['frame:{"title":"A","className":"rounded","style":{"color-scheme":"dark"}}']);
+    action.destroy();
+  });
+
   test("keepAlive hibernates; a new appId is a new instance; autoRestart then onCrash", async () => {
     const host = new FakeHost();
     const node = document.createElement("div");

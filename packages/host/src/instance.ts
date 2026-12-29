@@ -164,6 +164,8 @@ export class AppInstance {
   #viaLoader = false;
   #container: unknown | null = null;
   #attrs: FrameAttributes;
+  /** The frame's title when MountOptions.frame gives none: the app's name. */
+  #title = "";
   #boot = new Deferred();
   #waiters = new Set<{ resolve: () => void; reject: (e: unknown) => void }>();
   #readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -341,6 +343,26 @@ export class AppInstance {
   get frame(): FrameLike | null {
     return this.#frame;
   }
+  /** MountOptions.frame as it is now. */
+  get frameAttributes(): FrameAttributes {
+    return { ...this.#attrs };
+  }
+
+  /**
+   * Replace the frame's className, style and title (MountOptions.frame): the frame now has them, and so does every
+   * frame made for the instance later (reload, resume after hibernation).
+   */
+  setFrameAttributes(attrs: FrameAttributes): void {
+    this.#attrs = { ...attrs };
+    if (this.#frame) this.#env.dom.setAttributes?.(this.#frame, this.#frameAttrs());
+  }
+
+  /** The frame's attributes: MountOptions.frame, the app's name as the default title, the theme's color-scheme. */
+  #frameAttrs(): FrameAttributes {
+    const scheme = this.#colorScheme(this.#frameContext());
+    return { ...this.#attrs, title: this.#attrs.title ?? this.#title, ...(scheme ? { style: { ...this.#attrs.style, "color-scheme": scheme } } : {}) };
+  }
+
   get container(): unknown | null {
     return this.#container;
   }
@@ -486,10 +508,8 @@ export class AppInstance {
   #mountFrame(plan: FramePlan, name: string, container: unknown | null): void {
     // The seed goes into the frame name before the frame is in the document: the shim reads it before the app's router starts.
     const history = this.#binding ?? this.#isolated;
-    const ctx = this.#frameContext();
-    const scheme = this.#colorScheme(ctx);
-    const attrs = { ...this.#attrs, title: this.#attrs.title ?? name, ...(scheme ? { style: { ...this.#attrs.style, "color-scheme": scheme } } : {}) };
-    const frame = this.#env.dom.createFrame({ ...plan, name: withFrameContext(history ? history.frameName() : plan.name, ctx) }, attrs);
+    this.#title = name;
+    const frame = this.#env.dom.createFrame({ ...plan, name: withFrameContext(history ? history.frameName() : plan.name, this.#frameContext()) }, this.#frameAttrs());
     this.#frame = frame;
     this.#plan = plan;
     // A new frame: announcements of the one before are not its documents'.

@@ -24,6 +24,7 @@ import {
   type CreateHostOptions,
   type EventContext,
   type ExposeOptions,
+  type FrameAttributes,
   type GraftHost,
   type InstanceState,
   type MountOptions,
@@ -144,6 +145,17 @@ export function useHostEvent(name: string, fn: (payload: any, ev: EventContext) 
 /** What tells two bind options apart, besides the adapter: the options as JSON. */
 const bindKey = (b: BindOptions | undefined) => (b ? JSON.stringify(b, (k, v) => (k === "adapter" || typeof v === "function" ? undefined : v)) : "");
 
+/** MountOptions.frame from the props: title, and the frame's class and style (camelCase names become kebab-case). */
+function frameOf(p: { title?: string | undefined; frame?: { className?: string; style?: Record<string, string> } | undefined }): FrameAttributes {
+  const out: FrameAttributes = {};
+  if (p.title !== undefined) out.title = p.title;
+  if (p.frame?.className) out.className = p.frame.className;
+  if (p.frame?.style) {
+    out.style = Object.fromEntries(Object.entries(p.frame.style).map(([k, v]) => [k.startsWith("--") ? k : k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), v]));
+  }
+  return out;
+}
+
 /** Instances whose component unmounted; ended after a tick unless a remount takes them back. */
 const parting = new Map<AppInstance, ReturnType<typeof setTimeout>>();
 
@@ -151,7 +163,8 @@ const parting = new Map<AppInstance, ReturnType<typeof setTimeout>>();
  * An app instance in a container that fills this element (the counterpart of React's <GraftApp>).
  * Props: appId, params (a change goes to the app), route (controlled), bind (a host path or query parameter the
  * app's routes are bound to, while mounted; not with route), history ("isolated"), keepAlive, instanceId,
- * version, autoRestart, title. Events: ready, state-change, route-change, app-error.
+ * version, autoRestart, title, frame ({ className, style } of the iframe itself; a change applies to the current
+ * frame and to later ones). Events: ready, state-change, route-change, app-error.
  * Slots: fallback (until ready), error({ error, retry }).
  */
 export const GraftApp = defineComponent({
@@ -167,6 +180,7 @@ export const GraftApp = defineComponent({
     version: { type: String, default: undefined },
     autoRestart: { type: Number, default: 0 },
     title: { type: String, default: undefined },
+    frame: { type: Object as PropType<{ className?: string; style?: Record<string, string> }>, default: undefined },
   },
   emits: {
     ready: (_i: AppInstance) => true,
@@ -209,7 +223,7 @@ export const GraftApp = defineComponent({
         if (props.version !== undefined) opts.version = props.version;
         if (props.bind) opts.bind = props.bind;
         if (props.history) opts.history = props.history;
-        opts.frame = props.title !== undefined ? { title: props.title } : {};
+        opts.frame = frameOf(props);
         inst = host.mount(props.appId, el, opts);
         restarts = 0;
       }
@@ -270,6 +284,13 @@ export const GraftApp = defineComponent({
       () => (props.params === undefined ? undefined : JSON.stringify(props.params)),
       () => {
         if (instance.value && props.params) instance.value.setParams(props.params);
+      },
+    );
+    watch(
+      () => JSON.stringify(frameOf(props)),
+      (key) => {
+        const inst = instance.value;
+        if (inst && JSON.stringify(inst.frameAttributes) !== key) inst.setFrameAttributes(frameOf(props));
       },
     );
     watch(

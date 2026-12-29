@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:4cd954e09569 -->
+<!-- source: ../04-sdk.md sha256:eab6ab45cf1c -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -108,7 +108,7 @@ interface GraftHost extends Endpoint<"host"> {
 
 interface MountOptions extends LaunchOptions {
   /** The iframe's className / style / title (accessibility); fills the container by default */
-  frame?: { className?: string; style?: Partial<CSSStyleDeclaration>; title?: string };
+  frame?: { className?: string; style?: Record<string, string>; title?: string };
   /** Shown during the first load (none by default; the React binding has a fallback prop) */
   placeholder?: HTMLElement;
 }
@@ -212,6 +212,9 @@ interface AppInstance {
   /** Move to another container. Note: moving an iframe in the DOM reloads it (browser behaviour); the SDK hibernates and
    *  resumes when needed, or moves it in place where moveBefore() (Chrome 133+'s state-preserving move) is supported */
   moveTo(container: HTMLElement): Promise<void>;
+  /** Replace MountOptions.frame: the current iframe gets it at once, and so do iframes made for the instance later (reload, resume after hibernation); without a color-scheme in style, the theme's stays (§SDK.4.1) */
+  setFrameAttributes(attrs: { className?: string; style?: Record<string, string>; title?: string }): void;
+  readonly frameAttributes: { className?: string; style?: Record<string, string>; title?: string };
   terminate(reason?: string): Promise<void>;  // in tab mode also closes the tab; the user closing the tab terminates the instance (reason "closed")
   focus(): void;                               // focus the tab (tab mode) or the iframe
 }
@@ -490,7 +493,8 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graftwe
     keepAlive                        // hibernate rather than terminate when the component unmounts (fast to come back after a route change)
     fallback={<Skeleton/>} errorFallback={(err, retry) => <Err onRetry={retry}/>}
     onReady={inst => ...}
-    style={{ height: 600 }}
+    style={{ height: 600 }}          // the root element's className/style
+    frame={{ className: "rounded-lg", style: { colorScheme: "dark" } }}   // the iframe's own class/style; a change updates the current frame
   />
 </GraftHostProvider>
 ```
@@ -498,7 +502,7 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graftwe
 - `<GraftApp>` debounces StrictMode's double mount (a mount→unmount→mount within one effect cycle reuses the instance), so it does not start twice.
 - Unmounting: `terminate` by default; with `keepAlive`, `hibernate`, and resume on the next mount by `instanceId` (default = appId + the component's key).
 - `useInstance(appId | instanceId)` returns the instance and its `state`; `useHostMethod(name, fn, opts?)` and `useHostEvent(name, fn, opts?)` register host methods and subscriptions for the component's lifetime (always calling the latest fn).
-- A `params` change reaches the app through `instance.setParams()` as a `graft.context` event; a controlled `route` change calls `instance.navigate()`; `errorFallback(error, retry)` is shown when the instance crashes, and `autoRestart={n}` restarts it n times first.
+- A `params` change reaches the app through `instance.setParams()` as a `graft.context` event; a controlled `route` change calls `instance.navigate()`; `errorFallback(error, retry)` is shown when the instance crashes, and `autoRestart={n}` restarts it n times first. A change of `frame` (and `title`) applies to the current iframe through `instance.setFrameAttributes()`, and stays when hibernation and resume make the iframe again; Vue's `frame` prop, the `frame` parameter of Svelte's `graftApp`, and the `frame-class`/`frame-style` attributes of `<graft-app>` do the same.
 
 ### SDK.6.2 React (app side)
 
