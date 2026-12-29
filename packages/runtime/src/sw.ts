@@ -148,8 +148,8 @@ async function respond(e: FetchEvent, url: URL): Promise<Response> {
     return new Response(req.method === "HEAD" ? null : b.slice(range.start, range.end + 1), { status: 206, headers });
   }
   let out: Blob = b;
-  const inject = { history: idx.policy.history ? (idx.routes.mode === "static" ? "mpa" : "spa") : undefined, early: idx.policy.early, embedded: idx.policy.embedded } as const;
-  if ((inject.history || inject.early) && /^text\/html\b/i.test(f.t)) {
+  const inject = { context: true, history: idx.policy.history ? (idx.routes.mode === "static" ? "mpa" : "spa") : undefined, early: idx.policy.early, embedded: idx.policy.embedded } as const;
+  if (/^text\/html\b/i.test(f.t)) {
     const html = await bodyText(idx, f);
     const r = html === null ? null : injectScripts(html, headers.get("content-security-policy") ?? "", inject, makeNonce);
     if (r) {
@@ -159,7 +159,7 @@ async function respond(e: FetchEvent, url: URL): Promise<Response> {
       if (r.nonce) {
         headers.delete("etag");
         headers.set("cache-control", "no-store");
-      } else headers.set("etag", '"' + f.h + "-" + (inject.history === "mpa" ? "m" : inject.history ? "h" : "") + (inject.early ? "e" : "") + '"');
+      } else headers.set("etag", '"' + f.h + "-c" + (inject.history === "mpa" ? "m" : inject.history ? "h" : "") + (inject.early ? "e" : "") + '"');
     }
   }
   headers.set("content-length", String(out.size));

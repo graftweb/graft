@@ -30,6 +30,8 @@ const sw = await bundle("./src/sw.ts");
 const early = await bundle("./src/early.ts");
 // A classic script: it runs before any of the app's scripts, module scripts included.
 const history = await bundle("./src/history.ts", "iife");
+// Classic too, and first: the host's theme is on <html> before the document paints.
+const context = await bundle("./src/context.ts", "iife");
 // The app SDK for apps without a build step: import { connect } from "/__graft/sdk/app.js" (docs/design/04 §SDK.2).
 // Split: what an app loads on first use (storage, streams) is a chunk of its own, fetched only by apps that use it.
 const sdkBuild = await build({
@@ -45,10 +47,11 @@ await writeFile(out + "__graft/" + loaderName, loader);
 await writeFile(out + "__graft/sw.js", sw);
 await writeFile(out + "__graft/early.js", early);
 await writeFile(out + "__graft/history.js", history);
+await writeFile(out + "__graft/context.js", context);
 await mkdir(out + "__graft/sdk/chunks", { recursive: true });
 for (const o of sdkFiles) await writeFile(out + "__graft/sdk/" + o.name, o.contents);
 await writeFile(out + "__graft/init.html",
-  '<!doctype html><html><head><meta charset="utf-8"><title>Graft</title><meta name="robots" content="noindex">' +
+  '<!doctype html><html><head><meta charset="utf-8"><script src="/__graft/context.js"></script><title>Graft</title><meta name="robots" content="noindex">' +
   '<script type="module" src="/__graft/' + loaderName + '"></script></head><body></body></html>\n');
 await writeFile(out + "__graft/runtime.json", JSON.stringify({ hosts: ["*"] }, null, 2) + "\n");
 
@@ -80,7 +83,7 @@ await writeFile(out + "nginx.conf.example", (await readFile(here("./deploy/nginx
 // one still ask for their loader and chunks; Cloudflare Workers serve only the assets of their own version.
 const previous = process.env.GRAFT_RUNTIME_PREVIOUS ? await carryPrevious(process.env.GRAFT_RUNTIME_PREVIOUS, out) : undefined;
 
-const sizes = { loader: loader.length, sw: sw.length, early: early.length, history: history.length, sdk: sdk.length };
+const sizes = { loader: loader.length, sw: sw.length, early: early.length, history: history.length, context: context.length, sdk: sdk.length };
 await writeFile(here("./dist/site.json"), JSON.stringify({ loader: "/__graft/" + loaderName, sizes, sdkChunks, ...(previous ? { previous } : {}) }, null, 2) + "\n");
 console.log("runtime site:", JSON.stringify(sizes));
 

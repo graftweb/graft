@@ -60,7 +60,7 @@ and the runtime agree on a protocol version range in the handshake. A host outsi
   last one covered.
 - **On a static server**, upload the new files before replacing the ones that name them. `init-<hash>.js` and
   `sdk/chunks/*` are content-hashed and cached for a year, so add them first. Then replace `init.html`,
-  `__graft/sw.js`, `early.js`, `history.js`, `sdk/app.js` and `runtime.json` (all `no-cache`). Keep the previous hashed files
+  `__graft/sw.js`, `early.js`, `history.js`, `context.js`, `sdk/app.js` and `runtime.json` (all `no-cache`). Keep the previous hashed files
   for a while: pages that loaded the old loader may still ask for them.
 - **After a deployment**, run the smoke test again. With graftrun, `node scripts/check.mjs <domain> --runtime X.Y.Z`
   also checks `/__graft/version`, the scripts on the loader page, ECH and the certificate.

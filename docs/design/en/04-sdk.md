@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:30dd333c2d60 -->
+<!-- source: ../04-sdk.md sha256:d93a9f8b219c -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -320,6 +320,7 @@ app.ready();
 
 - `connect()` is **idempotent**: every call returns the same object (several libraries/components can all call it).
 - **Running outside Graft** (opening the app's dev server directly): `connect()` throws `E_TARGET_UNAVAILABLE` after the timeout; `connect({ fallback: "standalone" })` returns a local simulated host instead (unimplemented methods fail, storage uses the current origin's OPFS/memory), for development and AI previews. The dev mode of `@graftweb/vite-plugin` provides a complete simulated host (§SDK.7.4).
+- **The theme and language before connect**: the host writes `theme.mode` and `locale` in the frame name of the app's iframe (`"graft:<appId>\n{...,"ctx":{"theme":"dark","locale":"zh-CN"}}"`, the same JSON as the history seed of 07; no tokens and nothing else of the host's: the app can read the frame name; a locale must have the shape of a BCP 47 tag and at most 35 characters, or it is left out; when the frame name's length limit leaves no room the whole ctx is left out), and sets a `color-scheme` style on the iframe (unless MountOptions.frame.style has a `color-scheme`). The runtime origin's `/__graft/context.js` (01 §3.5) uses it to set `<html data-graft-theme="dark" data-graft-locale="zh-CN">` and a `color-scheme` of no specificity before the first paint, so the app's CSS can use `:root[data-graft-theme="dark"]` or `light-dark()` without a flash of the wrong theme. `host.setContext()` updates the iframe's `color-scheme` at once and rewrites the frame name (for later documents to read); a connected app gets a context event and the SDK updates the attributes on `<html>`. Apps whose policy only accepts nonces or uses `'strict-dynamic'` do not get context.js (01 §3.5) and have no theme before connect; the iframe's `color-scheme` still applies.
 - **Reconnecting after a full-page navigation**: a full-page navigation inside the app (not an SPA) drops the channel; when the new page calls `connect()` again, the SDK resumes the session of the same instanceId (01/02 hand over the port again), and the host's subscription table is rebuilt for the new page.
 
 ### SDK.4.2 The GraftApp interface

@@ -72,6 +72,26 @@ describe("injectScripts", () => {
   });
 });
 
+describe("injectScripts: the context script", () => {
+  const ctx = '<script src="/__graft/context.js"></script>';
+  test("first of all, alone or with the others", () => {
+    expect(injectScripts(doc, SELF, { context: true }, nonce)!.html).toBe(doc.replace("<head>", "<head>" + ctx));
+    expect(injectScripts(doc, SELF, { context: true, history: "spa", early: true }, nonce)!.html).toBe(
+      doc.replace("<head>", "<head>" + ctx + '<script src="/__graft/history.js"></script><script src="/__graft/early.js"></script>'),
+    );
+  });
+
+  test("alone, it takes no nonce of its own: the document stays cacheable", () => {
+    const strict = "default-src 'self'; script-src 'strict-dynamic' 'sha256-abc'";
+    expect(injectScripts(doc, strict, { context: true }, nonce)).toBeNull();
+    const keyed = "default-src 'self'; script-src 'self' 'strict-dynamic' 'nonce-app1'";
+    expect(injectScripts(doc, keyed, { context: true }, nonce)!.html).toContain('<script src="/__graft/context.js" nonce="app1"></script>');
+    const r = injectScripts(doc, strict, { context: true, early: true }, nonce)!;
+    expect(r.nonce).toBe(true);
+    expect(r.html).toContain('<script src="/__graft/context.js" nonce="N0nce"></script><script src="/__graft/early.js" nonce="N0nce"></script>');
+  });
+});
+
 describe("CSP", () => {
   test("scriptsAllowed: 'self' without 'strict-dynamic', in the directive that decides", () => {
     expect(scriptsAllowed("")).toBe(true);

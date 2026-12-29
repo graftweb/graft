@@ -21,9 +21,10 @@ The Rust side is the plugin in tauri-plugin/ (crate tauri-plugin-graft on crates
     tauri::Builder::default().plugin(tauri_plugin_graft::init())
 
 with the permission "graft:default" in the host window's capability. Ship the runtime's scripts and the app SDK for
-apps without a build step with the frontend: copy @graftweb/runtime's dist/site/__graft/history.js, early.js and sdk/ to
-your frontend's __graft/; the protocol serves them to every app at the same paths. It inserts /__graft/history.js into
-the HTML documents of apps whose manifest says routing.bindable, and /__graft/early.js where it says
+apps without a build step with the frontend: copy @graftweb/runtime's dist/site/__graft/context.js, history.js, early.js and
+sdk/ to your frontend's __graft/; the protocol serves them to every app at the same paths. It inserts
+/__graft/context.js into every HTML document (the host's theme and locale before the app connects),
+/__graft/history.js into those of apps whose manifest says routing.bindable, and /__graft/early.js where it says
 diagnostics.early, as the service worker does.
 
 | | |

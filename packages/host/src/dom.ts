@@ -52,6 +52,11 @@ export function browserDom(doc: Document = document): Dom {
     setCsp(frame, csp) {
       (frame as HTMLIFrameElement).setAttribute("csp", csp);
     },
+    setStyle(frame, property, value) {
+      const style = (frame as HTMLIFrameElement).style;
+      if (value) style.setProperty(property, value);
+      else style.removeProperty(property);
+    },
     openTab({ guard }) {
       const view = doc.defaultView!;
       // about:blank first, in the click's task: a popup blocker lets it through. The runtime origin comes later, once

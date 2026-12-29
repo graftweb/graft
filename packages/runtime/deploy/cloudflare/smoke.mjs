@@ -14,6 +14,7 @@ const checks = [
   ["/__graft/sdk/app.js", 200, { "content-type": /javascript/ }],
   ["/__graft/early.js", 200, { "content-type": /javascript/ }],
   ["/__graft/history.js", 200, { "content-type": /javascript/ }],
+  ["/__graft/context.js", 200, { "content-type": /javascript/ }],
   ["/__graft/missing.js", 404, {}],
 ];
 const common = { "cross-origin-resource-policy": /^cross-origin$/, "x-content-type-options": /^nosniff$/, "origin-agent-cluster": /^\?1$/ };

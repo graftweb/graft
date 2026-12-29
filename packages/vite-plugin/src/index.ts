@@ -90,12 +90,12 @@ function appPolicy(manifest: Record<string, unknown>): AppPolicy | undefined {
   const m = v.manifest;
   const grant = requestedGrant(m);
   // The dev host's frame carries the csp attribute too.
-  const inject = { history: m.routing.bindable ? (m.routes.mode === "static" ? "mpa" : "spa") : undefined, early: m.diagnostics.early, embedded: true } as const;
+  const inject = { context: true, history: m.routing.bindable ? (m.routes.mode === "static" ? "mpa" : "spa") : undefined, early: m.diagnostics.early, embedded: true } as const;
   return { frame: { sandbox: sandboxFor(grant), allow: allowFor(grant), csp: embeddedCsp(grant) }, csp: (hosts) => buildCsp(grant, hosts), inject };
 }
 
 /** The runtime's scripts the dev server serves to the app, from @graftweb/runtime's built site. */
-const RUNTIME_SCRIPTS = new Set(["/__graft/history.js", "/__graft/early.js"]);
+const RUNTIME_SCRIPTS = new Set(["/__graft/context.js", "/__graft/history.js", "/__graft/early.js"]);
 
 
 /** A request for the app's own origin, {app}.localhost: the dev host's origin is the same name without its first label. */

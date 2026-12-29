@@ -1,6 +1,6 @@
 # @graftweb/runtime
 
-The runtime origin's static site: the loader page, the service worker that serves app packages from the host-filled cache, `/__graft/early.js`, `/__graft/history.js`, and the app SDK at `/__graft/sdk/app.js`.
+The runtime origin's static site: the loader page, the service worker that serves app packages from the host-filled cache, `/__graft/early.js`, `/__graft/history.js`, `/__graft/context.js`, and the app SDK at `/__graft/sdk/app.js`.
 
 ```sh
 npm run build -w @graftweb/runtime     # dist/site/: the files, _headers, index.html (catch-all), netlify.toml, nginx.conf.example

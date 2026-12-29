@@ -95,7 +95,8 @@ test("routing: SPA fallback, static 404, redirects", async ({ page }) => {
   await appVersion(frame);
   const r = await frame.evaluate(async () => {
     // The final URL, not Response.redirected: WebKit does not set it for redirects a service worker answers.
-    const get = async (p: string, init?: RequestInit) => { const x = await fetch(p, init); return [x.status, (await x.text()).slice(0, 20), new URL(x.url).pathname]; };
+    // HTML documents start with the runtime's context.js.
+    const get = async (p: string, init?: RequestInit) => { const x = await fetch(p, init); return [x.status, (await x.text()).replace('<script src="/__graft/context.js"></script>', "").slice(0, 20), new URL(x.url).pathname]; };
     return { about: await get("/about"), docs: await get("/docs"), missingAsset: await get("/missing.js"), envOk: (await fetch("/__graft/env.json")).status };
   });
   expect(r.about).toEqual([200, "about", "/about"]);
@@ -207,7 +208,7 @@ test("diagnostics.early reports errors from before the app connects", async ({ p
   expect(await appVersion(frame)).toBe("1.0.0");
   await expect.poll(() => page.evaluate(() => graftTest.state().diags.flatMap((d) => d.messages).join("|"))).toContain("boom at start");
   const html = await frame.evaluate(async () => (await fetch("/")).text());
-  expect(html).toContain('<head><script src="/__graft/early.js"></script><title>');
+  expect(html).toContain('<head><script src="/__graft/context.js"></script><script src="/__graft/early.js"></script><title>');
 });
 
 test("an app's SVG runs script only where the host frames it, not inside another app", async ({ page }) => {

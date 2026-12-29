@@ -16,6 +16,18 @@ export interface AppContext {
   binding: { mode: "path" | "param" | "isolated" } | null;
 }
 
+/**
+ * Keep <html> as the runtime origin's context.js set it before the app connected (data-graft-theme, the color scheme):
+ * a frame's later documents read the name the frame was created with, and the host's context changes.
+ */
+export function syncDocument(ctx: AppContext): void {
+  try {
+    (globalThis as { __graftContext?: { apply(c: unknown): void } }).__graftContext?.apply(ctx);
+  } catch {
+    // Not the runtime's script: nothing to keep in step.
+  }
+}
+
 function str(v: unknown, fallback: string): string {
   return typeof v === "string" ? v : fallback;
 }
