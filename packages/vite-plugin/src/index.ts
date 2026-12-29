@@ -125,6 +125,92 @@ function secure(res: ServerResponse, policy: AppPolicy | undefined, hostOrigin: 
   } as typeof res.writeHead;
 }
 
+/** A header's value from writeHead's arguments (an object, or an array of pairs or of names and values), else as set. */
+function headerOf(res: ServerResponse, args: unknown[], name: string): string {
+  for (const a of args) {
+    if (Array.isArray(a)) {
+      const flat = a.flat() as unknown[];
+      for (let i = 0; i + 1 < flat.length; i += 2) if (String(flat[i]).toLowerCase() === name) return String(flat[i + 1]);
+    } else if (typeof a === "object" && a !== null) {
+      const e = Object.entries(a).find(([k]) => k.toLowerCase() === name);
+      if (e) return String(e[1]);
+    }
+  }
+  return String(res.getHeader(name) ?? "");
+}
+
+function withoutHeader(args: unknown[], name: string): unknown[] {
+  return args.map((a) => {
+    if (Array.isArray(a)) {
+      const pairs = Array.isArray(a[0]) ? (a as unknown[][]) : Array.from({ length: a.length >> 1 }, (_, i) => [a[2 * i], a[2 * i + 1]]);
+      return pairs.filter(([k]) => String(k).toLowerCase() !== name);
+    }
+    if (typeof a === "object" && a !== null) return Object.fromEntries(Object.entries(a).filter(([k]) => k.toLowerCase() !== name));
+    return a;
+  });
+}
+
+/**
+ * Rewrites the HTML documents the response carries, whoever writes them: Vite's index.html, or a framework's own
+ * middleware that renders HTML without transformIndexHtml (React Router's framework mode), as the service worker
+ * rewrites every document of an app. Other responses pass as they are.
+ */
+function rewriteDocuments(req: IncomingMessage, res: ServerResponse, rewrite: (html: string) => string | undefined): void {
+  if (req.method !== "GET") return;
+  const writeHead = res.writeHead as (...a: unknown[]) => ServerResponse;
+  const write = res.write as (...a: unknown[]) => boolean;
+  const end = res.end as (...a: unknown[]) => ServerResponse;
+  // undefined: not known yet; null: not a document, passed through; otherwise the body so far.
+  let chunks: Buffer[] | null | undefined;
+  let head: unknown[] | undefined;
+  // Node's own writeHead from end(), once the body is rewritten.
+  let flushing = false;
+  const decide = (args: unknown[]) => {
+    if (chunks !== undefined) return;
+    const status = typeof args[0] === "number" ? args[0] : res.statusCode;
+    const html = /^text\/html\b/i.test(headerOf(res, args, "content-type")) && !headerOf(res, args, "content-encoding");
+    chunks = status === 200 && html ? [] : null;
+  };
+  const collect = (chunk: unknown, encoding: unknown) => {
+    if (chunk === undefined || chunk === null || typeof chunk === "function") return;
+    chunks!.push(typeof chunk === "string" ? Buffer.from(chunk, typeof encoding === "string" ? (encoding as BufferEncoding) : "utf8") : Buffer.from(chunk as Uint8Array));
+  };
+  res.writeHead = function (this: ServerResponse, ...args: unknown[]) {
+    if (flushing) return writeHead.apply(this, args);
+    decide(args);
+    if (chunks === null) return writeHead.apply(this, args);
+    head = args;
+    return this;
+  } as typeof res.writeHead;
+  res.write = function (this: ServerResponse, chunk: unknown, ...rest: unknown[]) {
+    decide([]);
+    if (chunks === null) return write.call(this, chunk, ...rest);
+    collect(chunk, rest[0]);
+    const cb = rest.find((x) => typeof x === "function") as (() => void) | undefined;
+    if (cb) queueMicrotask(cb);
+    return true;
+  } as typeof res.write;
+  res.end = function (this: ServerResponse, chunk?: unknown, ...rest: unknown[]) {
+    decide([]);
+    if (chunks === null) return end.call(this, chunk, ...rest);
+    collect(chunk, rest[0]);
+    const html = Buffer.concat(chunks!).toString("utf8");
+    const out = rewrite(html);
+    const body = out === undefined ? html : out;
+    let args = head ?? [];
+    if (out !== undefined) {
+      // The body changed: its length and validator are the original's.
+      args = withoutHeader(withoutHeader(args, "content-length"), "etag");
+      this.removeHeader("content-length");
+      this.removeHeader("etag");
+    }
+    flushing = true;
+    if (head) writeHead.apply(this, args);
+    const cb = rest.find((x) => typeof x === "function");
+    return end.call(this, body, "utf8", ...(cb ? [cb] : []));
+  } as typeof res.end;
+}
+
 function devHostPage(name: string): string {
   return `<!doctype html>
 <html lang="en">
@@ -138,8 +224,17 @@ function devHostPage(name: string): string {
 `;
 }
 
-export default function graft(options: GraftPluginOptions = {}): Plugin {
+/** Vite 7's buildApp hook, which the Vite types this package builds with do not have yet. */
+interface BuildAppHook {
+  buildApp?: { order: "pre" | "post"; handler(builder: { environments: Record<string, { config: ResolvedConfig }> }): Promise<void> };
+}
+
+export default function graft(options: GraftPluginOptions = {}): Plugin[] {
   let config: ResolvedConfig;
+  // vite build of the whole app (Vite's Environment API: build --app, or a framework's builder): the package is
+  // made once every environment is built and the framework has written its documents (React Router writes
+  // index.html in SPA mode then), not at the end of the client's bundle.
+  let appBuild = false;
   let resolved: ResolvedAppManifest;
   let policy: AppPolicy | undefined;
   const devHost = options.dev?.host !== false;
@@ -154,8 +249,28 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
     return undefined;
   };
 
-  return {
+  const pack = async (logger: ResolvedConfig["logger"], outDir: string, fail: (message: string) => never): Promise<void> => {
+    await writeFile(join(outDir, "graft.json"), JSON.stringify(resolved.manifest, null, 2) + "\n");
+    if (options.out === false) return;
+    const r = await packDirectory(outDir);
+    if (!r.ok) return fail("the built app is not a valid Graft package:\n" + formatIssues(r.issues));
+    if (r.issues.length) logger.warn(formatIssues(r.issues));
+    const file = options.out ? resolve(config.root, options.out) : join(dirname(outDir), `${r.index.appId}-${r.index.version}.graft`);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, r.bytes);
+    logger.info(`[graft] ${basename(file)}: ${r.index.appId}@${r.index.version}, ${Object.keys(r.index.files).length} files, ${r.bytes.length} bytes`);
+  };
+
+  const main: Plugin & BuildAppHook = {
     name: "graft",
+    // One instance for every environment of an app build: it knows that the app build packs.
+    sharedDuringBuild: true,
+    buildApp: {
+      order: "pre",
+      async handler() {
+        appBuild = true;
+      },
+    },
     config(user) {
       // Vite resolves modules to their real paths but keeps root as given: under a symlinked root
       // (macOS's /var → /private/var) index.html would be written outside outDir. Use the real path.
@@ -167,6 +282,12 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
     },
     configResolved(c) {
       config = c;
+      // Hooks of one order run in the order of the plugins: a framework's that come after ours write too late.
+      const plugins = c.plugins as readonly (Plugin & BuildAppHook)[];
+      const late = plugins.slice(plugins.indexOf(packAfterApp) + 1).filter((p) => p.enforce === "post" && p.buildApp?.order === "post");
+      if (c.command === "build" && plugins.includes(packAfterApp) && late.length) {
+        c.logger.warn(`[graft] list graft() after the framework's plugins in vite.config: ${late.map((p) => p.name).join(", ")} finish the build after graft() would pack it.`);
+      }
       resolved = resolveManifest(c.root, c.publicDir || false, options.manifest);
       policy = appPolicy(resolved.manifest);
       const warnings = resolved.issues.filter((i) => i.severity === "warning");
@@ -174,14 +295,6 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
       if (c.base !== "/" && c.base !== "./" && c.base !== "") {
         c.logger.warn(`[graft] base is "${c.base}": a Graft app is served at the root of its origin; use base "/" or "./".`);
       }
-    },
-    transformIndexHtml: {
-      order: "post",
-      handler(html) {
-        if (config.command !== "serve" || !policy) return undefined;
-        // The policy's own nonce where it needs one: the frame enforces the policy, so no other nonce is added.
-        return injectScripts(html, policy.csp([]), policy.inject, () => "")?.html;
-      },
     },
     buildStart() {
       if (!resolved.ok) this.error("graft.json is not valid:\n" + formatIssues(resolved.issues.filter((i) => i.severity === "error")));
@@ -208,65 +321,84 @@ export default function graft(options: GraftPluginOptions = {}): Plugin {
       }
       return null;
     },
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const url = (req.url ?? "").split("?")[0];
-        const https = !!server.config.server.https;
-        const hostOrigin = devHostOf(req, https);
-        if (hostOrigin) secure(res, policy, hostOrigin);
-        if (url === "/__graft/env.json") {
-          const origin = hostOrigin ?? `${https ? "https" : "http"}://${req.headers.host}`;
-          res.setHeader("Content-Type", "application/json");
-          res.setHeader("Cache-Control", "no-store");
-          res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev", caps: ["history"] }));
-          return;
-        }
-        if (url && RUNTIME_SCRIPTS.has(url)) {
-          let body: Buffer;
-          try {
-            body = readFileSync(require.resolve("@graftweb/runtime/site" + url));
-          } catch {
-            res.statusCode = 404;
-            res.end("@graftweb/runtime is not built");
+    configureServer: {
+      // Before other plugins' middlewares, so that the documents they write are rewritten too.
+      order: "pre",
+      handler(server) {
+        server.middlewares.use((req, res, next) => {
+          const url = (req.url ?? "").split("?")[0];
+          const https = !!server.config.server.https;
+          const hostOrigin = devHostOf(req, https);
+          if (hostOrigin) secure(res, policy, hostOrigin);
+          if (url === "/__graft/env.json") {
+            const origin = hostOrigin ?? `${https ? "https" : "http"}://${req.headers.host}`;
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(JSON.stringify({ hostOrigins: [origin], appId: resolved.manifest.id, version: resolved.manifest.version, contentHash: "dev", runtimeVersion: "dev", caps: ["history"] }));
             return;
           }
-          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
-          res.setHeader("Cache-Control", "no-cache");
-          res.end(body);
-          return;
+          if (url && RUNTIME_SCRIPTS.has(url)) {
+            let body: Buffer;
+            try {
+              body = readFileSync(require.resolve("@graftweb/runtime/site" + url));
+            } catch {
+              res.statusCode = 404;
+              res.end("@graftweb/runtime is not built");
+              return;
+            }
+            res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+            res.end(body);
+            return;
+          }
+          const bound = !!bind && "path" in bind && !!url && (url === bind.path || url.startsWith(bind.path + "/"));
+          if (devHost && !hostOrigin && (url === DEV_PATH || url === DEV_PATH + "/" || bound)) {
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.end(devHostPage(String(resolved.manifest.name ?? resolved.manifest.id ?? "App")));
+            return;
+          }
+          // The runtime's scripts at the start of the app's documents. The policy's own nonce where it needs one:
+          // the frame enforces the policy, so no other nonce is added.
+          const p = policy;
+          if (p) rewriteDocuments(req, res, (html) => injectScripts(html, p.csp([]), p.inject, () => "")?.html);
+          next();
+        });
+        if (devHost) {
+          const print = server.printUrls.bind(server);
+          server.printUrls = () => {
+            print();
+            const url = server.resolvedUrls?.local[0];
+            if (url) config.logger.info(`  ➜  Graft dev host: ${new URL(bind && "path" in bind ? bind.path.slice(1) : "__graft/dev", url).href}`);
+          };
         }
-        const bound = !!bind && "path" in bind && !!url && (url === bind.path || url.startsWith(bind.path + "/"));
-        if (devHost && !hostOrigin && (url === DEV_PATH || url === DEV_PATH + "/" || bound)) {
-          res.setHeader("Content-Type", "text/html; charset=utf-8");
-          res.end(devHostPage(String(resolved.manifest.name ?? resolved.manifest.id ?? "App")));
-          return;
-        }
-        next();
-      });
-      if (devHost) {
-        const print = server.printUrls.bind(server);
-        server.printUrls = () => {
-          print();
-          const url = server.resolvedUrls?.local[0];
-          if (url) config.logger.info(`  ➜  Graft dev host: ${new URL(bind && "path" in bind ? bind.path.slice(1) : "__graft/dev", url).href}`);
-        };
-      }
+      },
     },
     async closeBundle() {
-      if (config.command !== "build" || config.build.ssr) return;
-      const outDir = resolve(config.root, config.build.outDir);
-      await writeFile(join(outDir, "graft.json"), JSON.stringify(resolved.manifest, null, 2) + "\n");
-      if (options.out === false) return;
-      const r = await packDirectory(outDir);
-      if (!r.ok) {
-        this.error("the built app is not a valid Graft package:\n" + formatIssues(r.issues));
-        return;
-      }
-      if (r.issues.length) config.logger.warn(formatIssues(r.issues));
-      const file = options.out ? resolve(config.root, options.out) : join(dirname(outDir), `${r.index.appId}-${r.index.version}.graft`);
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, r.bytes);
-      config.logger.info(`[graft] ${basename(file)}: ${r.index.appId}@${r.index.version}, ${Object.keys(r.index.files).length} files, ${r.bytes.length} bytes`);
+      if (config.command !== "build" || appBuild) return;
+      // Vite 6+ builds each environment with its own options; Vite 5 has only the top-level build.
+      const env = this.environment as typeof this.environment | undefined;
+      const build = (env?.config ?? config).build;
+      if (env?.config.consumer === "server" || build.ssr) return;
+      await pack(config.logger, resolve(config.root, build.outDir), (m) => this.error(m));
     },
   };
+
+  // After every other plugin's buildApp (a framework writes its documents in one of order "post").
+  const packAfterApp: Plugin & BuildAppHook = {
+    name: "graft:pack",
+    enforce: "post",
+    sharedDuringBuild: true,
+    buildApp: {
+      order: "post",
+      async handler(builder) {
+        const client = builder.environments.client;
+        if (!client) return;
+        await pack(config.logger, resolve(config.root, client.config.build.outDir), (m) => {
+          throw new Error("[graft] " + m);
+        });
+      },
+    },
+  };
+
+  return [main, packAfterApp];
 }

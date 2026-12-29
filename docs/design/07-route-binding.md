@@ -201,7 +201,7 @@ binding.release();
 - 运行域 SW 在 HTML 响应（`text/html`）的 `<head>` 起始处插入 `<script src="/__graft/history.js"></script>`（多页站点为 `data-mode="mpa"`，由 `routes.mode === "static"` 决定），与 early.js 在同一处改写、共用同一个 HTML 改写函数；同时需要两者时 history.js 在前。只在清单 `routing.bindable: true` 时注入。
 - **经典同步脚本，在 App 的任何脚本之前执行**：Solid Router 在模块求值时就调用 replaceState，vue-router、TanStack 在创建 history 时读写 state，npm 引入的 SDK 无法保证先于它们。
 - **激活条件**：iframe 的 name 带绑定种子（§6）。没有种子（未绑定、旧 Host、标签页模式）时 shim 立即返回，App 行为与今天完全相同（SDK 的 watchRoute 照常上报）。
-- vite-plugin 的开发服务器以 `transformIndexHtml` 注入同一脚本；Tauri 的协议处理器与 SW 同法注入。
+- vite-plugin 的开发服务器在发给 App 的每个 HTML 响应里注入同一脚本，不论由哪个中间件渲染（Vite 的 index.html，或框架自己的渲染器，如 React Router 的 framework mode）；Tauri 的协议处理器与 SW 同法注入。
 - 源码在 `@graftweb/protocol/history-shim`：`installHistoryShim(window, { mode, seed })`，无副作用；运行域构建时把它打成经典脚本 `/__graft/history.js`，App SDK 的 `@graftweb/app/history` 子入口（§5.2）调用同一个函数。runtime 与 app 都只依赖 protocol，这是两者唯一的共同依赖。
 - 体积目标：min+gzip ≤ 5 KB（原型约 350 行；实现中保留 protocol 的消息校验函数、origin 核对、name 虚拟化、isolated、表单拦截、sessionStorage 中的种子与 ack 交接，约 4.4 KB）。
 

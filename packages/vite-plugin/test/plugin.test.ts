@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { request } from "node:http";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { build, createServer, type ViteDevServer } from "vite";
+import { build, createBuilder, createServer, type Plugin, type ResolvedConfig, type ViteDevServer } from "vite";
 import { checkPackage } from "@graftweb/pack";
 import graft, { appIdFromPackageName, graftRuntime } from "../src/index.js";
 
@@ -71,6 +71,56 @@ describe("build", () => {
     const root = await project({ "index.html": html, "main.js": "", "public/graft.json": JSON.stringify({ graft: 1, id: "Bad", version: "x" }) });
     await expect(build({ root, configFile: false, logLevel: "silent", plugins: [graft()] })).rejects.toThrow(/graft\.json/);
   }, 30_000);
+
+  test("an app build (Environment API): the client environment's output, not the top-level outDir", async () => {
+    const root = await project({ "index.html": html, "main.js": "document.title = 'x';", "server.js": "export const s = 1;", "public/graft.json": JSON.stringify(manifest) });
+    const builder = await createBuilder({
+      root, configFile: false, logLevel: "silent",
+      environments: {
+        client: { build: { outDir: "build/client" } },
+        ssr: { build: { outDir: "build/server", rollupOptions: { input: join(root, "server.js") } } },
+      },
+      builder: {},
+      plugins: [graft()],
+    });
+    await builder.buildApp();
+    expect(JSON.parse(await readFile(join(root, "build/client/graft.json"), "utf8")).id).toBe("dev.graft.test.vite");
+    const r = await checkPackage(new Uint8Array(await readFile(join(root, "build/dev.graft.test.vite-0.3.0.graft"))));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(Object.keys(r.index.files)).toEqual(expect.arrayContaining(["/index.html", "/graft.json"]));
+    if (r.ok) expect(Object.keys(r.index.files)).not.toContain("/server.js");
+    await expect(readFile(join(root, "dist/graft.json"))).rejects.toThrow();
+  }, 30_000);
+
+  test("Vite 7+ with buildApp hooks: packs once the app is built, with what a framework wrote last", async () => {
+    // A framework (React Router in SPA mode) writes index.html in a buildApp hook of order "post", after the bundles.
+    const root = await project({ "public/graft.json": JSON.stringify(manifest), "build/client/assets/a.js": "", "build/client/index.html": html });
+    const plugins = graft();
+    const warnings: string[] = [];
+    const framework = { name: "framework-spa", enforce: "post", buildApp: { order: "post", async handler() {} } } as Plugin;
+    const configWith = (list: Plugin[]) =>
+      ({ root, command: "build", publicDir: join(root, "public"), base: "/", build: { outDir: "dist" }, plugins: list, logger: { info() {}, warn: (m: string) => warnings.push(m) } }) as unknown as ResolvedConfig;
+    const hook = <K extends keyof Plugin>(p: Plugin, k: K) => {
+      const h = p[k] as unknown as { handler?: Function } | Function;
+      return (typeof h === "function" ? h : h.handler!).bind({ environment: { config: { consumer: "client", build: { outDir: "build/client" } } }, error: (m: string) => { throw new Error(m); } });
+    };
+    const buildApp = (p: Plugin) => (p as { buildApp?: { order: string; handler: Function } }).buildApp;
+    const [main, pack] = plugins as [Plugin, Plugin];
+    // Listed before the framework's plugins, graft() would pack before the framework's last hook: a warning.
+    hook(main, "configResolved")(configWith([main, pack, framework]));
+    expect(warnings).toEqual([expect.stringContaining("list graft() after the framework's plugins in vite.config: framework-spa")]);
+    warnings.length = 0;
+    hook(main, "configResolved")(configWith([framework, main, pack]));
+    expect(warnings).toEqual([]);
+    expect(buildApp(main)?.order).toBe("pre");
+    expect([pack.enforce, buildApp(pack)?.order]).toEqual(["post", "post"]);
+    await buildApp(main)!.handler({});
+    await hook(main, "closeBundle")();
+    await expect(readFile(join(root, "build/client/graft.json"))).rejects.toThrow();
+    await buildApp(pack)!.handler({ environments: { client: { config: { build: { outDir: "build/client" } } } } });
+    const r = await checkPackage(new Uint8Array(await readFile(join(root, "build/dev.graft.test.vite-0.3.0.graft"))));
+    expect(r.ok && Object.keys(r.index.files).sort()).toEqual(["/assets/a.js", "/graft.json", "/index.html"]);
+  });
 
   test("app ids from package names", () => {
     expect(appIdFromPackageName("@acme/crm-app")).toBe("acme.crm-app");
@@ -186,6 +236,44 @@ describe("dev", () => {
     ({ base, app } = await serve({}));
     expect((await getAs(base, "/", app)).text).not.toContain("/__graft/history.js");
   }, 60_000);
+});
+
+describe("dev: documents a framework renders", () => {
+  test("HTML from another middleware (no transformIndexHtml) gets the runtime's scripts; other responses do not", async () => {
+    // As React Router's framework mode: its own middleware renders the document, streamed with writeHead and write.
+    const framework: Plugin = {
+      name: "framework",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url === "/rendered") {
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": "999" });
+            res.write("<!doctype html><html><head>");
+            res.end("<title>fw</title></head><body>é</body></html>");
+            return;
+          }
+          if (req.url === "/data") {
+            res.writeHead(200, ["content-type", "application/json"]);
+            res.end('{"html":"<head>"}');
+            return;
+          }
+          next();
+        });
+      },
+    };
+    const root = await project({ "index.html": html, "main.js": "", "public/graft.json": JSON.stringify({ ...manifest, routing: { bindable: true } }) });
+    server = await createServer({ root, configFile: false, logLevel: "silent", server: { port: 0, host: "127.0.0.1" }, plugins: [framework, graft()] });
+    await server.listen();
+    const base = server.resolvedUrls!.local[0]!;
+    const app = "abc234.localhost:" + new URL(base).port;
+    const page = await getAs(base, "/rendered", app);
+    expect(page.status).toBe(200);
+    expect(page.text).toBe('<!doctype html><html><head><script src="/__graft/history.js"></script><title>fw</title></head><body>é</body></html>');
+    expect(page.headers["content-length"]).toBeUndefined();
+    expect(String(page.headers["content-security-policy"])).toContain("default-src 'self'");
+    expect((await getAs(base, "/data", app)).text).toBe('{"html":"<head>"}');
+    // Vite's own index.html: the scripts once.
+    expect((await getAs(base, "/", app)).text.match(/__graft\/history\.js/g)).toHaveLength(1);
+  }, 30_000);
 });
 
 describe("graftRuntime (a host's dev server)", () => {
