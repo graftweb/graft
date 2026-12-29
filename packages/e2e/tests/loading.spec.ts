@@ -160,16 +160,34 @@ test("an instance keeps the version it loaded while a newer one is current", asy
   const b = await mount(page, "com.acme.ver");
   expect(b.info.direct).toBe(false);
   expect(await appVersion(b.frame)).toBe("2.0.0");
-  const swState = (fr: Frame) => fr.evaluate(() => new Promise((resolve) => {
-    const ch = new MessageChannel();
-    ch.port1.onmessage = (e) => resolve(e.data);
-    navigator.serviceWorker.controller!.postMessage({ type: "state" }, [ch.port2]);
-  }));
-  if (process.env.GRAFT_E2E_TRACE) console.log(JSON.stringify(await swState(a.frame)), JSON.stringify(await swState(b.frame)));
-  const oldInA = await a.frame.evaluate(async () => (await fetch("/old.js")).status);
-  const oldInB = await b.frame.evaluate(async () => (await fetch("/old.js")).status);
-  const newInB = await b.frame.evaluate(async () => (await fetch("/new.js")).status);
-  expect([oldInA, oldInB, newInB]).toEqual([200, 404, 200]);
+  // What the frame's service worker knows, and what its caches hold: printed when the statuses are not the expected ones
+  // (or always, with GRAFT_E2E_TRACE), since a failure here has only been seen against a real runtime origin.
+  const swState = (fr: Frame) => fr.evaluate(async () => {
+    const controller = navigator.serviceWorker.controller;
+    const state = controller
+      ? await new Promise((resolve) => {
+          const ch = new MessageChannel();
+          ch.port1.onmessage = (e) => resolve(e.data);
+          controller.postMessage({ type: "state" }, [ch.port2]);
+          setTimeout(() => resolve("no answer"), 3000);
+        })
+      : null;
+    const keys: Record<string, string[]> = {};
+    for (const name of await caches.keys()) keys[name] = (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname);
+    return { controlled: !!controller, state, caches: keys };
+  });
+  const fetched = (fr: Frame, path: string) => fr.evaluate(async (p) => {
+    const r = await fetch(p);
+    return { status: r.status, body: r.ok ? "" : (await r.text()).slice(0, 200) };
+  }, path);
+  const oldInA = await fetched(a.frame, "/old.js");
+  const oldInB = await fetched(b.frame, "/old.js");
+  const newInB = await fetched(b.frame, "/new.js");
+  const statuses = [oldInA.status, oldInB.status, newInB.status];
+  if (process.env.GRAFT_E2E_TRACE || statuses.join() !== "200,404,200") {
+    console.log("version pinning:", JSON.stringify({ oldInA, oldInB, newInB, a: await swState(a.frame), b: await swState(b.frame) }));
+  }
+  expect(statuses).toEqual([200, 404, 200]);
 });
 
 test("apps run on separate origins and cannot reach each other", async ({ page }) => {
