@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:7fe2d8f123fd -->
+<!-- source: ../04-sdk.md sha256:d93a9f8b219c -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis

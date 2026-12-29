@@ -1,4 +1,4 @@
-<!-- source: ../01-package-loading.md sha256:fbb399f2bb2b -->
+<!-- source: ../01-package-loading.md sha256:fbf07e2360ed -->
 > English translation of [01-package-loading.md](../01-package-loading.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 01 · App packages, loading and the runtime origin
