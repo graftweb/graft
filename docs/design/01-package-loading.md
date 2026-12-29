@@ -174,7 +174,7 @@ interface FileEntry {
 | /__graft/init | 加载器页面（HTML，约 1 KB） | 运行域服务器 |
 | /__graft/init-<ver>.js | 加载器脚本（约 8–12 KB min），不可变文件名，长缓存 | 运行域服务器 |
 | /__graft/sw.js | Service Worker（约 10–15 KB min），Cache-Control: no-cache | 运行域服务器 |
-| /__graft/runtime.json | { "hosts": ["https://erp.example"] }：允许的 Host 源（"*" = 任意） | 运行域服务器 |
+| /__graft/runtime.json | { "hosts": ["https://erp.example"] }：允许的 Host 源（"*" = 任意；"https://*.example.com" = 该域的所有子域，任意层级，不含 example.com 本身，scheme 与端口须相同，与 CSP frame-ancestors 的写法和含义一致） | 运行域服务器 |
 | /__graft/sdk/app.js | @graftweb/app 的 ESM 构建（无构建步骤的 App 直接 import） | 运行域服务器，按版本目录长缓存 |
 | /__graft/early.js | 早期错误捕获脚本（diagnostics.early） | 运行域服务器 |
 | /__graft/env.json | 虚拟资源：hostOrigins、appId、version、contentHash、runtimeVersion | SW 生成（App SDK 校验 welcome 用，02） |

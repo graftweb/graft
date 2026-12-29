@@ -5,7 +5,10 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMON, LOADER, headersFor } from "../deploy/headers.mjs";
 
+import { isHostEntry } from "./hosts.js";
+
 export { isDocumentType } from "./serve.js";
+export { hostAllowed, isHostEntry } from "./hosts.js";
 export { injectScripts, makeNonce, scriptsAllowed, withNonce, type InjectOptions, type Injected } from "./inject.js";
 
 /** The absolute path of the runtime origin's site (this package's dist/site/): copy or serve it as is. */
@@ -18,7 +21,7 @@ export interface RuntimeHandlerOptions {
   site?: string;
   /**
    * The host origins allowed to embed apps: the loader page's frame-ancestors, and "hosts" of runtime.json (its other
-   * fields are the built site's). Default ["*"].
+   * fields are the built site's). An origin, "https://*.example.com" for its subdomains, or "*". Default ["*"].
    */
   hosts?: string[];
 }
@@ -39,6 +42,8 @@ const TYPES: Record<string, string> = {
 export function createRuntimeHandler(opts: RuntimeHandlerOptions = {}): RuntimeHandler {
   const site = resolve(opts.site ?? siteDir());
   const hosts = opts.hosts?.length ? [...opts.hosts] : ["*"];
+  const bad = hosts.find((h) => !isHostEntry(h));
+  if (bad !== undefined) throw new TypeError("hosts: " + JSON.stringify(bad) + " is not \"*\", an origin, or an origin such as https://*.example.com");
   const frameAncestors = hosts.includes("*") ? "*" : hosts.join(" ");
   return async (req, res) => {
     const send = (status: number, headers: Record<string, string>, body: string | Buffer) => {

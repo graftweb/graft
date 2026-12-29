@@ -1,6 +1,7 @@
 import { BOOT_METHODS } from "@graftweb/protocol";
 import type { BootBeginRequest, BootPlan, BootReady } from "@graftweb/protocol";
 import { connectLoader } from "./client.js";
+import { hostAllowed } from "./hosts.js";
 import type { BootClient } from "./client.js";
 import { BLOBS_CACHE, CURRENT_KEY, META_CACHE, PACK_LIMIT, PACK_THRESHOLD, blobKey, keysOf, packKey, pendingKey, pkgKey } from "./shared.js";
 import type { PendingWrite, RuntimeFile, RuntimeIndex, SwRequest } from "./shared.js";
@@ -29,11 +30,11 @@ function toLoaderError(e: unknown): LoaderError {
 
 const show = (text: string) => { document.body.textContent = text; };
 
-async function hostAllowed(origin: string): Promise<boolean> {
+async function acceptHost(origin: string): Promise<boolean> {
   try {
     const r = await fetch("/__graft/runtime.json", { cache: "no-cache" });
-    const hosts = ((await r.json()) as { hosts?: string[] }).hosts ?? [];
-    return hosts.includes("*") || hosts.includes(origin);
+    const hosts = ((await r.json()) as { hosts?: unknown }).hosts;
+    return Array.isArray(hosts) && hostAllowed(hosts, origin);
   } catch {
     return false;
   }
@@ -151,7 +152,7 @@ async function run(): Promise<void> {
 
   const reg = registerWorker();
   reg.catch(() => undefined);
-  const client = await connectLoader({ parent, sdk: VERSION, accept: hostAllowed, timeoutMs: 15_000 });
+  const client = await connectLoader({ parent, sdk: VERSION, accept: acceptHost, timeoutMs: 15_000 });
   try {
     if (op === "probe") {
       // Can this browser run apps here? Register the service worker and open a cache, then report; nothing is pushed.

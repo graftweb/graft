@@ -18,7 +18,11 @@ app origin's cache (pushed again when missing) and whatever an app keeps in its 
 - **The host list in two places, kept equal**: `/__graft/runtime.json` `hosts` (the loader checks it) and the loader
   page's `frame-ancestors` (the browser checks it). On Cloudflare they are `RUNTIME_HOSTS` at build time and
   `FRAME_ANCESTORS` in `wrangler.jsonc`. List your host origins rather than `*`, so that no other page can use your
-  domain or its reputation. Adding a host means changing both and deploying.
+  domain or its reputation. Adding a host means changing both and deploying, unless a subdomain wildcard such as
+  `https://*.example.com` already covers it. Both places read it the same way: every subdomain at any depth, not
+  `example.com` itself, and only the scheme and port written. Hosts on subdomains of one site share the
+  storage partition of the frames they embed, so give them different `originSalt`s when their apps must not share
+  origins.
 - **A fixed `originSalt`** in every host (`createHost({ runtime: { origin, originSalt } })`), recorded with the rest
   of the configuration. Changing it gives every app a new origin: hosts push the packages again, but whatever apps kept
   in their own origin (and their service worker registrations) stays behind on the old names.
