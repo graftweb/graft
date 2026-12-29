@@ -224,7 +224,10 @@ function devHostPage(name: string): string {
 `;
 }
 
-/** Vite 7's buildApp hook, which the Vite types this package builds with do not have yet. */
+/**
+ * Vite 7's buildApp hook, as graft:pack uses it. Vite 5 and 6 type buildApp without order and handler, and Vite 8
+ * types the builder fully: with the handler's parameter typed as AppBuilder, it compiles against each of them.
+ */
 interface BuildAppHook {
   buildApp?: { order: "pre" | "post"; handler(builder: AppBuilder): Promise<void> };
 }
@@ -402,7 +405,7 @@ export default function graft(options: GraftPluginOptions = {}): Plugin[] {
     sharedDuringBuild: true,
     buildApp: {
       order: "post",
-      async handler(builder) {
+      async handler(builder: AppBuilder) {
         const client = builder.environments.client;
         if (!client) return;
         // A plain vite build (Vite 8): the default builder.buildApp builds nothing, and Vite builds every environment

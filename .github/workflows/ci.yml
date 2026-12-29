@@ -32,6 +32,15 @@ jobs:
           npm install --no-save react@18 react-dom@18 @types/react@18 @types/react-dom@18
           npx tsc -p packages/react/tsconfig.build.json --noEmit
           npx vitest run packages/react
+      # @graftweb/vite-plugin's peer is vite >=5, and the workspace develops with the latest major: its types and tests
+      # on Vite 6 and 7 as well (vitest needs Vite 6 or later). Last, since it changes node_modules.
+      - name: "@graftweb/vite-plugin on Vite 6 and 7"
+        run: |
+          for v in 6 7; do
+            npm install --no-save vite@$v
+            npx tsc -p packages/vite-plugin/tsconfig.build.json --noEmit
+            npx vitest run packages/vite-plugin
+          done
 
   e2e:
     runs-on: ubuntu-24.04
