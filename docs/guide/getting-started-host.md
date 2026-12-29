@@ -87,6 +87,25 @@ console.log(await inst.call("hello.ping"));            // calls wait until the a
 
 To give the app's routes host URLs, so that back and forward, reloads and links reach them, bind it: `host.mount("com.acme.products", el, { bind: { path: "/products" } })` or `{ bind: { param: "panel" } }`; see [Route binding](route-binding.md).
 
+Apps cannot navigate the host page themselves; with `policy.onNavigateRequest` they can ask (`app.navigateHost`). Navigate with your router and answer true, or answer false to refuse:
+
+```ts
+const host = await createHost({
+  policy: {
+    onNavigateRequest: ({ to, hostUrl, newTab, replace }, caller) => {
+      // hostUrl: the path, or for { app, route } the URL of that app's route binding on this page (else null)
+      const url = hostUrl ?? (typeof to === "object" ? catalogUrl(to.app, to.route) : null);
+      if (!url) return false;
+      if (newTab) window.open(url, "_blank", "noopener");
+      else router.navigate(url, { replace });
+      return true;
+    },
+  },
+});
+```
+
+The request has no deadline, so the handler may ask the user first. Without the policy, apps see no `"navigate-host"` capability.
+
 For a widget or a card that is as tall as its content, mount it with `autoHeight`: `host.mount(id, el, { autoHeight: { min: 80, max: 800 } })`. The runtime origin reports the height of the app's `<html>` (or the app calls `app.reportSize(h)`), and the host sets the iframe's height, within `min` and `max`, at most every 50 ms. The container should not have a fixed height then.
 
 `mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.

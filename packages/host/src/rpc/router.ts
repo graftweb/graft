@@ -164,6 +164,8 @@ export interface RouterOptions {
   describe?: boolean;
   /** The host's name in capability descriptions. */
   name?: string;
+  /** Optional capabilities of the host (CAPS) beyond the protocol's, told in welcomes and descriptions. */
+  caps?: () => readonly string[];
 }
 
 export interface FrameLike {
@@ -688,7 +690,7 @@ export class Router {
   private welcome(inst: Instance, event: MessageEvent, hello: HelloMessage): void {
     const target = event.source as unknown as { postMessage(m: unknown, origin: string, transfer?: Transferable[]): void };
     const version = negotiateVersion(hello.v);
-    const base = { graft: "welcome" as const, instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [CAPS.batch] }, docSeq: inst.docSeq + 1 };
+    const base = { graft: "welcome" as const, instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [CAPS.batch, ...(this.options.caps?.() ?? [])] }, docSeq: inst.docSeq + 1 };
     if (version === null) {
       const refusal: WelcomeMessage = {
         ...base,
@@ -1859,6 +1861,8 @@ export class Router {
     });
     const host: CapabilityDescription["host"] = { methods: hostMethods, events: hostEvents };
     if (this.options.name !== undefined) host.name = this.options.name;
+    const caps = this.options.caps?.() ?? [];
+    if (caps.length) host.capabilities = [...caps];
     return { for: caller.kind === "host" ? { kind: "host" } : { kind: "app", appId: caller.appId }, host, apps: appList, contracts };
   }
 

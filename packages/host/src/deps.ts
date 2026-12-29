@@ -134,6 +134,8 @@ export interface RouterOptions {
   window?: unknown;
   /** How long an app document may leave a ping unanswered before it is unresponsive; 0: never. */
   watchdogMs?: number;
+  /** Optional capabilities of the host (CAPS), told in welcomes and descriptions. */
+  caps?(): readonly string[];
 }
 
 /** What the router holds, for tools (docs/design/04 §SDK.3.6). */

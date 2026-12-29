@@ -4,7 +4,9 @@ import type {
   EmitOptions,
   EmitResult,
   EventHandler,
+  HostNavigationTarget,
   ImplOf,
+  NavigateHostOptions,
   RemoteOf,
   SubscribeOptions,
   Subscription,
@@ -305,6 +307,15 @@ export class GraftApp {
       // Not the runtime's script.
     }
     this.#notify("graft.app.size", height);
+  }
+
+  /**
+   * Ask the host to navigate its page: to a host path, or to an app's route (the host maps it, through the app's route
+   * binding if it has one). Resolves once the host navigated; rejects with E_ACCESS_DENIED when it refuses, and
+   * E_UNSUPPORTED_OPERATION when it does not navigate for apps (context.host.capabilities lacks "navigate-host").
+   */
+  navigateHost(to: HostNavigationTarget, opts?: NavigateHostOptions): Promise<void> {
+    return this.#ep.call("host", "graft.app.navigate", to, opts) as Promise<void>;
   }
 
   /** Ask the host to end this instance. */

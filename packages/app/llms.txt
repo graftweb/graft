@@ -49,6 +49,7 @@ Package it: `npx graft pack <dir>` (@graftweb/pack), or `vite build` with @graft
 ## Lifecycle
 
 - `app.onSuspend(() => app.setSnapshot(small JSON))` (3 s), `app.onResume((snapshot) => …)`, `app.onUpdate(({ version }) => false /* to postpone the reload */)`, `app.onNavigate((route, { cause }) => …, { pop?: true })` (bound apps: host navigations, and with pop back / forward too), `app.history` ({ bound, mode, index, length }); `import "@graftweb/app/history"` first in the entry when a `<meta>` CSP refuses the injected history shim, `app.setTitle(t)`, `app.reportRoute(r)`, `app.reportSize(height)` (a host with `autoHeight` sizes the frame to it; the runtime reports `<html>`'s height by itself until the first call), `app.exit()`.
+- Links out of the app: the frame cannot navigate the host page (`target="_top"` fails). `await app.navigateHost("/host/path" | { app: "com.acme.crm", route: "/customers/42" }, { newTab?, replace? })` asks the host, when `app.context.host.capabilities` includes `"navigate-host"`; E_ACCESS_DENIED when the host refuses, E_UNSUPPORTED_OPERATION when it does not offer it.
 
 ## Zero-copy and streams
 

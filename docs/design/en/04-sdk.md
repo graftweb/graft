@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:96a78c661811 -->
+<!-- source: ../04-sdk.md sha256:b03d237874fb -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -70,6 +70,7 @@ const host = await createHost({
     readyTimeoutMs: 15_000,           // a frame whose document says nothing for a third of it (no hello from the loader or the app) is loaded again, once, within the same time limit (while a deployment of the runtime origin spreads, a page and the script it names can come from different versions)
     watchdog: { timeoutMs: 10_000, action: "report" }, // the watchdog (§SDK.8.4): no answer to a ping within timeoutMs = unresponsive (0 turns it off); action "terminate" also terminates
     tabMode: "off",                   // which apps host.openTab may open: "off" (default) | appId[] | "all"; an app in a tab has no sandbox (01 §10.4)
+    onNavigateRequest: undefined,     // (req, caller) => boolean | Promise<boolean>: an app asks the host to navigate (§SDK.4.4); the host navigates and answers true, or false to refuse; omitted: not offered
     decideGrant: undefined,           // (manifest, previous) => Grant | Promise<Grant>: at every install or publish of a version, what to grant of what the manifest asks for (01 §2.4); may ask a server or the user; previous is the grant until then (undefined at the first install); the install's grant option overrides fields of the result; omitted: everything asked for (requestedGrant)
     sharedStorage: "acl",             // shared storage domain authorization (03): "declared" | "acl" (default) | (req) => boolean | "r" | "rw" | Promise<…>; anything not declared in the manifest's storage.shared is always refused
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // default quota per domain (03 §3.9); precedence: host policy > the manifest's storage.quota > this default
@@ -375,6 +376,7 @@ interface GraftApp extends Endpoint<AppId> {
   setTitle(title: string): void;                // the host can show it as a tab/window title
   reportRoute(route: string): void;             // an SPA route change (router adapters call it automatically)
   reportSize(height: number): void;             // the document's height, for autoHeight (§SDK.3.2); the runtime origin's own reports stop
+  navigateHost(to: string | { app: AppId; route?: string }, opts?: { newTab?: boolean; replace?: boolean }): Promise<void>; // ask the host to navigate (§SDK.4.4)
   exit(): void;
 }
 
@@ -416,6 +418,16 @@ app.on("erp.beforeDelete", (payload, ev) => {
 | Shared storage domains | must be declared in the manifest's top-level `storage.shared`; then `policy.sharedStorage` decides (default `"acl"`: per-domain ACL) | details in 03 |
 
 They can also be declared in the manifest (`exports.methods / exports.events` of `graft.json`, schema by 01); the manifest's declaration and the `allow` of `expose` in code are **intersected** — the manifest is the static permission surface the host can review at install and show to the user, and code cannot widen it.
+
+### SDK.4.4 Asking the host to navigate
+
+An app's iframe has no `allow-top-navigation` (01 §4): `<a target="_top">` and `top.location = …` fail. To go to another page of the host or to another app, the app calls `app.navigateHost(to, { newTab?, replace? })`, and the host decides and navigates:
+
+- `to`: a path of the host page (a same-origin path starting with `/`, with a query and hash if needed; not starting with `//`, no backslashes or control characters), or `{ app, route? }` (route `/` by default).
+- On the host: `policy.onNavigateRequest(req, caller)`, with `req` `{ to, hostUrl, newTab, replace }`. For a path, `hostUrl` is the path; for `{ app, route }`, when the page has a route binding of that app (07), `hostUrl = binding.hostUrlFor(route)`, otherwise null and the host maps it with its own routes (or mounts the app). The host navigates with its own router (an SPA's `router.navigate(hostUrl, { replace })`, `window.open(hostUrl, "_blank", "noopener")`) and answers true, or answers false to refuse. Graft does not change the location itself: only the host knows its router. `caller` is the app instance that asks (a Source).
+- The request has no deadline (as interactive methods, §SDK.3.5): the host may ask the user first (unsaved changes, say). On the app's side: true resolves; false rejects with `E_ACCESS_DENIED`; an answer that is not a boolean refuses and is logged as an error; an invalid `to` rejects with `E_SERIALIZE` without asking the host.
+- Off by default: without `onNavigateRequest`, the welcome's capabilities have no `"navigate-host"` (`app.context.host.capabilities`), `graft.describe` and `describeForAI` do not list it, and calls reject with `E_UNSUPPORTED_OPERATION`; earlier hosts answer `E_NOT_FOUND_METHOD`. An app checks the capabilities first, and falls back to its own way (showing the link, say) without it.
+- On the wire it is the built-in method `graft.app.navigate(to, opts)` of the reserved namespace (02 §4). The history script does not turn clicks on `target="_top"` links into such requests yet.
 
 ## SDK.5 Typed contracts
 

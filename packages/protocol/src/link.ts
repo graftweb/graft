@@ -118,7 +118,7 @@ export function serializeError(error: unknown): GraftError {
   const message = error instanceof Error ? error.message : String(error);
   if (name === "DataCloneError") {
     return new GraftError("E_SERIALIZE", message, {
-      hint: "Arguments, results and payloads must be structured-cloneable: no functions, DOM nodes or class instances with behavior.",
+      hint: "Send structured-cloneable values: no functions, DOM nodes or class instances.",
     });
   }
   return new GraftError("E_SERIALIZE", message);
