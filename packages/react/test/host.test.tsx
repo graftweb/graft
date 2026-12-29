@@ -21,10 +21,24 @@ describe("<GraftApp>", () => {
     withHost(host, <GraftApp appId="com.acme.report" params={{ id: "1" }} route="/r" fallback={<p>loading</p>} style={{ height: 300 }} />);
     expect(host.mounts).toHaveLength(1);
     expect(host.mounts[0]).toMatchObject({ appId: "com.acme.report", opts: { params: { id: "1" }, route: "/r" } });
-    expect((host.mounts[0]!.container as HTMLElement).parentElement?.getAttribute("data-graft-app")).toBe("com.acme.report");
+    expect((host.mounts[0]!.container as HTMLElement).closest("[data-graft-app]")?.getAttribute("data-graft-app")).toBe("com.acme.report");
     expect(screen.getByText("loading")).toBeTruthy();
     await act(async () => only(host).setState("ready"));
     expect(screen.queryByText("loading")).toBeNull();
+  });
+
+  test("the root keeps the className and style it is given: no position of its own", async () => {
+    const host = new FakeHost();
+    withHost(host, <GraftApp appId="a" className="absolute inset-0" style={{ top: 4 }} fallback={<p>loading</p>} />);
+    const root = (host.mounts[0]!.container as HTMLElement).closest("[data-graft-app]") as HTMLElement;
+    expect(root.className).toBe("absolute inset-0");
+    expect(root.style.position).toBe("");
+    expect(root.style.top).toBe("4px");
+    // The fallback is placed against a positioned box inside the root, over the frame's container.
+    const overlay = screen.getByText("loading").parentElement!;
+    expect(overlay.style.position).toBe("absolute");
+    expect((overlay.parentElement as HTMLElement).style.position).toBe("relative");
+    expect(overlay.parentElement).toBe((host.mounts[0]!.container as HTMLElement).parentElement);
   });
 
   test("StrictMode's double mount keeps one instance; unmount ends it after a tick", async () => {

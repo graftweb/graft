@@ -298,13 +298,17 @@ export const GraftApp = defineComponent({
     };
     const overlay = { position: "absolute", inset: "0" };
     return () =>
-      h("div", { style: { position: "relative" }, "data-graft-app": props.appId, "data-state": state.value }, [
-        h("div", { ref: container, style: { width: "100%", height: "100%" } }),
-        failure.value !== undefined && slots.error
-          ? h("div", { style: overlay }, slots.error({ error: failure.value, retry }))
-          : state.value !== "ready" && slots.fallback
-            ? h("div", { style: overlay }, slots.fallback())
-            : null,
+      // The root takes the component's class and style as they are (absolute, fixed, grid placement, …): the
+      // fallbacks are placed against a box of their own inside it.
+      h("div", { "data-graft-app": props.appId, "data-state": state.value }, [
+        h("div", { style: { position: "relative", width: "100%", height: "100%" } }, [
+          h("div", { ref: container, style: { width: "100%", height: "100%" } }),
+          failure.value !== undefined && slots.error
+            ? h("div", { style: overlay }, slots.error({ error: failure.value, retry }))
+            : state.value !== "ready" && slots.fallback
+              ? h("div", { style: overlay }, slots.fallback())
+              : null,
+        ]),
       ]);
   },
 });

@@ -313,14 +313,18 @@ export function GraftApp(props: GraftAppProps): ReactNode {
   }, []);
 
   const overlay: CSSProperties = { position: "absolute", inset: 0 };
+  // The root takes className and style as they are (absolute, fixed, grid placement, …): the fallbacks are
+  // placed against a box of their own inside it.
   return (
-    <div className={props.className} style={{ position: "relative", ...props.style }} data-graft-app={props.appId} data-state={state}>
-      <div ref={container} style={{ width: "100%", height: "100%" }} />
-      {failure !== undefined && props.errorFallback ? (
-        <div style={overlay}>{props.errorFallback(failure, retry)}</div>
-      ) : state !== "ready" && props.fallback !== undefined ? (
-        <div style={overlay}>{props.fallback}</div>
-      ) : null}
+    <div className={props.className} style={props.style} data-graft-app={props.appId} data-state={state}>
+      <div style={{ position: "relative", width: "100%", height: "100%" }}>
+        <div ref={container} style={{ width: "100%", height: "100%" }} />
+        {failure !== undefined && props.errorFallback ? (
+          <div style={overlay}>{props.errorFallback(failure, retry)}</div>
+        ) : state !== "ready" && props.fallback !== undefined ? (
+          <div style={overlay}>{props.fallback}</div>
+        ) : null}
+      </div>
     </div>
   );
 }

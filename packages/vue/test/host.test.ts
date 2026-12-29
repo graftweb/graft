@@ -18,11 +18,26 @@ describe("<GraftApp>", () => {
     await nextTick();
     expect(host.mounts).toHaveLength(1);
     expect(host.mounts[0]).toMatchObject({ appId: "com.acme.report", opts: { params: { id: "1" }, route: "/r" } });
-    expect((host.mounts[0]!.container as HTMLElement).parentElement?.getAttribute("data-graft-app")).toBe("com.acme.report");
+    expect((host.mounts[0]!.container as HTMLElement).closest("[data-graft-app]")?.getAttribute("data-graft-app")).toBe("com.acme.report");
     expect(w.text()).toContain("loading");
     only(host).setState("ready");
     await nextTick();
     expect(w.text()).not.toContain("loading");
+    w.unmount();
+  });
+
+  test("the root keeps the class and style it is given: no position of its own", async () => {
+    const host = new FakeHost();
+    const w = withHost(host, () => h(GraftApp, { appId: "a", class: "absolute inset-0", style: { top: "4px" } }, { fallback: () => h("p", "loading") }));
+    await nextTick();
+    const root = (host.mounts[0]!.container as HTMLElement).closest("[data-graft-app]") as HTMLElement;
+    expect(root.className).toBe("absolute inset-0");
+    expect(root.style.position).toBe("");
+    expect(root.style.top).toBe("4px");
+    const overlay = w.find("p").element.parentElement!;
+    expect(overlay.style.position).toBe("absolute");
+    expect(overlay.parentElement).toBe((host.mounts[0]!.container as HTMLElement).parentElement);
+    expect((overlay.parentElement as HTMLElement).style.position).toBe("relative");
     w.unmount();
   });
 

@@ -42,6 +42,8 @@ function ProductsPage() {
 
 `useHostHistoryAdapter` (from `@graftweb/react/host`) takes React Router's values, or another router's with the same shape; see [Route binding](route-binding.md).
 
+`className` and `style` go to `<GraftApp>`'s root element as they are, so it can be positioned or sized like any element (`className="absolute inset-0"`); the app's frame fills it. The Vue component takes `class` and `style` the same way.
+
 `<GraftHostProvider>` creates the host once (or takes `host={…}`) and disposes it on unmount. `<GraftApp>` keeps one instance through React StrictMode's double mount and through quick remounts. Other hooks: `useGraftHost()`, `useInstance(appIdOrInstanceId)` → `{ instance, state }`, `useInstanceState(instance)`, `useHostEvent(name, fn, opts)`.
 
 ## App: @graftweb/react/app
