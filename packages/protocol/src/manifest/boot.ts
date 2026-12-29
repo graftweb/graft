@@ -75,6 +75,17 @@ export interface BootReady {
   purged?: boolean;
   /** Op "probe": the service worker and the cache work here; no package was asked for (contentHash ""). */
   probe?: boolean;
+  /**
+   * Where the loader goes next (a path of its origin): the host may take the frame there itself, after it changed the
+   * frame's attributes, and answer navigated (BootReadyAnswer). The loader navigates only when it did not.
+   */
+  navigate?: string;
+}
+
+/** The host's answer to graft.boot.ready. */
+export interface BootReadyAnswer {
+  /** The host navigated the frame to BootReady.navigate itself: the loader does not. */
+  navigated?: boolean;
 }
 
 export interface BootErrorReport {

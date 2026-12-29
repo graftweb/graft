@@ -92,12 +92,22 @@ describe("facade adapters", () => {
     expect([warm.direct, warm.src, warm.csp, warm.appCsp]).toEqual([true, cold.origin + "/x", cold.appCsp, undefined]);
     expect(warm.fallback).toMatchObject({ direct: false, src: cold.origin + "/__graft/init?to=%2Fx", csp: cold.csp, appCsp: cold.appCsp });
     // The loader's ready reaches the instance before the loader is answered.
-    const seen: string[] = [];
-    rt.onLoaderReady!((id) => seen.push(id));
+    const seen: [string, string | undefined][] = [];
+    let navigates = false;
+    rt.onLoaderReady!((id, to) => (seen.push([id, to]), navigates));
     const ctx = { caller: { kind: "app" as const, appId: "com.acme.k", instanceId: "i1" } };
-    const plan = (await rt.loader.methods[BOOT_METHODS.begin]!({}, ctx)) as { contentHash: string };
-    await rt.loader.methods[BOOT_METHODS.ready]!({ contentHash: plan.contentHash }, ctx);
-    expect(seen).toEqual(["i1"]);
+    const ready = async (arg: Record<string, unknown>) => {
+      const plan = (await rt.loader.methods[BOOT_METHODS.begin]!({}, ctx)) as { contentHash: string };
+      return rt.loader.methods[BOOT_METHODS.ready]!({ contentHash: plan.contentHash, ...arg }, ctx);
+    };
+    expect(await ready({})).toBeUndefined();
+    // A loader that says where it goes: the host may take the frame there itself, and tells it so. Only paths of its origin.
+    navigates = true;
+    expect(await ready({ navigate: "/x" })).toEqual({ navigated: true });
+    expect(await ready({ navigate: "//evil.example/x" })).toEqual({ navigated: true });
+    navigates = false;
+    expect(await ready({ navigate: "/x" })).toBeUndefined();
+    expect(seen).toEqual([["i1", undefined], ["i1", "/x"], ["i1", undefined], ["i1", "/x"]]);
   });
 
   test("check: a hidden probe frame that gets no package, and reports ok or the loader's reason", async () => {

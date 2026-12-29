@@ -80,7 +80,7 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
   const loading = new Set<string>();
   const waiting = new Map<string, { resolve(): void; reject(e: unknown): void }>();
   const loadErrors = new Set<(instanceId: string, error: GraftError) => void>();
-  const loaderReady = new Set<(instanceId: string) => void>();
+  const loaderReady = new Set<(instanceId: string, navigate?: string) => unknown>();
   const coi = opts.coi ?? !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
   const hostOrigins = opts.hostOrigins ?? (globalThis.location ? [globalThis.location.origin] : []);
   const loader = createLoaderService({
@@ -96,10 +96,12 @@ export function graftRuntime(opts: GraftRuntimeOptions): GraftRuntime {
     // channel) until an app document of the instance connects.
     resolve: (c) => (c.kind === "app" && loading.has(c.instanceId) ? targets.get(c.instanceId) : undefined),
     // Before the answer: the loader navigates to the app once it has it, and the frame's attribute must be the app's by then.
-    onReady: (c) => {
+    onReady: (c, _hash, navigate) => {
       if (c.kind !== "app") return;
       waiting.get(c.instanceId)?.resolve();
-      for (const fn of loaderReady) fn(c.instanceId);
+      let navigated = false;
+      for (const fn of loaderReady) if (fn(c.instanceId, navigate) === true) navigated = true;
+      return navigated;
     },
     onError: (c, r) => {
       if (c.kind !== "app") return;
