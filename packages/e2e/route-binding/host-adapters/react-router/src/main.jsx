@@ -1,8 +1,14 @@
 import { createRoot } from "react-dom/client";
 import { StrictMode, useEffect } from "react";
-import { BrowserRouter, Routes, Route, Link, Outlet, useLocation, useNavigate, useNavigationType, useOutletContext, createBrowserRouter, RouterProvider, useBlocker } from "react-router";
+import * as RR7 from "react-router";
+import * as RR8 from "rr8";
 import { GraftApp, GraftHostProvider, useHostHistoryAdapter } from "@graftweb/react/host";
 import { APPS, rb, record, startHost } from "@rb";
+
+// /decl and /data: react-router 7; /data8: react-router 8's data router, the same page.
+const data8 = location.pathname.startsWith("/data8");
+const { BrowserRouter, Routes, Route, Link, Outlet, useLocation, useNavigate, useNavigationType, useOutletContext, createBrowserRouter, RouterProvider, useBlocker } = data8 ? RR8 : RR7;
+const dataBase = data8 ? "/data8" : "/data";
 
 /** One adapter for the page's bindings, over the router's hooks. */
 function useAdapter(basename) {
@@ -45,7 +51,7 @@ function Declarative() {
 }
 
 function DataLayout() {
-  const adapter = useAdapter("/data");
+  const adapter = useAdapter(dataBase);
   const blocker = useBlocker(({ historyAction }) => rb().block && historyAction === "POP");
   useEffect(() => {
     if (blocker.state === "blocked") {
@@ -60,7 +66,7 @@ function DataLayout() {
   );
 }
 function DataProducts() {
-  return <Products adapter={useOutletContext()} basename="/data" />;
+  return <Products adapter={useOutletContext()} basename={dataBase} />;
 }
 
 const host = await startHost();
@@ -78,7 +84,7 @@ if (location.pathname.startsWith("/decl")) {
 } else {
   const router = createBrowserRouter(
     [{ path: "/", element: <DataLayout />, children: [{ path: "products/*", element: <DataProducts /> }, { path: "*", element: <p>other</p> }] }],
-    { basename: "/data" },
+    { basename: dataBase },
   );
   root.render(
     <StrictMode>

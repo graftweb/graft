@@ -10,7 +10,7 @@ route each app shows, the host's history length, and that the bound frames were 
 | Directory | Host router | Adapter | Port |
 |---|---|---|---|
 | plain | none: History API; Navigation API (`sessionStorage.adapter = "navigation"`) | `historyAdapter()`, `navigationAdapter()` | 5101 |
-| react-router | react-router 7, declarative (`/decl`) and data router (`/data`, with `useBlocker`) | `useHostHistoryAdapter` (@graftweb/react) | 5102 |
+| react-router | react-router 7, declarative (`/decl`) and data router (`/data`, with `useBlocker`); react-router 8's data router (`/data8`, the same page) | `useHostHistoryAdapter` (@graftweb/react) | 5102 |
 | vue-router | vue-router 4 (`beforeEach` guard) | `useHostHistoryAdapter` (@graftweb/vue) | 5104 |
 | next | Next.js App Router (the bound app in `app/products/layout`) | `useNextHistoryAdapter` (@graftweb/react) | 5105 |
 | sveltekit | SvelteKit (`beforeNavigate` guard) | `useHostHistoryAdapter` (@graftweb/svelte) with `use:graftApp` | 5106 |

@@ -10,6 +10,7 @@ export const targets = [
     known: { webkit: ["back after unblock"] } },
   { name: "react-router-declarative", origin: "http://localhost:5102", prefix: "/decl" },
   { name: "react-router-data", origin: "http://localhost:5102", prefix: "/data", blocker: true },
+  { name: "react-router-8-data", origin: "http://localhost:5102", prefix: "/data8", blocker: true },
   { name: "vue-router", origin: "http://localhost:5104", blocker: true },
   { name: "next", origin: "http://localhost:5105", rsc: true },
   { name: "sveltekit", origin: "http://localhost:5106", blocker: true },

@@ -5,6 +5,7 @@
 // the app (an unattended push becomes a replace), so the tests click in the app's frame before each one.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { existsSync, readFileSync } from "node:fs";
 
 type Rbf = {
   install(name: string, o?: { as?: string; manifest?: Record<string, unknown>; files?: Record<string, string>; sdk?: boolean }): Promise<string>;
@@ -190,6 +191,69 @@ test.describe("isolated", () => {
     await expect.poll(() => where(page, n)).toBe("/a");
     expect(hostUrl(page)).toBe("/f/p");
   });
+});
+
+// React Router 8, as a data router and in Framework mode (SPA): the built test apps of apps.json, with their own
+// controls (#to-a, #back, #where; see apps/). The scenario of apps.spec.ts covers their path binding.
+test.describe("React Router 8", () => {
+  const built = JSON.parse(readFileSync(new URL("./apps.json", import.meta.url), "utf8")) as Record<string, { dir: string }>;
+  for (const name of ["rr8", "rr8-framework"]) {
+    const has = existsSync(new URL("./" + built[name]!.dir, import.meta.url));
+    const frame = (page: Page, n: number) => page.frameLocator("#c-" + n + " iframe");
+    const shows = (page: Page, n: number, route: string) => expect(frame(page, n).locator("#where")).toHaveText(route, { timeout: 15_000 });
+
+    test(name + ": bound by path: deep link, back and forward, reload, hibernate and resume", async ({ page }) => {
+      test.skip(!has, "build it first: node route-binding/build.mjs " + name);
+      await open(page, "/f/p/items/2?tab=x");
+      const id = await page.evaluate((name) => rbf.install(name), name);
+      const m = await page.evaluate((id) => rbf.mount(id, { bind: { path: "/f/p" } }), id);
+      expect(m.error, "mount").toBeUndefined();
+      await shows(page, m.n, "/items/2?tab=x");
+      const L0 = await len(page);
+      await frame(page, m.n).locator("#to-a").click();
+      await shows(page, m.n, "/a");
+      await frame(page, m.n).locator("#to-b").click();
+      await shows(page, m.n, "/b");
+      expect(hostUrl(page)).toBe("/f/p/b");
+      expect(await len(page)).toBe(L0 + 2);
+      await page.goBack();
+      await shows(page, m.n, "/a");
+      expect(hostUrl(page)).toBe("/f/p/a");
+      await page.goForward();
+      await shows(page, m.n, "/b");
+      expect(await page.evaluate((n) => rbf.reload(n), m.n)).toBe("ready");
+      await shows(page, m.n, "/b");
+      expect(await page.evaluate((n) => rbf.hibernate(n), m.n)).toBe("hibernated");
+      expect(await page.evaluate((n) => rbf.resume(n), m.n)).toBe("ready");
+      await shows(page, m.n, "/b");
+      await frame(page, m.n).locator("#back").click();
+      await shows(page, m.n, "/a");
+      expect(hostUrl(page)).toBe("/f/p/a");
+      expect(await len(page)).toBe(L0 + 2);
+    });
+
+    test(name + ": isolated: the app's navigations make no host entries; its back and a reload stay inside", async ({ page }) => {
+      test.skip(!has, "build it first: node route-binding/build.mjs " + name);
+      await open(page, "/f/p");
+      const id = await page.evaluate((name) => rbf.install(name), name);
+      const m = await page.evaluate((id) => rbf.mount(id, { history: "isolated", route: "/items/2?tab=x" }), id);
+      expect(m.error, "mount").toBeUndefined();
+      await shows(page, m.n, "/items/2?tab=x");
+      const L0 = await len(page);
+      await frame(page, m.n).locator("#to-a").click();
+      await shows(page, m.n, "/a");
+      await frame(page, m.n).locator("#to-b").click();
+      await shows(page, m.n, "/b");
+      expect(hostUrl(page)).toBe("/f/p");
+      expect(await len(page)).toBe(L0);
+      await frame(page, m.n).locator("#back").click();
+      await shows(page, m.n, "/a");
+      expect(await page.evaluate((n) => rbf.reload(n), m.n)).toBe("ready");
+      await shows(page, m.n, "/a");
+      expect(hostUrl(page)).toBe("/f/p");
+      expect(await len(page)).toBe(L0);
+    });
+  }
 });
 
 test.describe("manifest and compatibility", () => {

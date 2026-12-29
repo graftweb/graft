@@ -7,4 +7,5 @@ out/
 .output/
 .svelte-kit/
 .angular/
+.react-router/
 results/
