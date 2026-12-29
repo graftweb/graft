@@ -585,6 +585,7 @@ export class GraftHost {
       const doc: ExposeOptions = {};
       if (ref.options.description !== undefined) doc.description = ref.options.description;
       if (ref.options.jsonSchema !== undefined) doc.schema = ref.options.jsonSchema;
+      if (ref.options.interactive) doc.interactive = true;
       return this.#router.expose(ref.name, checkedImpl(ref, m, opts?.context), { ...doc, ...opts, context: "last" });
     });
     return () => offs.forEach((off) => off());

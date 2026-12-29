@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:b03d237874fb -->
+<!-- source: ../04-sdk.md sha256:22ebc46e6cf6 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -429,6 +429,22 @@ An app's iframe has no `allow-top-navigation` (01 §4): `<a target="_top">` and 
 - Off by default: without `onNavigateRequest`, the welcome's capabilities have no `"navigate-host"` (`app.context.host.capabilities`), `graft.describe` and `describeForAI` do not list it, and calls reject with `E_UNSUPPORTED_OPERATION`; earlier hosts answer `E_NOT_FOUND_METHOD`. An app checks the capabilities first, and falls back to its own way (showing the link, say) without it.
 - On the wire it is the built-in method `graft.app.navigate(to, opts)` of the reserved namespace (02 §4). The history script does not turn clicks on `target="_top"` links into such requests yet.
 
+### SDK.4.5 Host-level UI (graft.ui)
+
+An app's dialogs and toasts cover its own iframe only, and while the focus is in the iframe the host's global shortcuts (⌘K) get no keys. The standard contract `graftUi` (`@graftweb/protocol`, exported by the host and app packages too) defines UI a host may offer:
+
+```ts
+graft.ui.toast(message, { kind?: "info" | "success" | "warning" | "error", durationMs? }): void
+graft.ui.confirm(message, { title?, confirmLabel?, cancelLabel?, destructive? }): boolean      // interactive
+graft.ui.prompt(message, { title?, defaultValue?, placeholder?, confirmLabel?, cancelLabel? }): string | null  // interactive; null when cancelled
+graft.ui.shortcut(keys): void   // a key combination the app did not handle, such as "Mod+K"
+```
+
+- The host implements what it offers: `host.expose(graftUi, { toast, confirm, prompt, shortcut })`, or some of them by name (`host.expose("graft.ui.toast", fn)`). Only the host can expose `graft.ui.*` (apps get `E_RESERVED`). confirm and prompt are marked interactive in the contract (`method({ interactive: true })`, §SDK.5.1): no call deadline, they wait for the user.
+- Discovery: the `graft.ui.*` methods the host exposes are named in the welcome's capabilities (`app.context.host.capabilities`, such as `"graft.ui.confirm"`) and in `graft.describe` / `describeForAI` (the only `graft.*` methods listed there). Capabilities are set when a document connects: the host exposes them before mounting apps.
+- On the app's side (`@graftweb/app/ui`, a module of its own, not in the app core): `hostUi(app)` gives typed `toast / confirm / prompt / shortcut` and `has(name)`; when `has` is false the app draws its own (calling what the host does not offer rejects with `E_NOT_FOUND_METHOD`).
+- Forwarding shortcuts: `forwardShortcuts(app, ["Mod+K", "Escape"])` listens to keydown on the window (bubbling, so the app's own handlers come first): a listed combination that was not `preventDefault`-ed, not part of an IME composition, while the host offers `graft.ui.shortcut`, has its default prevented and goes to the host as listed. `Mod` is Meta on Apple platforms and Ctrl elsewhere; the order of modifiers does not matter (`normalizeShortcut`), and letters and digits match the physical key (e.code). The app decides the list; the host gets only what it lists.
+
 ## SDK.5 Typed contracts
 
 The goal: define methods and events in one place, so that the host implementing them and an app calling them (or the other way round) both get full type checking and completion; runtime validation is optional.
@@ -452,6 +468,7 @@ export const Erp = defineContract("erp", {
 });
 ```
 
+- `method({ interactive: true })`: the method waits for the user (a confirmation, a file picker); implemented by the host it is interactive (no call deadline, §SDK.3.5).
 - At runtime the object `defineContract(namespace, spec)` returns carries only **names and flags** (the method names, the events' awaitable/cancelable, optional schemas); the types are carried by generics, so it costs almost nothing in size.
 - A method's full name = `namespace.method` (`erp.getOrder`), fully interchangeable with the string API without contracts.
 - Name checks (as in 02 §4.4): a full name must match `/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/i` (camelCase is valid) and be ≤ 128 characters, otherwise `defineContract` throws `E_INVALID_NAME`; a namespace that is `graft` or starts with `graft.` throws `E_RESERVED` (except the host's built-in contracts). Subscription patterns allow a wildcard only as the last segment, `ns.*`.
@@ -497,7 +514,7 @@ export const Erp = defineContract("erp", {
 
 Apps share no build (AI generates each, and each is published on its own). The approach:
 1. A contract is a plain TS source file. The host can "publish a contract" in its registry (`host.contracts.publish(Erp)` keeps its `.d.ts` text and JSON Schema), and AI generating a new app gets it from the host and puts it in the project (such as `graft add-contract erp`, anywhere the `@graftweb/pack` CLI runs).
-2. Runtime introspection: `app.call("host", "graft.describe")` returns a `CapabilityDescription` (`@graftweb/protocol`): the host methods the caller may call, the host events it may subscribe to, the methods it may call and the declared events it may subscribe to in other running apps, and the published contracts (`host.contracts.publish(Erp, { source })`). Only what the caller may access is listed; allow lists appear only in the host's description; `graft.*` is not listed (the SDK's documentation covers it). Descriptions and JSON Schemas come from `expose(name, fn, { description, schema: { params, returns } })`, `declareEvent(name, { description, schema: { payload } })`, `host.defineEvent` or a contract's `method({ description, jsonSchema })`. This is how AI discovers capabilities at runtime, and it can generate documentation; `createRouter({ describe: false })` turns it off.
+2. Runtime introspection: `app.call("host", "graft.describe")` returns a `CapabilityDescription` (`@graftweb/protocol`): the host methods the caller may call, the host events it may subscribe to, the methods it may call and the declared events it may subscribe to in other running apps, and the published contracts (`host.contracts.publish(Erp, { source })`). Only what the caller may access is listed; allow lists appear only in the host's description; `graft.*` is not listed (the SDK's documentation covers it), but for the `graft.ui.*` methods the host offers (§SDK.4.5). Descriptions and JSON Schemas come from `expose(name, fn, { description, schema: { params, returns } })`, `declareEvent(name, { description, schema: { payload } })`, `host.defineEvent` or a contract's `method({ description, jsonSchema })`. This is how AI discovers capabilities at runtime, and it can generate documentation; `createRouter({ describe: false })` turns it off.
 
 ## SDK.6 Framework bindings
 

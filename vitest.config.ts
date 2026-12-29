@@ -17,6 +17,7 @@ export default defineConfig({
       { find: /^@graftweb\/runtime\/node$/, replacement: path("runtime/src/node.ts") },
       { find: /^@graftweb\/app\/storage$/, replacement: path("app/src/storage/index.ts") },
       { find: /^@graftweb\/app\/history$/, replacement: path("app/src/history.ts") },
+      { find: /^@graftweb\/app\/ui$/, replacement: path("app/src/ui.ts") },
       { find: /^@graftweb\/protocol\/manifest$/, replacement: path("protocol/src/manifest/validate.ts") },
       { find: /^@graftweb\/protocol\/standard-schema$/, replacement: path("protocol/src/standard-schema.ts") },
       { find: /^@graftweb\/protocol\/history-shim$/, replacement: path("protocol/src/history-shim.ts") },

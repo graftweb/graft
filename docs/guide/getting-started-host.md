@@ -106,6 +106,19 @@ const host = await createHost({
 
 The request has no deadline, so the handler may ask the user first. Without the policy, apps see no `"navigate-host"` capability.
 
+A dialog an app draws covers its frame only. Offer yours with the `graftUi` contract, all of it or some methods by name (`host.expose("graft.ui.toast", fn)`), before mounting apps; apps find what you offer in their capabilities and draw their own otherwise:
+
+```ts
+import { graftUi } from "@graftweb/host";
+
+host.expose(graftUi, {
+  toast: (message, opts) => toaster.show(message, opts?.kind),
+  confirm: (message, opts) => dialogs.confirm({ message, ...opts }), // no deadline: waits for the user
+  prompt: (message, opts) => dialogs.prompt({ message, ...opts }),   // null when cancelled
+  shortcut: (keys) => keys === "Mod+K" && commandPalette.open(),      // keys an app forwarded (forwardShortcuts)
+});
+```
+
 For a widget or a card that is as tall as its content, mount it with `autoHeight`: `host.mount(id, el, { autoHeight: { min: 80, max: 800 } })`. The runtime origin reports the height of the app's `<html>` (or the app calls `app.reportSize(h)`), and the host sets the iframe's height, within `min` and `max`, at most every 50 ms. The container should not have a fixed height then.
 
 `mount` returns at once; the instance loads in the background. `host.launch(appId)` starts one without a container (a background app). An instance has `ready` (a promise), `call`, `remote`, `emit`, `on` (`"state"`, `"error"`, `"navigate"`, `"title"`, `"unresponsive"`, `"responsive"`, or an app event), `navigate(route)`, `setParams(params)`, `reload({ version })`, `hibernate()`, `resume(container?)`, `moveTo(container)` and `terminate()`.
