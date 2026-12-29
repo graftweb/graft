@@ -104,9 +104,9 @@ const host = await createHost({
 });
 ```
 
-The request has no deadline, so the handler may ask the user first. Without the policy, apps see no `"navigate-host"` capability.
+The request has no deadline, so the handler may ask the user first. Without the policy, apps see no `"navigate-host"` capability, and `app.navigateHost` rejects with `E_UNSUPPORTED_OPERATION` without doing anything else.
 
-A dialog an app draws covers its frame only. Offer yours with the `graftUi` contract, all of it or some methods by name (`host.expose("graft.ui.toast", fn)`), before mounting apps; apps find what you offer in their capabilities and draw their own otherwise:
+A dialog an app draws covers its frame only. Offer yours with the `graftUi` contract, all of it or some methods by name (`host.expose("graft.ui.toast", fn)`), before mounting apps; apps find what you offer in their capabilities and draw their own otherwise. Both are optional. A host that offers neither leaves apps as they were: calls fail at once, and forwarded keys are left alone (see [A host that offers none of it](getting-started-app.md#a-host-that-offers-none-of-it)).
 
 ```ts
 import { graftUi } from "@graftweb/host";

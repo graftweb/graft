@@ -106,6 +106,17 @@ forwardShortcuts(app, ["Mod+K"]);
 
 `Mod` is ⌘ on Apple platforms and Ctrl elsewhere. A key that a handler of the app prevented is not forwarded.
 
+### A host that offers none of it
+
+A host chooses whether to offer navigation and the `graft.ui` contract. Where it does not, the app behaves as it would without these calls:
+
+- `app.navigateHost` rejects with `E_UNSUPPORTED_OPERATION` right away, and nothing else happens: the host page stays where it is. `context.host.capabilities` has no `"navigate-host"`.
+- `hostUi(app).has(name)` is false for each method the host does not offer. A call to one rejects with `E_NOT_FOUND_METHOD` right away; `confirm` and `prompt` do not wait for anything.
+- `forwardShortcuts` leaves every key alone. It does not call `preventDefault`, does not stop the event and calls nothing on the host, so the app's own handlers and the browser see the keys as before.
+- The main entry, `@graftweb/app`, never loads `@graftweb/app/ui`. An app that does not import it is not affected by it.
+
+`has()` and `capabilities` say what the host offered when the app connected, so check them rather than catching errors.
+
 ## The host's theme from the first paint
 
 An app's documents know the host's theme and language before they connect: the runtime origin sets them on `<html>` before anything paints, and keeps them in step afterwards.
