@@ -105,7 +105,7 @@ export interface RouterPolicy {
   wildcardSource: boolean;
   maxTimeoutMs: number;
   callTimeoutMs: number;
-  canCall?: (caller: import("@graftweb/protocol").Source, target: Target, method: string) => boolean;
+  canCall?: (caller: import("@graftweb/protocol").Source, target: Target, method: string) => boolean | Promise<boolean>;
   canSubscribe?: (subscriber: import("@graftweb/protocol").Source, source: string, event: string) => boolean;
 }
 
