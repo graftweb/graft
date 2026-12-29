@@ -17,6 +17,7 @@ import {
   type CreateHostOptions,
   type EventContext,
   type ExposeOptions,
+  type FrameAttributes,
   type GraftHost,
   type InstanceState,
   type MountOptions,
@@ -170,8 +171,25 @@ export interface GraftAppProps {
   onStateChange?: (state: InstanceState, instance: AppInstance) => void;
   onAppError?: (error: { message: string; stack?: string }, instance: AppInstance) => void;
   title?: string;
+  /** The root element's class and style; frame for the app's iframe itself. */
   className?: string;
   style?: CSSProperties;
+  /**
+   * The iframe's class and style (CSS property names, camelCase or kebab-case, to string values): a change applies to
+   * the current frame and to frames made later for the instance (reload, resume after hibernation).
+   */
+  frame?: { className?: string; style?: Record<string, string> };
+}
+
+/** MountOptions.frame from the props. */
+function frameOf(p: GraftAppProps): FrameAttributes {
+  const out: FrameAttributes = {};
+  if (p.title !== undefined) out.title = p.title;
+  if (p.frame?.className) out.className = p.frame.className;
+  if (p.frame?.style) {
+    out.style = Object.fromEntries(Object.entries(p.frame.style).map(([k, v]) => [k.startsWith("--") ? k : k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), v]));
+  }
+  return out;
 }
 
 /** Instances whose component unmounted; ended after a tick unless a remount takes them back (StrictMode). */
@@ -236,9 +254,7 @@ export function GraftApp(props: GraftAppProps): ReactNode {
       if (props.version !== undefined) opts.version = props.version;
       if (props.bind) opts.bind = props.bind;
       if (props.history) opts.history = props.history;
-      const frame: NonNullable<MountOptions["frame"]> = {};
-      if (props.title !== undefined) frame.title = props.title;
-      opts.frame = frame;
+      opts.frame = frameOf(props);
       inst = host.mount(props.appId, el, opts);
       instanceRef.current = inst;
       restarts.current = 0;
@@ -289,6 +305,12 @@ export function GraftApp(props: GraftAppProps): ReactNode {
   useEffect(() => {
     if (instance && props.route !== undefined && props.route !== instance.route) void instance.navigate(props.route);
   }, [instance, props.route]);
+
+  // Frame attributes that changed while mounted (the mount gave the first ones; a reclaimed instance gets these).
+  const frameKey = JSON.stringify(frameOf(props));
+  useEffect(() => {
+    if (instance && JSON.stringify(instance.frameAttributes) !== frameKey) instance.setFrameAttributes(frameOf(latest.current));
+  }, [instance, frameKey]);
 
   // Bind options that changed while mounted: bind again (or release). The mount bound the first ones.
   const bound = useRef<{ key: string; adapter: unknown } | null>(null);

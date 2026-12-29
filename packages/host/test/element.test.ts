@@ -40,6 +40,18 @@ describe("<graft-app>", () => {
     expect(only().calls).toEqual(["navigate:/x", 'setParams:{"q":1}']);
   });
 
+  test("title, frame-class and frame-style go to the frame; changes update it", async () => {
+    const el = document.createElement("graft-app-test");
+    el.setAttribute("app-id", "a");
+    el.setAttribute("frame-class", "rounded");
+    el.setAttribute("frame-style", "opacity: 0.5; color-scheme: dark");
+    document.body.append(el);
+    expect(host.mounts[0]!.opts.frame).toEqual({ title: "a", className: "rounded", style: { opacity: "0.5", "color-scheme": "dark" } });
+    el.setAttribute("title", "Report");
+    el.removeAttribute("frame-style");
+    expect(only().calls).toEqual(['frame:{"title":"Report","className":"rounded","style":{"opacity":"0.5","color-scheme":"dark"}}', 'frame:{"title":"Report","className":"rounded"}']);
+  });
+
   test("moving keeps the instance; removing ends it (keep-alive: hibernates)", async () => {
     const el = document.createElement("graft-app-test");
     el.setAttribute("app-id", "a");

@@ -3,7 +3,7 @@
  * (docs/design/04 §SDK.6.3). defineGraftElement(host) registers it for one host.
  */
 import type { GraftHost } from "./host.js";
-import type { AppInstance, InstanceState } from "./instance.js";
+import type { AppInstance, FrameAttributes, InstanceState } from "./instance.js";
 import type { JsonValue } from "./deps.js";
 import type { MountOptions } from "./host.js";
 import type { BindOptions, HostHistoryAdapter } from "./bind/types.js";
@@ -63,7 +63,8 @@ export interface GraftAppElementEvents {
  * Register the element. Attributes: app-id (required), instance-id, route, version, keep-alive,
  * params (JSON); route binding (docs/design/07): bind-path or bind-param, with bind-host-params (comma separated),
  * bind-param-prefix, bind-search, bind-hash, bind-scope, bind-trailing-slash, bind-fallback, bind-host-navigation, bind-allow-leave,
- * bind-title (route is ignored while bound), and history="isolated". element.adapter sets the host history adapter (default historyAdapter()).
+ * bind-title (route is ignored while bound), and history="isolated"; the iframe's title, frame-class and frame-style
+ * (CSS declarations; the frame is in the element's shadow root, so a class needs styles adopted there). element.adapter sets the host history adapter (default historyAdapter()).
  * Removing the element ends the instance (keep-alive: hibernates it) and its binding; moving it keeps both.
  * element.instance is the AppInstance.
  */
@@ -72,7 +73,7 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
   if (existing) return existing;
 
   class GraftAppElement extends HTMLElement {
-    static observedAttributes = ["app-id", "instance-id", "route", "params", ...BIND_ATTRS];
+    static observedAttributes = ["app-id", "instance-id", "route", "params", "title", "frame-class", "frame-style", ...BIND_ATTRS];
     #instance: AppInstance | null = null;
     #adapter: HostHistoryAdapter | undefined;
     // Binding changes run in order (a release waits for a bind still loading); #pending counts those not done.
@@ -138,6 +139,7 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
       if (attr === "route" && value !== null && value !== this.#instance.route) void this.#instance.navigate(value);
       else if (attr === "params") this.#instance.setParams(this.#params());
       else if (attr.startsWith("bind-")) this.#rebind();
+      else if (attr === "title" || attr.startsWith("frame-")) this.#instance.setFrameAttributes(this.#frame());
       else if (attr === "app-id" || attr === "instance-id") {
         this.#unmount(false);
         this.#mount();
@@ -155,10 +157,25 @@ export function defineGraftElement(host: GraftHost, name = "graft-app"): CustomE
       }
     }
 
+    /** MountOptions.frame: title (default the app id), frame-class, frame-style (CSS declarations). */
+    #frame(): FrameAttributes {
+      const out: FrameAttributes = { title: this.getAttribute("title") ?? this.getAttribute("app-id") ?? "" };
+      const cls = this.getAttribute("frame-class");
+      if (cls) out.className = cls;
+      const css = this.getAttribute("frame-style");
+      if (css) {
+        const decl = document.createElement("div").style;
+        decl.cssText = css;
+        out.style = {};
+        for (let i = 0; i < decl.length; i++) out.style[decl[i]!] = decl.getPropertyValue(decl[i]!);
+      }
+      return out;
+    }
+
     #mount(): void {
       const appId = this.getAttribute("app-id");
       if (!appId || !this.#box) return;
-      const opts: MountOptions = { params: this.#params(), frame: { title: this.getAttribute("title") ?? appId } };
+      const opts: MountOptions = { params: this.#params(), frame: this.#frame() };
       const id = this.getAttribute("instance-id") ?? (this.hasAttribute("keep-alive") ? appId : null);
       if (id) opts.instanceId = id;
       const bind = bindFromAttributes(this, this.#adapter);

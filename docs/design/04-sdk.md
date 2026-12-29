@@ -104,8 +104,8 @@ interface GraftHost extends Endpoint<"host"> {
 }
 
 interface MountOptions extends LaunchOptions {
-  /** iframe 的 className / style / title（无障碍），默认 100% 填满容器 */
-  frame?: { className?: string; style?: Partial<CSSStyleDeclaration>; title?: string };
+  /** iframe 的 className / style（CSS 属性名 → 值）/ title（无障碍，默认 App 名称），默认 100% 填满容器；挂载后用 instance.setFrameAttributes() 修改 */
+  frame?: { className?: string; style?: Record<string, string>; title?: string };
   /** 首次加载时显示的占位（默认无，React 绑定提供 fallback prop） */
   placeholder?: HTMLElement;
 }
@@ -209,6 +209,9 @@ interface AppInstance {
   /** 移到另一个容器。注意：移动 iframe DOM 会导致 iframe 重新加载（浏览器行为），SDK 会在需要时做"休眠-恢复"，
    *  或在支持 moveBefore()（Chrome 133+ 的状态保持移动）时原地移动 */
   moveTo(container: HTMLElement): Promise<void>;
+  /** 替换 MountOptions.frame：立即作用于当前 iframe，之后为该实例重建的 iframe（reload、休眠后恢复）也沿用；style 里没有 color-scheme 时保留主题的 color-scheme（§SDK.4.1） */
+  setFrameAttributes(attrs: { className?: string; style?: Record<string, string>; title?: string }): void;
+  readonly frameAttributes: { className?: string; style?: Record<string, string>; title?: string };
   terminate(reason?: string): Promise<void>;  // tab 模式同时关闭标签页；用户关闭标签页时实例 terminated（reason "closed"）
   focus(): void;                               // 聚焦标签页（tab 模式）或 iframe
 }
@@ -487,7 +490,8 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graftwe
     keepAlive                        // 卸载组件时休眠而非终止（路由切换回来快速恢复）
     fallback={<Skeleton/>} errorFallback={(err, retry) => <Err onRetry={retry}/>}
     onReady={inst => ...}
-    style={{ height: 600 }}
+    style={{ height: 600 }}          // 根元素的 className/style
+    frame={{ className: "rounded-lg", style: { colorScheme: "dark" } }}   // iframe 本身的 class/style，变化时更新到当前 frame
   />
 </GraftHostProvider>
 ```
@@ -495,7 +499,7 @@ import { GraftHostProvider, GraftApp, useGraftHost, useInstance } from "@graftwe
 - `<GraftApp>` 在 StrictMode 下的双挂载做了防抖（同一 effect 周期内的 mount→unmount→mount 复用实例），避免启动两次。
 - 组件卸载：默认 `terminate`；`keepAlive` 时 `hibernate`，并按 `instanceId`（默认 = appId + 组件 key）在下次挂载时 resume。
 - `useInstance(appId | instanceId)` 返回实例与 `state`，`useHostMethod(name, fn, opts?)`、`useHostEvent(name, fn, opts?)` 在组件生命周期内注册宿主方法与订阅（总是调用最新的 fn）。
-- `params` 变化经 `instance.setParams()` 以 `graft.context` 事件送达 App；受控的 `route` 变化调用 `instance.navigate()`；`errorFallback(error, retry)` 在实例崩溃时显示，`autoRestart={n}` 先自动重启 n 次。
+- `params` 变化经 `instance.setParams()` 以 `graft.context` 事件送达 App；受控的 `route` 变化调用 `instance.navigate()`；`errorFallback(error, retry)` 在实例崩溃时显示，`autoRestart={n}` 先自动重启 n 次。`frame`（与 `title`）变化经 `instance.setFrameAttributes()` 作用于当前 iframe，并在休眠/恢复重建 iframe 时沿用；Vue 的 `frame` prop、Svelte `graftApp` 的 `frame` 参数、`<graft-app>` 的 `frame-class`/`frame-style` 属性相同。
 
 ### SDK.6.2 React（App 侧）
 

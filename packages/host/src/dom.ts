@@ -2,6 +2,14 @@ import type { Dom, FrameLike, FramePlan } from "./deps.js";
 
 const HIDDEN_STYLE = "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;";
 
+/** A frame's title, class and style (MountOptions.frame) over the frame's own style. */
+function setAttributes(frame: HTMLIFrameElement, attrs: Parameters<Dom["createFrame"]>[1]): void {
+  frame.title = attrs.title ?? "";
+  frame.className = attrs.className ?? "";
+  frame.style.cssText = "border:0;width:100%;height:100%;display:block;";
+  for (const [k, v] of Object.entries(attrs.style ?? {})) frame.style.setProperty(k, v);
+}
+
 /** The browser DOM: iframes for instances, a hidden container for background ones (host.launch). */
 export function browserDom(doc: Document = document): Dom {
   let hidden: HTMLElement | null = null;
@@ -25,12 +33,10 @@ export function browserDom(doc: Document = document): Dom {
       if (plan.allow) frame.setAttribute("allow", plan.allow);
       frame.name = plan.name;
       frame.referrerPolicy = "no-referrer";
-      if (attrs.title) frame.title = attrs.title;
-      if (attrs.className) frame.className = attrs.className;
-      frame.style.cssText = "border:0;width:100%;height:100%;display:block;";
-      for (const [k, v] of Object.entries(attrs.style ?? {})) frame.style.setProperty(k, v);
+      setAttributes(frame, attrs);
       return frame;
     },
+    setAttributes: (frame, attrs) => setAttributes(frame as HTMLIFrameElement, attrs),
     place(frame, container) {
       const parent = (container as HTMLElement | null) ?? hiddenContainer();
       parent.appendChild(frame as HTMLIFrameElement);

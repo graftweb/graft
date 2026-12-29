@@ -77,6 +77,23 @@ describe("<GraftApp>", () => {
     expect(routes).toEqual(["/c"]);
   });
 
+  test("frame gives the iframe's class and style; a change goes to the instance", async () => {
+    const host = new FakeHost();
+    const view = (dark: boolean) => (
+      <GraftApp appId="a" title="Report" frame={{ className: dark ? "rounded dark" : "rounded", style: { colorScheme: dark ? "dark" : "light", "--ring": "red" } }} />
+    );
+    const r = withHost(host, view(false));
+    expect(host.mounts[0]!.opts.frame).toEqual({ title: "Report", className: "rounded", style: { "color-scheme": "light", "--ring": "red" } });
+    await tick();
+    expect(only(host).calls).toEqual([]);
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}>{view(true)}</GraftHostProvider>);
+    await tick();
+    expect(only(host).calls).toEqual(['frame:{"title":"Report","className":"rounded dark","style":{"color-scheme":"dark","--ring":"red"}}']);
+    r.rerender(<GraftHostProvider host={host as unknown as GraftHost}>{view(true)}</GraftHostProvider>);
+    await tick();
+    expect(only(host).calls).toHaveLength(1);
+  });
+
   test("a crash shows errorFallback; retry resumes; autoRestart retries first", async () => {
     const host = new FakeHost();
     withHost(host, <GraftApp appId="a" autoRestart={1} errorFallback={(e, retry) => <button onClick={retry}>{String((e as Error).message)}</button>} />);

@@ -285,6 +285,8 @@ export interface Dom {
   /** Move a live frame without reloading it when the browser can (Element.moveBefore); false otherwise. */
   move(frame: FrameLike, container: unknown): boolean;
   remove(frame: FrameLike): void;
+  /** Give a frame its title, class and style anew, as createFrame does. */
+  setAttributes?(frame: FrameLike, attrs: { title?: string; className?: string; style?: Record<string, string> }): void;
   /** Change a frame's csp attribute: the frame's next navigation requires the new one. */
   setCsp?(frame: FrameLike, csp: string): void;
   /** Set a style property of a frame; an empty value removes it. */

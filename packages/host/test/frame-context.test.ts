@@ -24,6 +24,7 @@ async function setup(options: Partial<CreateHostOptions> = {}) {
   const base = fakeDom(win);
   const attrs: FrameAttributes[] = [];
   const styles: [FrameLike, string, string][] = [];
+  const updates: FrameAttributes[] = [];
   const dom = {
     ...base,
     createFrame: (plan: FramePlan, a: FrameAttributes) => {
@@ -31,6 +32,7 @@ async function setup(options: Partial<CreateHostOptions> = {}) {
       return base.createFrame(plan, a);
     },
     setStyle: (f: FrameLike, p: string, v: string) => void styles.push([f, p, v]),
+    setAttributes: (_f: FrameLike, a: FrameAttributes) => void updates.push(a),
   };
   const host = await assembleHost(
     { runtime: { origin: "https://{app}.run.example" }, storage: "memory", name: "ERP", logger: silent, ...options },
@@ -38,7 +40,7 @@ async function setup(options: Partial<CreateHostOptions> = {}) {
   );
   hosts.push(host);
   await host.apps.install({ files: files("com.acme.report") });
-  return { host, frames: base.frames, attrs, styles };
+  return { host, frames: base.frames, attrs, styles, updates };
 }
 
 const nameOf = (f: Frame) => (f as unknown as { name?: string }).name ?? f.plan.name;
@@ -99,5 +101,15 @@ describe("the host's context before the app connects", () => {
     host.setContext({ theme: { mode: "light" } });
     expect(styles).toEqual([]);
     expect(readFrameContext(nameOf(frames[0]!))).toEqual({ theme: "light" });
+  });
+
+  test("setFrameAttributes keeps the theme's color-scheme, unless the new style has one", async () => {
+    const { host, frames, updates } = await setup({ theme: { mode: "dark" } });
+    const inst = host.mount("com.acme.report", "box", { frame: { className: "card" } });
+    await until(() => frames.length === 1);
+    inst.setFrameAttributes({ className: "card wide", style: { "border-radius": "8px" } });
+    expect(updates.at(-1)).toEqual({ className: "card wide", title: "com.acme.report", style: { "border-radius": "8px", "color-scheme": "dark" } });
+    inst.setFrameAttributes({ style: { "color-scheme": "normal" } });
+    expect(updates.at(-1)!.style).toEqual({ "color-scheme": "normal" });
   });
 });

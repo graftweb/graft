@@ -25,6 +25,7 @@ export class FakeInstance {
   params: Record<string, unknown>;
   container: unknown;
   calls: string[] = [];
+  frameAttributes: Record<string, unknown>;
   listeners = new Map<string, Set<Listener>>();
   readyPromise: Promise<void>;
   rejectReady!: (e: unknown) => void;
@@ -33,9 +34,10 @@ export class FakeInstance {
     readonly id: string,
     readonly appId: string,
     container: unknown,
-    opts: { route?: string; params?: Record<string, unknown> },
+    opts: { route?: string; params?: Record<string, unknown>; frame?: Record<string, unknown> },
   ) {
     this.container = container;
+    this.frameAttributes = { ...opts.frame };
     this.route = opts.route ?? "/";
     this.params = opts.params ?? {};
     this.readyPromise = this.newReady();
@@ -66,6 +68,10 @@ export class FakeInstance {
     if (next === "ready") this.resolveReady();
     if (next === "crashed") this.rejectReady(error ?? new Error("crashed"));
     this.fire("state", next, prev);
+  }
+  setFrameAttributes(a: Record<string, unknown>) {
+    this.calls.push("frame:" + JSON.stringify(a));
+    this.frameAttributes = { ...a };
   }
   setParams(p: Record<string, unknown>) {
     this.calls.push("setParams:" + JSON.stringify(p));
@@ -110,7 +116,7 @@ export class FakeHost {
       if (opts.bind && !existing.binding) this.attach(existing, opts.bind as Record<string, unknown>);
       return existing;
     }
-    const inst = new FakeInstance(id, appId, container, opts as { route?: string; params?: Record<string, unknown> });
+    const inst = new FakeInstance(id, appId, container, opts as { route?: string; params?: Record<string, unknown>; frame?: Record<string, unknown> });
     this.instances.set(id, inst);
     if (opts.bind) this.attach(inst, opts.bind as Record<string, unknown>);
     for (const fn of this.lifecycle) fn({ instance: inst });

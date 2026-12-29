@@ -42,7 +42,7 @@ function ProductsPage() {
 
 `useHostHistoryAdapter` (from `@graftweb/react/host`) takes React Router's values, or another router's with the same shape; see [Route binding](route-binding.md).
 
-`className` and `style` go to `<GraftApp>`'s root element as they are, so it can be positioned or sized like any element (`className="absolute inset-0"`); the app's frame fills it. The Vue component takes `class` and `style` the same way.
+`className` and `style` go to `<GraftApp>`'s root element as they are, so it can be positioned or sized like any element (`className="absolute inset-0"`); the app's frame fills it. The Vue component takes `class` and `style` the same way. For the iframe itself, `frame={{ className, style }}` (style property names camelCase or kebab-case, values strings, such as `{ colorScheme: "dark", borderRadius: "12px" }`): a change applies to the current frame and to the frames made later for the instance, after hibernation for example. Vue's `:frame` and Svelte's `graftApp` `frame` take the same object.
 
 `<GraftHostProvider>` creates the host once (or takes `host={…}`) and disposes it on unmount. `<GraftApp>` keeps one instance through React StrictMode's double mount and through quick remounts. Other hooks: `useGraftHost()`, `useInstance(appIdOrInstanceId)` → `{ instance, state }`, `useInstanceState(instance)`, `useHostEvent(name, fn, opts)`.
 
@@ -85,4 +85,4 @@ function App() {
 </script>
 ```
 
-Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash` and the others listed there, or `history="isolated"`; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.
+Attributes: `app-id`, `instance-id`, `route`, `version`, `keep-alive`, `params` (JSON), and for [route binding](route-binding.md) `bind-path` or `bind-param` with `bind-host-params`, `bind-param-prefix`, `bind-search`, `bind-hash` and the others listed there, or `history="isolated"`; changing `route` or `params` navigates or updates the running app. Moving the element keeps the instance; removing it ends it (with `keep-alive`, hibernates it). `title`, `frame-class` and `frame-style` (CSS declarations) go to the iframe and follow changes; the iframe is in the element's shadow root, so page styles do not reach it: use `frame-style`, or adopt a style sheet into `element.shadowRoot` for `frame-class`. Events: `graft-state`, `graft-navigate`, `graft-error`. `element.instance` is the `AppInstance`.

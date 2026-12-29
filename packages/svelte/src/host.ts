@@ -4,7 +4,7 @@
  */
 import { getContext, setContext } from "svelte";
 import { readable, type Readable } from "svelte/store";
-import type { AppInstance, EventContext, ExposeOptions, GraftHost, InstanceState, MountOptions, SubscribeOptions } from "@graftweb/host";
+import type { AppInstance, EventContext, ExposeOptions, FrameAttributes, GraftHost, InstanceState, MountOptions, SubscribeOptions } from "@graftweb/host";
 import type { BindOptions } from "@graftweb/host/bind";
 import { untilDestroyed } from "./lifetime.js";
 
@@ -75,6 +75,11 @@ export interface GraftAppParams {
   instanceId?: string;
   version?: string;
   title?: string;
+  /**
+   * The iframe's class and style (CSS property names, camelCase or kebab-case, to string values): a change applies to
+   * the current frame and to frames made later for the instance (reload, resume after hibernation).
+   */
+  frame?: { className?: string; style?: Record<string, string> };
   /** Restart a crashed instance up to this many times before onCrash. */
   autoRestart?: number;
   onReady?: (instance: AppInstance) => void;
@@ -91,6 +96,17 @@ export interface GraftAppParams {
  * a new appId or instanceId is a new instance; destroying the element ends (or, with keepAlive,
  * hibernates) it.
  */
+/** MountOptions.frame from the params: title, and the frame's class and style (camelCase names become kebab-case). */
+function frameOf(p: GraftAppParams): FrameAttributes {
+  const out: FrameAttributes = {};
+  if (p.title !== undefined) out.title = p.title;
+  if (p.frame?.className) out.className = p.frame.className;
+  if (p.frame?.style) {
+    out.style = Object.fromEntries(Object.entries(p.frame.style).map(([k, v]) => [k.startsWith("--") ? k : k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), v]));
+  }
+  return out;
+}
+
 /** What tells two bind options apart, besides the adapter: the options as JSON. */
 const bindKey = (b: BindOptions | undefined) => (b ? JSON.stringify(b, (k, v) => (k === "adapter" || typeof v === "function" ? undefined : v)) : "");
 
@@ -116,7 +132,7 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
     if (p.version !== undefined) opts.version = p.version;
     if (p.bind) opts.bind = p.bind;
     if (p.history) opts.history = p.history;
-    opts.frame = p.title !== undefined ? { title: p.title } : {};
+    opts.frame = frameOf(p);
     node.dataset.graftApp = p.appId;
     instance = p.host.mount(p.appId, node, opts);
     restarts = 0;
@@ -172,6 +188,8 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
           .finally(() => pending--);
       }
       if (next.params && JSON.stringify(next.params) !== JSON.stringify(prev.params)) instance.setParams(next.params);
+      const frame = frameOf(next);
+      if (JSON.stringify(frame) !== JSON.stringify(instance.frameAttributes)) instance.setFrameAttributes(frame);
       if (next.route !== undefined && next.route !== prev.route && next.route !== instance.route) void instance.navigate(next.route);
     },
     destroy() {
