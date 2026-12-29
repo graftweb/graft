@@ -219,7 +219,10 @@ test("an app's SVG runs script only where the host frames it, not inside another
   // Positive control: framed by the host (an allowed ancestor), the document runs.
   await mount(page, "com.acme.victim", { route: "/evil.svg" });
   await expect.poll(() => page.evaluate(() => graftTest.state().windowMessages)).toContain("svg-ran:host");
-  const headers = await (await mount(page, "com.acme.victim")).frame.evaluate(async () => {
+  // Once the app's page runs: before, the frame may still be navigating from the loader page.
+  const plain = await mount(page, "com.acme.victim");
+  await appVersion(plain.frame);
+  const headers = await plain.frame.evaluate(async () => {
     const r = (p: string) => fetch(p).then((x) => x.headers.get("content-security-policy"));
     return { svg: await r("/evil.svg"), js: await r("/app.js") };
   });
