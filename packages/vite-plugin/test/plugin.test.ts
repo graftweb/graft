@@ -117,9 +117,35 @@ describe("build", () => {
     await buildApp(main)!.handler({});
     await hook(main, "closeBundle")();
     await expect(readFile(join(root, "build/client/graft.json"))).rejects.toThrow();
-    await buildApp(pack)!.handler({ environments: { client: { config: { build: { outDir: "build/client" } } } } });
+    // A framework's builder built the environments already: nothing is built again.
+    const built: string[] = [];
+    const build = async (e: { name: string }) => void built.push(e.name);
+    await buildApp(pack)!.handler({ environments: { client: { name: "client", isBuilt: true, config: { build: { outDir: "build/client" } } } }, build });
+    expect(built).toEqual([]);
     const r = await checkPackage(new Uint8Array(await readFile(join(root, "build/dev.graft.test.vite-0.3.0.graft"))));
     expect(r.ok && Object.keys(r.index.files).sort()).toEqual(["/assets/a.js", "/graft.json", "/index.html"]);
+  });
+
+  test("a plain vite build of Vite 8 (nothing built before the buildApp hooks): graft:pack builds every environment first", async () => {
+    const root = await project({ "public/graft.json": JSON.stringify(manifest) });
+    const [main, pack] = graft() as [Plugin, Plugin];
+    const config = { root, command: "build", publicDir: join(root, "public"), base: "/", build: { outDir: "dist" }, plugins: [main, pack], logger: { info() {}, warn() {} } } as unknown as ResolvedConfig;
+    (main.configResolved as (c: ResolvedConfig) => void)(config);
+    const built: string[] = [];
+    const env = (name: string) => ({ name, isBuilt: false, config: { build: { outDir: name === "client" ? "dist" : "dist-ssr" } } });
+    const environments = { client: env("client"), ssr: env("ssr") };
+    const build = async (e: { name: string; isBuilt: boolean }) => {
+      built.push(e.name);
+      e.isBuilt = true;
+      if (e.name === "client") {
+        await mkdir(join(root, "dist"), { recursive: true });
+        await writeFile(join(root, "dist/index.html"), html);
+      }
+    };
+    await (pack as { buildApp?: { handler: Function } }).buildApp!.handler({ environments, build });
+    expect(built).toEqual(["client", "ssr"]);
+    const r = await checkPackage(new Uint8Array(await readFile(join(root, "dev.graft.test.vite-0.3.0.graft"))));
+    expect(r.ok && Object.keys(r.index.files).sort()).toEqual(["/graft.json", "/index.html"]);
   });
 
   test("app ids from package names", () => {
