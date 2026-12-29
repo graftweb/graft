@@ -41,6 +41,13 @@ jobs:
             npx tsc -p packages/vite-plugin/tsconfig.build.json --noEmit
             npx vitest run packages/vite-plugin
           done
+      # The published packages that run on Node declare engines node >=18, and the workspace has the types of the Node
+      # CI runs: those packages typecheck against Node 18's types as well, so that they use no API it lacks. Last, since
+      # it changes node_modules.
+      - name: "Node packages on Node 18's types"
+        run: |
+          npm install --no-save @types/node@18
+          for p in create pack vite-plugin; do npx tsc -p packages/$p/tsconfig.build.json --noEmit --types node; done
 
   e2e:
     runs-on: ubuntu-24.04

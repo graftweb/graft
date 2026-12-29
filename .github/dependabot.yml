@@ -9,6 +9,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # @types/node follows the Node CI runs (22), which vitest's and vite's peer ranges also need; CI checks the published
+    # Node packages against the types of the oldest Node they support (engines) as well. Raise it with CI's Node, not
+    # on Dependabot's schedule.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       security:
         applies-to: security-updates
