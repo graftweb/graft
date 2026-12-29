@@ -185,7 +185,7 @@ export interface Logger {
 export type { PackageSource } from "@graftweb/pack";
 export type { InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
 import type { PackageSource } from "@graftweb/pack";
-import type { InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
+import type { Grant, InstalledApp, InstalledVersion, InstallOptions, ValidationResult } from "./registry/registry.js";
 
 export type RegistryEvent =
   | { type: "installed"; app: InstalledApp }
@@ -204,6 +204,9 @@ export interface Registry {
   publish(draftId: AppId, opts?: { deleteDraft?: boolean }): Promise<InstalledApp>;
   uninstall(appId: AppId, opts?: { deleteStorage?: boolean; purgeRuntime?: boolean }): Promise<void>;
   export(appId: AppId, version?: string): Promise<Blob>;
+  /** Registries that keep grants (docs/design/01 §2.4). */
+  grant?(appId: AppId): Promise<Grant>;
+  setGrant?(appId: AppId, grant: Grant): Promise<void>;
   subscribe(fn: (e: RegistryEvent) => void): Unsubscribe;
 }
 

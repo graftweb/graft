@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:4e4064c599c8 -->
+<!-- source: ../04-sdk.md sha256:23e88d6700fe -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -70,6 +70,7 @@ const host = await createHost({
     readyTimeoutMs: 15_000,           // a frame whose document says nothing for a third of it (no hello from the loader or the app) is loaded again, once, within the same time limit (while a deployment of the runtime origin spreads, a page and the script it names can come from different versions)
     watchdog: { timeoutMs: 10_000, action: "report" }, // the watchdog (§SDK.8.4): no answer to a ping within timeoutMs = unresponsive (0 turns it off); action "terminate" also terminates
     tabMode: "off",                   // which apps host.openTab may open: "off" (default) | appId[] | "all"; an app in a tab has no sandbox (01 §10.4)
+    decideGrant: undefined,           // (manifest, previous) => Grant | Promise<Grant>: at every install or publish of a version, what to grant of what the manifest asks for (01 §2.4); may ask a server or the user; previous is the grant until then (undefined at the first install); the install's grant option overrides fields of the result; omitted: everything asked for (requestedGrant)
     sharedStorage: "acl",             // shared storage domain authorization (03): "declared" | "acl" (default) | (req) => boolean | "r" | "rw" | Promise<…>; anything not declared in the manifest's storage.shared is always refused
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // default quota per domain (03 §3.9); precedence: host policy > the manifest's storage.quota > this default
   },
@@ -139,6 +140,10 @@ interface AppRegistry {
   versions(appId: AppId): Promise<InstalledVersion[]>;
   /** Whether a package with this content hash is installed (any version of any app), for syncing with a server's catalog */
   has(contentHash: string): Promise<boolean>;
+  /** The current grant (a copy) */
+  grant(appId: AppId): Promise<Grant>;
+  /** Replace the grant without reinstalling (to withdraw something, for example). Frames made afterwards use it; a running instance keeps the CSP, sandbox and allow of its frame until the frame is made again (reload, resume after hibernation, next launch); reload: "running" reloads the app's running instances now. Default "next-launch" */
+  setGrant(appId: AppId, grant: Grant, opts?: { reload?: "running" | "next-launch" }): Promise<void>;
   /** Check without installing: a structured list of issues (for AI repair loops) */
   validate(source: PackageSource): Promise<ValidationResult>;
 }
@@ -154,7 +159,7 @@ interface InstallOptions {
   draft?: boolean;        // install as a draft: the derived appId "<appId>--draft-<n>" (its own origin, grant and private domain, 01 §3.2); installing the same draft again replaces its contents
   keepVersions?: number;  // how many old versions to keep, 3 by default
   trust?: TrustLevel;     // "untrusted" (default) | "trusted"; affects the default sandbox and what may be requested
-  grant?: Partial<Grant>; // approve what the manifest requests (uses/storage.shared/exports) in advance; otherwise the policy's approval callback decides (01)
+  grant?: Partial<Grant>; // approve what the manifest requests (uses/storage.shared/exports) in advance; overrides those fields of policy.decideGrant's result (01)
   provenance?: PackageProvenance; // where it came from (such as "ai-generated" + a session id), for auditing (01 PackageIndex)
   expect?: { contentHash: string; appId?: string; version?: string }; // the package this install must be: otherwise E_PACKAGE_MISMATCH, nothing written; when the contentHash is installed already the source is not read (no download), and the version only becomes active as activate says
 }

@@ -67,7 +67,10 @@ async function assemble(options: CreateHostOptions, env: { window: WindowLike; d
     // The manifest's storage section: quota and declared shared domains (docs/design/03 §3.3.2).
     resolveApp: async (appId) => (await registry?.get(appId))?.manifest as { storage?: ManifestStorage } | undefined,
   });
-  registry = createRegistry({ store: (await service.storage.system("packages")) as unknown as ContentStore });
+  registry = createRegistry({
+    store: (await service.storage.system("packages")) as unknown as ContentStore,
+    ...(policy.decideGrant ? { decide: policy.decideGrant } : {}),
+  });
   const runtime = graftRuntime({
     registry,
     provider: (options.runtime?.provider as RuntimeProvider | undefined) ?? swRuntime(runtimeOptions(options.runtime ?? {})),

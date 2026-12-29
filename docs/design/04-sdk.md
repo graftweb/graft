@@ -67,6 +67,7 @@ const host = await createHost({
     readyTimeoutMs: 15_000,           // 框架里的文档在其 1/3 内一声不响（加载器与 App 都没有 hello）时，重新加载框架一次，不延长期限（运行域部署切换期间，页面与它引用的脚本可能来自不同版本）
     watchdog: { timeoutMs: 10_000, action: "report" }, // 看门狗（§SDK.8.4）：timeoutMs 内不回应 ping 即 unresponsive（0 关闭）；action "terminate" 时同时终止
     tabMode: "off",                   // host.openTab 允许哪些 App："off"（默认）| appId[] | "all"；标签页里的 App 没有 sandbox（01 §10.4）
+    decideGrant: undefined,           // (manifest, previous) => Grant | Promise<Grant>：每次安装/发布版本时裁决授予清单申请中的哪些（01 §2.4），可以查服务器或问用户；previous 为此前的 Grant（首次安装为 undefined）；install 的 grant 选项覆盖其结果的对应字段；省略则授予全部申请（requestedGrant）
     sharedStorage: "acl",             // 共享存储域授权（03）："declared" | "acl"（默认）| (req) => boolean | "r" | "rw" | Promise<…>；未在清单 storage.shared 声明的一律拒绝
     storageQuota: { app: 100 * 2 ** 20, shared: 500 * 2 ** 20 }, // 每域默认配额（03 §3.9），优先级：Host 策略 > 清单 storage.quota > 此默认
   },
@@ -136,6 +137,10 @@ interface AppRegistry {
   versions(appId: AppId): Promise<InstalledVersion[]>;
   /** 是否已安装这个内容哈希的包（任一 App 的任一版本），用于与服务端目录同步 */
   has(contentHash: string): Promise<boolean>;
+  /** 当前 Grant（副本） */
+  grant(appId: AppId): Promise<Grant>;
+  /** 替换 Grant，不必重装（例如收回某项授权）。之后建的 frame 按新 Grant；运行中的实例保留建 frame 时的 CSP/sandbox/allow，直到 frame 重建（reload、休眠后恢复、下次启动）；reload: "running" 则立即重载该 App 正在运行的实例。默认 "next-launch" */
+  setGrant(appId: AppId, grant: Grant, opts?: { reload?: "running" | "next-launch" }): Promise<void>;
   /** 仅校验不安装：返回结构化问题列表（供 AI 修复循环） */
   validate(source: PackageSource): Promise<ValidationResult>;
 }
@@ -151,7 +156,7 @@ interface InstallOptions {
   draft?: boolean;        // 安装为草稿：派生 appId "<appId>--draft-<n>"（独立源、独立 Grant、独立私有域，01 §3.2）；同一草稿重复 install 覆盖其内容
   keepVersions?: number;  // 保留历史版本数，默认 3
   trust?: TrustLevel;     // "untrusted"（默认）| "trusted"；影响默认 sandbox 与可申请的能力
-  grant?: Partial<Grant>; // 预先批准清单申请的权限（uses/storage.shared/exports），否则走 policy 审批回调（01）
+  grant?: Partial<Grant>; // 预先批准清单申请的权限（uses/storage.shared/exports），覆盖 policy.decideGrant 结果的对应字段（01）
   provenance?: PackageProvenance; // 来源记录（如 "ai-generated" + 会话 id），便于审计（01 PackageIndex）
   expect?: { contentHash: string; appId?: string; version?: string }; // 这次安装必须是的包：不一致则 E_PACKAGE_MISMATCH，不写入；contentHash 已安装时不读取 source（不下载），只按 activate 使该版本成为 active
 }

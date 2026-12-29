@@ -4,6 +4,25 @@ The manifest says how the host and the runtime origin treat an app; it says noth
 
 A manifest **asks**; the host **decides**. Permissions, CSP additions, shared storage and exports are granted (or not) at install, and only the grant counts afterwards.
 
+By default an app is granted everything its manifest asks for. A host decides otherwise with `policy.decideGrant`, called at every install of a version with the manifest and the grant until then; it may be async, to ask a server or the user, and a rejection fails the install. `host.apps.grant(appId)` reads a grant and `host.apps.setGrant(appId, grant)` replaces it without reinstalling: frames made afterwards use it, and `{ reload: "running" }` reloads the app's running instances so that they do at once.
+
+```ts
+import { createHost, requestedGrant } from "@graftweb/host";
+
+const host = await createHost({
+  policy: {
+    decideGrant: async (manifest, previous) => {
+      const asked = requestedGrant(manifest);
+      const allowed = await tenantPolicy(manifest.id); // the host's own rules
+      return { ...asked, browser: asked.browser.filter((f) => allowed.features.includes(f)) };
+    },
+  },
+});
+
+const g = await host.apps.grant("com.acme.crm");
+await host.apps.setGrant("com.acme.crm", { ...g, browser: g.browser.filter((f) => f !== "camera") }, { reload: "running" });
+```
+
 ```json
 {
   "$schema": "https://cdn.jsdelivr.net/npm/@graftweb/protocol@0/schema/graft.v1.json",

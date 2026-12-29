@@ -27,6 +27,8 @@ export function facadeRegistry(reg: Registry, onUninstall?: (appId: string, opts
       await reg.uninstall(id);
     },
     export: (id, v) => reg.export(id, v),
+    grant: (id) => reg.grant(id),
+    setGrant: (id, g) => reg.setGrant(id, g),
     subscribe(fn: (e: RegistryEvent) => void) {
       const offs = [
         reg.on("installed", async (c) => { const app = await reg.get(c.appId); if (app) fn({ type: "installed", app: view(app) }); }),
