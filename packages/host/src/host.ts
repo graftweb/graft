@@ -34,7 +34,7 @@ import {
   type Unsubscribe,
   type ValidationResult,
 } from "./deps.js";
-import { AppInstance, type FrameAttributes, type InstanceState } from "./instance.js";
+import { AppInstance, autoHeightOf, type AutoHeight, type FrameAttributes, type InstanceState } from "./instance.js";
 import { resolvePolicy, routerPolicy, type HostPolicy, type ResolvedPolicy } from "./policy.js";
 import { makeRemote, type Remote } from "./remote.js";
 import { VERSION } from "./version.js";
@@ -124,6 +124,11 @@ export interface LaunchOptions {
 }
 export interface MountOptions extends LaunchOptions {
   frame?: FrameAttributes;
+  /**
+   * Size the frame to the app document's height (docs/design/04 §SDK.3.2), within [min, max]: the runtime origin's
+   * context.js reports it, or the app with app.reportSize(). Read at mount.
+   */
+  autoHeight?: boolean | AutoHeight;
   /**
    * Bind the instance to a host path or query parameter (docs/design/07): the host owns its history, and its
    * route follows the host URL (so route cannot be given too). The app's manifest must say routing.bindable.
@@ -437,6 +442,7 @@ export class GraftHost {
   }
 
   #create(appId: AppId, container: unknown | null, opts: MountOptions & { tab?: TabLike }): AppInstance {
+    const autoHeight = autoHeightOf(opts.autoHeight);
     const inst = new AppInstance(
       {
         router: this.#router,
@@ -458,6 +464,7 @@ export class GraftHost {
         ...(opts.params !== undefined ? { params: opts.params } : {}),
         ...(opts.keepAlive !== undefined ? { keepAlive: opts.keepAlive } : {}),
         ...(opts.frame !== undefined ? { frame: opts.frame } : {}),
+        ...(autoHeight ? { autoHeight } : {}),
         ...(opts.tab ? { tab: opts.tab } : {}),
       },
     );
@@ -838,6 +845,9 @@ export class GraftHost {
       },
       "graft.app.title": (title: unknown, ctx: CallContext) => {
         if (typeof title === "string") own(ctx).reportTitle(title.slice(0, 500));
+      },
+      "graft.app.size": (height: unknown, ctx: CallContext) => {
+        if (typeof height === "number") own(ctx).reportSize(height);
       },
       "graft.app.diag": (entries: unknown, ctx: CallContext) => {
         const inst = own(ctx);

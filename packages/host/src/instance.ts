@@ -38,6 +38,25 @@ export interface FrameAttributes {
   title?: string;
 }
 
+/** MountOptions.autoHeight: the frame's height follows the app document's, kept within [min, max] (CSS pixels). */
+export interface AutoHeight {
+  /** Default 1: a frame with no area is not rendered, and its document could not report growing again. */
+  min?: number;
+  /** Default 100000. */
+  max?: number;
+}
+
+/** autoHeight as given to mount: checked, with its defaults. */
+export function autoHeightOf(v: boolean | AutoHeight | undefined): Required<AutoHeight> | undefined {
+  if (!v) return undefined;
+  const { min = 1, max = 100_000 } = v === true ? {} : v;
+  if (!(min >= 0 && max >= min && max < Infinity)) throw new TypeError("autoHeight: min and max must be numbers, 0 <= min <= max");
+  return { min: Math.max(min, 1), max };
+}
+
+/** The frame's height changes at most this often; the last report in between is applied after it. */
+const SIZE_INTERVAL_MS = 50;
+
 export interface InstanceTimings {
   /** Milliseconds from the start of the current boot. */
   frameCreated?: number;
@@ -98,6 +117,7 @@ export interface InstanceInit {
   params?: Record<string, JsonValue>;
   keepAlive?: boolean;
   frame?: FrameAttributes;
+  autoHeight?: Required<AutoHeight>;
   /** Tab mode (host.openTab): the app runs in this tab instead of a frame. */
   tab?: TabLike;
 }
@@ -166,6 +186,11 @@ export class AppInstance {
   #attrs: FrameAttributes;
   /** The frame's title when MountOptions.frame gives none: the app's name. */
   #title = "";
+  #autoHeight: Required<AutoHeight> | undefined;
+  /** The frame's height as last set (autoHeight), and the one reported since, applied when the interval is over. */
+  #height: number | undefined;
+  #nextHeight: number | undefined;
+  #sizeTimer: ReturnType<typeof setTimeout> | undefined;
   #boot = new Deferred();
   #waiters = new Set<{ resolve: () => void; reject: (e: unknown) => void }>();
   #readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -203,6 +228,7 @@ export class AppInstance {
     this.params = init.params ?? {};
     this.keepAlive = init.keepAlive ?? false;
     this.#attrs = init.frame ?? {};
+    this.#autoHeight = init.autoHeight;
     this.#tab = init.tab ?? null;
     this.lastActive = env.dom.now();
   }
@@ -300,7 +326,8 @@ export class AppInstance {
 
   /** The theme and locale the frame name carries, for the document to read before it connects (04 §SDK.4.1). */
   #frameContext(): FrameContext | null {
-    return frameContextOf(this.#env.context(this) as Parameters<typeof frameContextOf>[0]);
+    const ctx = frameContextOf(this.#env.context(this) as Parameters<typeof frameContextOf>[0]);
+    return this.#autoHeight ? { ...ctx, size: true } : ctx;
   }
 
   /** The frame's color-scheme: the theme's mode, unless the host set one in MountOptions.frame.style. */
@@ -357,10 +384,14 @@ export class AppInstance {
     if (this.#frame) this.#env.dom.setAttributes?.(this.#frame, this.#frameAttrs());
   }
 
-  /** The frame's attributes: MountOptions.frame, the app's name as the default title, the theme's color-scheme. */
+  /**
+   * The frame's attributes: MountOptions.frame, the app's name as the default title, the theme's color-scheme, and
+   * with autoHeight the height the app last had (a frame made again or restyled keeps it).
+   */
   #frameAttrs(): FrameAttributes {
     const scheme = this.#colorScheme(this.#frameContext());
-    return { ...this.#attrs, title: this.#attrs.title ?? this.#title, ...(scheme ? { style: { ...this.#attrs.style, "color-scheme": scheme } } : {}) };
+    const style = { ...this.#attrs.style, ...(scheme ? { "color-scheme": scheme } : {}), ...(this.#height ? { height: this.#height + "px" } : {}) };
+    return { ...this.#attrs, title: this.#attrs.title ?? this.#title, ...(Object.keys(style).length ? { style } : {}) };
   }
 
   get container(): unknown | null {
@@ -694,6 +725,9 @@ export class AppInstance {
       case "diag":
         for (const entry of ev.items) this.reportDiag(entry);
         break;
+      case "size":
+        this.reportSize(ev.height);
+        break;
       case "history": {
         const h = this.#binding ?? this.#isolated;
         if (!h) break;
@@ -758,6 +792,22 @@ export class AppInstance {
     this.title = title;
     this.#binding?.titled(title);
     this.#fire("title", title);
+  }
+  /** The app document's height (context.js, or app.reportSize): the frame's, with autoHeight, within its bounds. */
+  reportSize(height: number): void {
+    const a = this.#autoHeight;
+    if (!a || !Number.isFinite(height)) return;
+    this.#nextHeight = Math.min(a.max, Math.max(a.min, Math.ceil(height)));
+    if (this.#sizeTimer === undefined) this.#applySize();
+  }
+  #applySize(): void {
+    this.#sizeTimer = undefined;
+    const h = this.#nextHeight;
+    this.#nextHeight = undefined;
+    if (h === undefined || h === this.#height || !this.#frame) return;
+    this.#height = h;
+    this.#env.dom.setStyle?.(this.#frame, "height", h + "px");
+    this.#sizeTimer = setTimeout(() => this.#applySize(), SIZE_INTERVAL_MS);
   }
   reportDiag(entry: DiagEntry): void {
     this.#fire("error", { ...entry, instanceId: this.id });

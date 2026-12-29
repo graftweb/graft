@@ -67,7 +67,9 @@ export type ChannelEvent =
   | { type: "responsive"; instanceId: InstanceId; silentMs?: number }
   | { type: "diag"; instanceId: InstanceId; items: DiagEntry[] }
   /** A window-level history message from the instance's document (route binding); its content is not checked yet. */
-  | { type: "history"; instanceId: InstanceId; data: unknown };
+  | { type: "history"; instanceId: InstanceId; data: unknown }
+  /** The document's height (context.js), with MountOptions.autoHeight. */
+  | { type: "size"; instanceId: InstanceId; height: number };
 
 export interface DiagEntry {
   kind: "error" | "unhandledrejection" | "console";

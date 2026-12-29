@@ -4,7 +4,7 @@
  */
 import { getContext, setContext } from "svelte";
 import { readable, type Readable } from "svelte/store";
-import type { AppInstance, EventContext, ExposeOptions, FrameAttributes, GraftHost, InstanceState, MountOptions, SubscribeOptions } from "@graftweb/host";
+import type { AppInstance, AutoHeight, EventContext, ExposeOptions, FrameAttributes, GraftHost, InstanceState, MountOptions, SubscribeOptions } from "@graftweb/host";
 import type { BindOptions } from "@graftweb/host/bind";
 import { untilDestroyed } from "./lifetime.js";
 
@@ -80,6 +80,8 @@ export interface GraftAppParams {
    * the current frame and to frames made later for the instance (reload, resume after hibernation).
    */
   frame?: { className?: string; style?: Record<string, string> };
+  /** Size the frame to the app's height, within { min, max } (MountOptions.autoHeight). Read at mount. */
+  autoHeight?: boolean | AutoHeight;
   /** Restart a crashed instance up to this many times before onCrash. */
   autoRestart?: number;
   onReady?: (instance: AppInstance) => void;
@@ -132,6 +134,7 @@ export function graftApp(node: HTMLElement, params: GraftAppParams): { update(p:
     if (p.version !== undefined) opts.version = p.version;
     if (p.bind) opts.bind = p.bind;
     if (p.history) opts.history = p.history;
+    if (p.autoHeight) opts.autoHeight = p.autoHeight;
     opts.frame = frameOf(p);
     node.dataset.graftApp = p.appId;
     instance = p.host.mount(p.appId, node, opts);

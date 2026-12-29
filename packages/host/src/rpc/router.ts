@@ -22,6 +22,7 @@ import {
   isDiagMessage,
   isHelloMessage,
   isReservedName,
+  isSizeMessage,
   isTransferred,
   isValidPattern,
   matchAccess,
@@ -194,7 +195,9 @@ export type ChannelEvent =
   | { type: "responsive"; instanceId: string; docSeq: number; silentMs: number }
   | { type: "diag"; instanceId: string; items: DiagEntry[] }
   /** A window-level history message (route binding), passed on unchecked: the instance's binding checks and limits it. */
-  | { type: "history"; instanceId: string; data: unknown };
+  | { type: "history"; instanceId: string; data: unknown }
+  /** The document's height (context.js, when the frame is sized to it): the instance clamps and limits it. */
+  | { type: "size"; instanceId: string; height: number };
 
 /** An early error report from a document (sanitized: it comes from untrusted code). */
 export interface DiagEntry {
@@ -610,6 +613,7 @@ export class Router {
       this.fire({ type: "history", instanceId: inst.id, data });
       return;
     }
+    if (isSizeMessage(data)) return this.fire({ type: "size", instanceId: inst.id, height: data.height });
     // Each hello makes a channel and replaces the current one: a window that floods them is ignored for the second.
     const second = Math.floor(Date.now() / 1000);
     if (second !== inst.windowSecond) {

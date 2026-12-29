@@ -72,7 +72,7 @@ Opened on `http://localhost:<port>/__graft/dev`, the simulated host runs the app
 | `app.onSuspend / onResume / setSnapshot` | hibernation: save a small snapshot (≤ 64 KB of JSON) within 3 s; get it back on resume |
 | `app.onUpdate(({ version }) => false)` | a new version is installed; return false to keep running this one for now |
 | `app.onNavigate(route => …)` | the host asks for a route; change it in place (router adapters use this) |
-| `app.setTitle / reportRoute / exit` | tell the host |
+| `app.setTitle / reportRoute / reportSize / exit` | tell the host (`reportSize(h)`: the height, for a host that sizes the frame to it; the runtime origin reports `<html>`'s by itself) |
 
 ## The host's theme from the first paint
 
@@ -84,7 +84,7 @@ An app's documents know the host's theme and language before they connect: the r
 :root[data-graft-theme="light"] { --bg: #fff; --fg: #222; }
 ```
 
-`data-graft-theme` is `"light"` or `"dark"` (`theme.mode` from the host), `data-graft-locale` the host's `locale`, and the document's `color-scheme` follows the theme unless the app's CSS sets its own, so `light-dark()` and the browser's own form controls and scrollbars match too. Theme tokens come only with `app.context.theme`, after `connect()`. Apps whose CSP accepts scripts only by nonce or with `'strict-dynamic'` do not get the early theme: read `app.context.theme` after `connect()` instead.
+`data-graft-theme` is `"light"` or `"dark"` (`theme.mode` from the host), `data-graft-locale` the host's `locale`, and the document's `color-scheme` follows the theme unless the app's CSS sets its own, so `light-dark()` and the browser's own form controls and scrollbars match too. Apps whose CSP accepts scripts only by nonce or with `'strict-dynamic'` do not get the early theme: read `app.context.theme` after `connect()` instead. Theme tokens come only with `app.context.theme`, after `connect()`.
 
 ## Outside a host
 
