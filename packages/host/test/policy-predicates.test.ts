@@ -62,6 +62,40 @@ describe("canCall", () => {
     await expect(a.with({ timeoutMs: 50 }).call("host", "erp.secret")).rejects.toMatchObject({ code: "E_TIMEOUT" });
   });
 
+  test("a deadline that passed before the decision fails the call at once", async () => {
+    let asked = 0;
+    h = harness({
+      policy: {
+        canCall: () => {
+          asked++;
+          vi.setSystemTime(Date.now() + 60_000);
+          return new Promise<boolean>(() => {});
+        },
+      },
+    });
+    h.router.expose("erp.secret", () => "leaked");
+    const a = await h.instance("com.acme.crm", "a1").open();
+    // No timer runs: the call must fail without one.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      await expect(a.with({ timeoutMs: 1000 }).call("host", "erp.secret")).rejects.toMatchObject({ code: "E_TIMEOUT" });
+      expect(asked).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("without a deadline, a pending decision waits for the call's cancellation", async () => {
+    h = harness({ policy: { canCall: () => new Promise<boolean>(() => {}) } });
+    h.router.expose("erp.secret", () => "leaked");
+    const a = await h.instance("com.acme.crm", "a1").open();
+    const ac = new AbortController();
+    const p = a.with({ timeoutMs: 0, signal: ac.signal }).call("host", "erp.secret");
+    await sleep(20);
+    ac.abort();
+    await expect(p).rejects.toMatchObject({ code: "E_ABORTED" });
+  });
+
   test("the time the decision took is taken off the method's deadline", async () => {
     let deadline = 0;
     h = harness({ policy: { canCall: () => sleep(100).then(() => true) } });

@@ -1036,6 +1036,8 @@ export class Router {
     const timeoutMs = this.effectiveTimeout(options.timeoutMs);
     const started = Date.now();
     const remaining = () => (timeoutMs > 0 ? Math.max(1, timeoutMs - (Date.now() - started)) : 0);
+    /** Time left before the deadline, 0 or less once it passed; Infinity without one. */
+    const left = () => (timeoutMs > 0 ? timeoutMs - (Date.now() - started) : Infinity);
     const signal = options.signal;
     if (signal?.aborted) throw abortError(signal);
 
@@ -1045,7 +1047,7 @@ export class Router {
       if (!hm || !!hm.opts.loader !== loaderCall) throw this.notFound(method);
       if (caller.kind === "app") {
         if (hm.opts.allow !== undefined && !matchAccess(hm.opts.allow, caller)) throw this.denied(caller, method, `'${caller.appId}' may not call '${method}'`);
-        if (!(await this.policyAllowsCall(caller, "host", method, remaining, signal))) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
+        if (!(await this.policyAllowsCall(caller, "host", method, left, signal))) throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
       }
       return this.runHostMethod(hm, caller, args, remaining(), signal, options.callerVersion, options.streams);
     }
@@ -1058,7 +1060,7 @@ export class Router {
       const allowed = meta.allow !== undefined ? matchAccess(meta.allow, caller) : this.policy.defaultMethodAccess === "open";
       if (!allowed) throw this.denied(caller, method, `'${ch.inst.appId}' does not let '${caller.appId}' call '${method}'`);
     }
-    if (caller.kind === "app" && !(await this.policyAllowsCall(caller, { app: ch.inst.appId, instance: ch.inst.id }, method, remaining, signal))) {
+    if (caller.kind === "app" && !(await this.policyAllowsCall(caller, { app: ch.inst.appId, instance: ch.inst.id }, method, left, signal))) {
       throw this.denied(caller, method, `policy refuses '${caller.appId}' calling '${method}'`);
     }
     if (caller.kind === "host") {
@@ -1074,11 +1076,11 @@ export class Router {
    * policy.canCall for one call. A promise holds the call until it settles, bounded by the call's deadline and
    * signal; an answer that is not a boolean refuses (fail closed).
    */
-  private async policyAllowsCall(caller: Source, target: Target, method: string, remaining: () => number, signal: AbortSignal | undefined): Promise<boolean> {
+  private async policyAllowsCall(caller: Source, target: Target, method: string, left: () => number, signal: AbortSignal | undefined): Promise<boolean> {
     const canCall = this.policy.canCall;
     if (!canCall) return true;
     let verdict: unknown = canCall.call(this.policy, caller, target, method);
-    if (isThenable(verdict)) verdict = await this.withinDeadline(verdict, remaining(), signal, `the policy's decision on '${method}' timed out`);
+    if (isThenable(verdict)) verdict = await this.withinDeadline(verdict, left(), signal, `the policy's decision on '${method}' timed out`);
     return this.verdict("canCall", verdict);
   }
 
@@ -1094,10 +1096,12 @@ export class Router {
     return false;
   }
 
-  private withinDeadline<T>(p: PromiseLike<T>, timeoutMs: number, signal: AbortSignal | undefined, message: string): Promise<T> {
+  /** p, unless the deadline passes first (leftMs: 0 or less once it passed, Infinity without one) or signal aborts. */
+  private withinDeadline<T>(p: PromiseLike<T>, leftMs: number, signal: AbortSignal | undefined, message: string): Promise<T> {
     if (signal?.aborted) return Promise.reject(abortError(signal));
+    if (!(leftMs > 0)) return Promise.reject(new GraftError("E_TIMEOUT", message));
     return new Promise<T>((resolve, reject) => {
-      const timer = timeoutMs > 0 ? setTimeout(() => done(() => reject(new GraftError("E_TIMEOUT", message))), timeoutMs) : undefined;
+      const timer = leftMs !== Infinity ? setTimeout(() => done(() => reject(new GraftError("E_TIMEOUT", message))), leftMs) : undefined;
       const onAbort = () => done(() => reject(abortError(signal!)));
       const done = (settle: () => void) => {
         if (timer) clearTimeout(timer);
