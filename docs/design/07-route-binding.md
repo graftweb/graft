@@ -284,7 +284,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 ```
 
 - 现有 frame name `graft:<appId>` 保持为前缀（appId 不含换行），种子是换行后的一段 JSON。只用前缀的代码（按名称找 frame、`target="graft:…"`）不受影响。
-- 字段：`route`（当前条目对应的 App 路由）、`state`（当前条目的 App state）、`ref`（为 true 时 state 过大或不是纯 JSON、未带）、`i` / `length`（Host 条目的 index 与联合历史长度，供虚拟 length）、`host`（Host 源）、`mode`（`"host"` 绑定 / `"isolated"`）、`seq`（Host 最后发出的 pop 的 seq：没收到过那个 pop 的新文档——多页站点的下一页、Host 以 `location.replace` 换出的文档——从它开始 ack，§7.3）。
+- 字段：`route`（当前条目对应的 App 路由）、`state`（当前条目的 App state）、`ref`（为 true 时 state 过大或不是纯 JSON、未带）、`i` / `length`（Host 条目的 index 与联合历史长度，供虚拟 length）、`host`（Host 源）、`mode`（`"host"` 绑定 / `"isolated"`）、`seq`（Host 最后发出的 pop 的 seq：没收到过那个 pop 的新文档——多页站点的下一页、Host 以 `location.replace` 换出的文档——从它开始 ack，§7.3）、`titles`（为 true 时 Host 跟随文档标题：shim 观察 `document.title`，以 `title` 消息上报，§7.2）。
 - 编解码：`encodeFrameName(appId, seed)` / `decodeFrameName(name)`（@graftweb/protocol）；state 不是纯 JSON（Date、Map、稀疏数组、非有限数）或超过 32 KiB 时自动改为 `ref: true`。
 - 上限：整个 name ≤ 40 KiB（state ≤ 32 KiB，见 §3.5）。
 
@@ -329,6 +329,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 | App → Host | `push` | route, state, scroll?, user, arrived?, ack | App 新建条目（user：自上一次 push / pop 以来 App 内有无可信用户输入；arrived：整页导航后由新文档报告，user 取离开前文档记录的值） |
 | App → Host | `replace` | route, state, real?, ack | 改写当前条目（real：漏网条目被浏览器遍历后的跟随） |
 | App → Host | `go` | delta, ack | App 请求遍历（已合并） |
+| App → Host | `title` | title | 文档标题（`document.title`）变了，或文档启动时已有标题；只在种子带 `titles` 时发送。同一任务内的变化合并为一条，空标题不报，最长 500 字符。Host 当作实例标题（instance 的 `title` 事件；`bind.title` 时写到 Host 的 `document.title`），所以不用 SDK 的 App 也有标题；用 SDK 的 `app.setTitle` 照常生效 |
 | Host → App | `pop` | route, state, scroll?, i, length, seq, cause | 当前条目变了：cause `"traverse"`（后退/前进）或 `"host"`（Host 自己导航到一个改变该绑定路由的新 URL，条目已由 Host 建好） |
 | Host → App | `sync` | i, length, state?, seq?, seed? | 回传 index/length；种子未带 state 时补发；shim 读不到种子时带完整种子（§6.2） |
 

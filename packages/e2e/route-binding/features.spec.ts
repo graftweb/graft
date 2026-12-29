@@ -13,6 +13,7 @@ type Rbf = {
   release(n: number): void;
   binding(n: number): { key: string; mode: string; route: string } | null;
   route(n: number): string;
+  title(n: number): string;
   state(n: number): string;
   hibernate(n: number): Promise<string>;
   resume(n: number): Promise<string>;
@@ -200,6 +201,20 @@ test.describe("manifest and compatibility", () => {
     expect((m.error?.detail as { reason?: string })?.reason).toBe("not-bindable");
     const iso = await page.evaluate((id) => rbf.mount(id, { history: "isolated" }), id);
     expect(iso.error?.code).toBe("E_UNSUPPORTED_OPERATION");
+  });
+
+  test("an app without the SDK: the instance's title follows document.title, bound or isolated", async ({ page }) => {
+    await open(page, "/f/t");
+    const bound = await mountProbe(page, { path: "/f/t", title: true });
+    await expect.poll(() => page.evaluate((n) => rbf.title(n), bound)).toBe("probe");
+    await expect(page).toHaveTitle("probe");
+    await (await app(page, bound)).evaluate(() => { document.title = "orders"; });
+    await expect.poll(() => page.evaluate((n) => rbf.title(n), bound)).toBe("orders");
+    await expect(page).toHaveTitle("orders");
+    const iso = await mountProbe(page, null, { as: "iso", history: "isolated" });
+    await expect.poll(() => page.evaluate((n) => rbf.title(n), iso)).toBe("probe");
+    await (await app(page, iso)).evaluate(() => { document.querySelector("title")!.textContent = "report"; });
+    await expect.poll(() => page.evaluate((n) => rbf.title(n), iso)).toBe("report");
   });
 
   test("an app without the SDK still becomes ready when bound", async ({ page }) => {

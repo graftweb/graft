@@ -1,4 +1,4 @@
-<!-- source: ../07-route-binding.md sha256:ec95cb9754e7 -->
+<!-- source: ../07-route-binding.md sha256:44c9bce6443f -->
 > English translation of [07-route-binding.md](../07-route-binding.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 07 · Route binding
@@ -289,7 +289,7 @@ graft:<appId>\n{"v":1,"route":"/42?tab=a","state":…,"i":3,"length":5,"host":"h
 ```
 
 - The existing frame name `graft:<appId>` stays the prefix (an appId has no newline); the seed is a JSON text after a newline. Code that only uses the prefix (finding a frame by name, `target="graft:…"`) is not affected.
-- Fields: `route` (the app route of the current entry), `state` (the current entry's app state), `ref` (true: the state was too large or not plain JSON and is left out), `i` / `length` (the host entry's index and the joint history's length, for the virtual length), `host` (the host's origin), `mode` (`"host"` bound / `"isolated"`), `seq` (the seq of the last pop the host sent: a new document that never got that pop — the next page of a multi-page site, a document the host swapped in with `location.replace` — acknowledges from it, §7.3).
+- Fields: `route` (the app route of the current entry), `state` (the current entry's app state), `ref` (true: the state was too large or not plain JSON and is left out), `i` / `length` (the host entry's index and the joint history's length, for the virtual length), `host` (the host's origin), `mode` (`"host"` bound / `"isolated"`), `seq` (the seq of the last pop the host sent: a new document that never got that pop — the next page of a multi-page site, a document the host swapped in with `location.replace` — acknowledges from it, §7.3), `titles` (true: the host follows the documents' titles; the shim watches `document.title` and reports it in `title` messages, §7.2).
 - Encoding and decoding: `encodeFrameName(appId, seed)` / `decodeFrameName(name)` (@graftweb/protocol); a state that is not plain JSON (Date, Map, sparse arrays, non-finite numbers) or over 32 KiB becomes `ref: true` automatically.
 - Limit: the whole name ≤ 40 KiB (state ≤ 32 KiB, see §3.5).
 
@@ -334,6 +334,7 @@ Every message is `{ graft: "history", t, … }`.
 | App → host | `push` | route, state, scroll?, user, arrived?, ack | the app makes an entry (user: whether the app had trusted user input since the last push / pop; arrived: reported by the new document after a full-page navigation, with user as the previous document recorded it) |
 | App → host | `replace` | route, state, real?, ack | rewrites the current entry (real: following a slipped-through entry the browser traversed) |
 | App → host | `go` | delta, ack | the app asks to traverse (merged) |
+| App → host | `title` | title | the document's title (`document.title`) changed, or the document started with one; only when the seed has `titles`. Changes in one task are one message, an empty title is not reported, at most 500 characters. The host takes it as the instance's title (the instance's `title` event; with `bind.title`, the host's `document.title`), so an app without the SDK has a title too; the SDK's `app.setTitle` still works |
 | Host → app | `pop` | route, state, scroll?, i, length, seq, cause | the current entry changed: cause `"traverse"` (back/forward) or `"host"` (the host itself navigated to a new URL that changes this binding's route; the host already made the entry) |
 | Host → app | `sync` | i, length, state?, seq?, seed? | sends back index/length; the state when the seed did not carry it; the whole seed when the shim could not read one (§6.2) |
 

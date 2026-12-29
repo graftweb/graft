@@ -34,6 +34,8 @@ export interface BoundInstance {
   replaceLocation(route: string): void;
   /** The app's route changed. */
   routed(route: string, info: NavigateInfo): void;
+  /** The document's title, as the shim reports it. */
+  reportTitle(title: string): void;
 }
 
 /** Why a binding did not act on something; devtools and host.diagnostics() show them. */
@@ -336,6 +338,8 @@ export class HostBinding implements Binding {
       case "go":
         if (this.#late(m.t)) return;
         return this.#go(m.delta, m.ack);
+      case "title":
+        return this.#inst.reportTitle(m.title.slice(0, 500));
     }
   }
 
@@ -604,6 +608,7 @@ export class HostBinding implements Binding {
       host: this.#ctx.table.env.origin,
       mode: "host",
       seq: this.#seq,
+      titles: true,
     };
     if (this.#state !== null && this.#state !== undefined) seed.state = this.#state;
     return seed;

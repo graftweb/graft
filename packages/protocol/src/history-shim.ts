@@ -93,7 +93,7 @@ function latest(win: Window, named: HistorySeed | null): HistorySeed | null {
   try {
     const k = JSON.parse(win.sessionStorage.getItem(SEED_KEY) ?? "null") as { name?: unknown; seed?: unknown } | null;
     const kept = k && k.name === win.name ? decodeFrameName("graft:-\n" + JSON.stringify(k.seed))?.seed : null;
-    if (kept && (kept.seq ?? 0) >= (named.seq ?? 0)) return { ...kept, host: named.host, mode: named.mode };
+    if (kept && (kept.seq ?? 0) >= (named.seq ?? 0)) return { ...kept, host: named.host, mode: named.mode, ...(named.titles ? { titles: true as const } : {}) };
   } catch { /* storage blocked: the name's seed */ }
   return named;
 }
@@ -506,6 +506,25 @@ function activate(w: Window & typeof globalThis, seed: HistorySeed, mode: "spa" 
     },
   };
   def(w, "__graftHistory", { configurable: true, value: Object.freeze(api) });
+
+  // The document's title, for a host that follows it (seed.titles): an app without the SDK has no other way to tell
+  // it. Changes in one task are one message; an empty title is not reported.
+  if (seed.titles) {
+    const d = w.document;
+    let sent = "";
+    let queued = false;
+    const title = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        const t = d.title.slice(0, 500);
+        if (t && t !== sent) send({ t: "title", title: (sent = t) });
+      });
+    };
+    new w.MutationObserver(title).observe(d.head ?? d.documentElement, { subtree: true, childList: true, characterData: true });
+    title();
+  }
 
   // Firefox masks the ancestor origins of a no-referrer frame ("null"): the runtime's host origins decide there.
   const anc = (loc as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];

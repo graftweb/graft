@@ -26,6 +26,10 @@ class FakeInst implements BoundInstance {
   routed(r: string, info: NavigateInfo) {
     this.routes.push([r, info]);
   }
+  titles: string[] = [];
+  reportTitle(t: string) {
+    this.titles.push(t);
+  }
   last(t?: string) {
     const list = t ? this.posts.filter((p) => p.t === t) : this.posts;
     return list[list.length - 1] as any;
@@ -81,6 +85,18 @@ describe("route binding core", () => {
     expect(seed).toMatchObject({ route: "/42", i: 0, length: 1, host: "https://host.test", mode: "host" });
     expect(b.hostUrlFor("/7?q=1")).toBe("/products/7?lang=zh&q=1");
     expect(b.routeFor("/products/9?lang=en&app.lang=fr")).toBe("/9?lang=fr");
+  });
+
+  test("the seed asks for titles; the shim's title messages reach the instance and leave the history alone", () => {
+    const { b, inst } = bind({ path: "/products" });
+    expect(decodeFrameName(inst.name)!.seed!.titles).toBe(true);
+    ready(b, "/42");
+    const before = [...history.calls];
+    b.receive(msg({ t: "title", title: "Orders" }));
+    b.receive(msg({ t: "title", title: "x".repeat(600) }));
+    expect(inst.titles).toEqual(["Orders", "x".repeat(500)]);
+    expect(history.calls).toEqual(before);
+    expect(b.diagnostics().counts).toEqual({});
   });
 
   test("ready is answered with sync; a different first route replaces the host entry", () => {

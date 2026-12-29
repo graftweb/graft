@@ -22,6 +22,8 @@ export interface BindingControllerOptions {
   /** How long a new frame may take to say ready before the binding falls back. Default 5000. */
   shimTimeoutMs?: number;
   onRoute?(route: string, info: NavigateInfo): void;
+  /** The document's title, as the shim reports it. */
+  onTitle?(title: string): void;
   onLog?(entry: BindingLogEntry): void;
 }
 
@@ -75,6 +77,10 @@ export function createBindingController(o: BindingControllerOptions): BindingCon
       },
       routed(route, info) {
         o.onRoute?.(route, info);
+      },
+      reportTitle(title) {
+        o.onTitle?.(title);
+        binding.titled(title);
       },
     },
     o.options,

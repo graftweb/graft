@@ -288,6 +288,7 @@ export class AppInstance {
         this.route = route;
         this.#fire("navigate", route, info);
       },
+      reportTitle: (title) => this.reportTitle(title),
     };
   }
 
