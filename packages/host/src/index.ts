@@ -35,7 +35,8 @@ export type { Grant, InstallExpectation, InstalledVersion } from "./registry/reg
 export { requestedGrant } from "./registry/registry.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";
-export { defineContract, event, isGraftError, method, transfer } from "@graftweb/protocol";
+export { defineContract, event, graftUi, isGraftError, method, transfer } from "@graftweb/protocol";
+export type { ConfirmOptions, PromptOptions, ToastOptions } from "@graftweb/protocol";
 export type { ContextPosition, Contract, GraftErrorCode, HostNavigationTarget, ImplOf, RemoteOf, Transfer } from "@graftweb/protocol";
 export type {
   AppId,

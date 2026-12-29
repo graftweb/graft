@@ -89,6 +89,23 @@ customerLink.addEventListener("click", (e) => {
 
 The host decides, and may ask the user first; a refusal rejects with `E_ACCESS_DENIED`, a host that does not navigate for apps with `E_UNSUPPORTED_OPERATION`.
 
+### The host's toasts, dialogs and shortcuts
+
+A dialog drawn in the app covers its frame only. Where the host offers its own (the `graft.ui` contract), use them; otherwise draw yours:
+
+```ts
+import { forwardShortcuts, hostUi } from "@graftweb/app/ui";
+
+const ui = hostUi(app);
+const ok = ui.has("confirm") ? await ui.confirm("Delete the order?", { destructive: true }) : window.confirm("Delete the order?");
+if (ui.has("toast")) void ui.toast("Order deleted", { kind: "success" });
+
+// Keys the app does not handle reach the host's shortcuts (its command palette, say).
+forwardShortcuts(app, ["Mod+K"]);
+```
+
+`Mod` is ⌘ on Apple platforms and Ctrl elsewhere. A key that a handler of the app prevented is not forwarded.
+
 ## The host's theme from the first paint
 
 An app's documents know the host's theme and language before they connect: the runtime origin sets them on `<html>` before anything paints, and keeps them in step afterwards.

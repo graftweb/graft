@@ -32,6 +32,8 @@ export interface MethodOptions {
   description?: string;
   /** JSON Schemas of the parameters and result, for capability descriptions. */
   jsonSchema?: MethodSchema;
+  /** The method waits for the user: exposed, it is interactive (no call deadline; ExposeOptions.interactive of the host). */
+  interactive?: boolean;
 }
 
 export interface MethodSpec<F extends AnyFn = AnyFn> {

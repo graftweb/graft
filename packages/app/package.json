@@ -35,6 +35,10 @@
       "types": "./dist/history.d.ts",
       "default": "./dist/history.js"
     },
+    "./ui": {
+      "types": "./dist/ui.d.ts",
+      "default": "./dist/ui.js"
+    },
     "./llms.txt": "./llms.txt"
   },
   "files": [

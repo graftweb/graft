@@ -34,6 +34,7 @@
 - Every installed app may call a host method unless you pass `allow` (an app id list; "com.acme.*" is a prefix that never matches drafts).
 - `await host.call(target, name, ...args)` or `inst.call(name, ...args)`; target: an appId or `{ app, instance }`. `host.with({ timeoutMs, signal, transfer, retry }).call(...)`. Default timeout 30 s.
 - Typed: `const Erp = defineContract("erp", { methods: { getOrder: method<(id: string) => Order>() }, events: { changed: event<{ id: string }>() } })`; `host.expose(Erp, { getOrder(id, ctx) { ... } })`; `host.remote(appId, Contract).method(...)`.
+- The host's UI for apps (their dialogs cover only their frame): `host.expose(graftUi, { toast(message, { kind }), confirm(message, { destructive }) /* boolean, no deadline */, prompt(message, { defaultValue }) /* string | null */, shortcut(keys) /* e.g. "Mod+K" an app forwarded */ })`, or some by name (`host.expose("graft.ui.toast", fn)`), before mounting apps; apps see the methods you expose in their capabilities.
 
 ## Events
 

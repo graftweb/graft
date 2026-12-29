@@ -426,6 +426,22 @@ App 的 iframe 没有 `allow-top-navigation`（01 §4），`<a target="_top">` �
 - 默认不提供：没有配置 `onNavigateRequest` 时，welcome 的 capabilities 中没有 `"navigate-host"`（`app.context.host.capabilities`），`graft.describe` 与 `describeForAI` 也不列出，调用得到 `E_UNSUPPORTED_OPERATION`；更早版本的 Host 上是 `E_NOT_FOUND_METHOD`。App 先检查 capabilities，没有时退回自己的做法（例如只显示链接）。
 - 线协议上是保留命名空间里的内置方法 `graft.app.navigate(to, opts)`（02 §4）。History 脚本把 `target="_top"` 链接的点击转成这个请求，暂不提供。
 
+### SDK.4.5 Host 级 UI（graft.ui）
+
+App 的对话框与 Toast 只能盖住自己的 iframe；焦点在 iframe 里时，Host 的全局快捷键（⌘K）也收不到按键。标准契约 `graftUi`（`@graftweb/protocol`，Host 与 App 包都导出）定义 Host 可选提供的 UI：
+
+```ts
+graft.ui.toast(message, { kind?: "info" | "success" | "warning" | "error", durationMs? }): void
+graft.ui.confirm(message, { title?, confirmLabel?, cancelLabel?, destructive? }): boolean      // interactive
+graft.ui.prompt(message, { title?, defaultValue?, placeholder?, confirmLabel?, cancelLabel? }): string | null  // interactive；取消为 null
+graft.ui.shortcut(keys): void   // App 没有处理的组合键，如 "Mod+K"
+```
+
+- Host 实现它提供的部分：`host.expose(graftUi, { toast, confirm, prompt, shortcut })`，或按名字只注册其中几个（`host.expose("graft.ui.toast", fn)`）。只有 Host 能注册 `graft.ui.*`（App 注册返回 `E_RESERVED`）。confirm 与 prompt 在契约里标为 interactive（`method({ interactive: true })`，§SDK.5.1）：没有调用截止时间，等用户回答。
+- 发现：Host 已注册的 `graft.ui.*` 方法名出现在 welcome 的 capabilities（`app.context.host.capabilities`，如 `"graft.ui.confirm"`）与 `graft.describe` / `describeForAI` 中（`graft.*` 里只有它们会列出）。capabilities 在文档连接时确定：Host 应在挂载 App 之前注册。
+- App 侧（`@graftweb/app/ui`，独立模块，不进 App 核心）：`hostUi(app)` 返回类型化的 `toast / confirm / prompt / shortcut` 与 `has(name)`；`has` 为 false 时 App 自己绘制（Host 未提供的方法调用得到 `E_NOT_FOUND_METHOD`）。
+- 快捷键转发：`forwardShortcuts(app, ["Mod+K", "Escape"])` 在 window 上监听 keydown（冒泡阶段，App 自己的处理器先执行）：按键在名单中、未被 `preventDefault`、不在输入法组合中、Host 提供 `graft.ui.shortcut` 时，阻止默认行为并把名单中的写法上报给 Host。`Mod` 在 Apple 平台为 Meta、其他平台为 Ctrl；修饰键顺序无关（`normalizeShortcut`），字母与数字按物理键（e.code）匹配。名单由 App 决定，Host 只收到它列出的组合。
+
 ## SDK.5 类型化契约
 
 目标：一处定义方法与事件，Host 实现、App 调用（或反过来）都有完整类型检查和补全；运行时校验可选。
@@ -450,6 +466,7 @@ export const Erp = defineContract("erp", {
 ```
 
 - `defineContract(namespace, spec)` 返回的对象运行时只携带**名字和标志**（方法名列表、事件的 awaitable/cancelable、可选 schema），类型信息由泛型携带，体积几乎为零。
+- `method({ interactive: true })`：方法等待用户（确认框、选择文件）；Host 实现时即 interactive（无调用截止时间，§SDK.3.5）。
 - 方法全名 = `namespace.method`（`erp.getOrder`），与无契约的字符串 API 完全互通。
 - 命名校验（与 02 §4.4 一致）：全名须匹配 `/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/i`（camelCase 合法）、≤ 128 字符，否则 `defineContract` 抛 `E_INVALID_NAME`；namespace 为 `graft` 或以 `graft.` 开头时抛 `E_RESERVED`（仅 Host 内置契约例外）。订阅模式只允许末段通配 `ns.*`。
 - `Transfer<T>` 是类型标记：SDK 看到契约里声明了 transfer 的参数/返回值，会自动把其中的 ArrayBuffer/MessagePort/ReadableStream 放入 transfer list（02 负责线上语义）。动态 API 用 `transfer(buf)` 包装值达到同样效果。
@@ -494,7 +511,7 @@ export const Erp = defineContract("erp", {
 
 App 之间没有共享的构建过程（AI 各自生成、独立发布）。方案：
 1. 契约是普通 TS 源文件，Host 可以在注册表中"发布契约"（`host.contracts.publish(Erp)` 保存其 `.d.ts` 文本与 JSON Schema），AI 生成新 App 时从 Host 获取并放入工程（如 `graft add-contract erp`，在任何能运行 `@graftweb/pack` CLI 的环境中执行）。
-2. 运行时自省：`app.call("host", "graft.describe")` 返回 `CapabilityDescription`（`@graftweb/protocol`）：调用者可调用的 Host 方法、可订阅的 Host 事件、正在运行的其他 App 中它可调用的方法与可订阅的已声明事件、已发布的契约（`host.contracts.publish(Erp, { source })`）。只列调用者有权访问的项；允许名单只在给 Host 的描述中出现；`graft.*` 不列出（由 SDK 文档说明）。说明与 JSON Schema 来自 `expose(name, fn, { description, schema: { params, returns } })`、`declareEvent(name, { description, schema: { payload } })`、`host.defineEvent` 或契约的 `method({ description, jsonSchema })`。这是 AI 动态发现能力的入口，也可以生成文档；`createRouter({ describe: false })` 可关闭。
+2. 运行时自省：`app.call("host", "graft.describe")` 返回 `CapabilityDescription`（`@graftweb/protocol`）：调用者可调用的 Host 方法、可订阅的 Host 事件、正在运行的其他 App 中它可调用的方法与可订阅的已声明事件、已发布的契约（`host.contracts.publish(Erp, { source })`）。只列调用者有权访问的项；允许名单只在给 Host 的描述中出现；`graft.*` 不列出（由 SDK 文档说明），Host 提供的 `graft.ui.*`（§SDK.4.5）除外。说明与 JSON Schema 来自 `expose(name, fn, { description, schema: { params, returns } })`、`declareEvent(name, { description, schema: { payload } })`、`host.defineEvent` 或契约的 `method({ description, jsonSchema })`。这是 AI 动态发现能力的入口，也可以生成文档；`createRouter({ describe: false })` 可关闭。
 
 ## SDK.6 框架绑定
 

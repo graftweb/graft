@@ -477,12 +477,16 @@ function graftError(e: unknown): GraftError {
   return e instanceof GraftError ? e : fromWireError(toWireError(e));
 }
 
-function docOf(o: { description?: string; jsonSchema?: MethodSchema }): { description?: string; schema?: MethodSchema } {
-  const d: { description?: string; schema?: MethodSchema } = {};
+function docOf(o: { description?: string; jsonSchema?: MethodSchema; interactive?: boolean }): { description?: string; schema?: MethodSchema; interactive?: boolean } {
+  const d: { description?: string; schema?: MethodSchema; interactive?: boolean } = {};
   if (o.description !== undefined) d.description = o.description;
   if (o.jsonSchema !== undefined) d.schema = o.jsonSchema;
+  if (o.interactive) d.interactive = true;
   return d;
 }
+
+/** graft.* host methods a host may offer apps (the graft.ui contract): described, and capabilities when exposed. */
+const isOffered = (name: string): boolean => name.startsWith("graft.ui.");
 
 function timerUnref(t: ReturnType<typeof setInterval>): void {
   (t as { unref?: () => void }).unref?.();
@@ -687,10 +691,15 @@ export class Router {
     });
   }
 
+  /** Optional capabilities of the host: the options', and the graft.ui methods it exposes. */
+  private hostCaps(): string[] {
+    return [...(this.options.caps?.() ?? []), ...[...this.hostMethods.keys()].filter(isOffered).sort()];
+  }
+
   private welcome(inst: Instance, event: MessageEvent, hello: HelloMessage): void {
     const target = event.source as unknown as { postMessage(m: unknown, origin: string, transfer?: Transferable[]): void };
     const version = negotiateVersion(hello.v);
-    const base = { graft: "welcome" as const, instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [CAPS.batch, ...(this.options.caps?.() ?? [])] }, docSeq: inst.docSeq + 1 };
+    const base = { graft: "welcome" as const, instanceId: inst.id, appId: inst.appId, host: { origin: "", caps: [CAPS.batch, ...this.hostCaps()] }, docSeq: inst.docSeq + 1 };
     if (version === null) {
       const refusal: WelcomeMessage = {
         ...base,
@@ -1785,7 +1794,8 @@ export class Router {
   /**
    * What caller may call and subscribe to (docs/design/04 §SDK.5.4): host methods and
    * events, the methods and declared events of running apps, published contracts.
-   * Allow lists are shown to the host only. graft.* is left out (the SDK documents it).
+   * Allow lists are shown to the host only. graft.* is left out (the SDK documents it), but for the graft.ui methods
+   * the host offers.
    */
   describe(caller: Source = HOST_SOURCE): CapabilityDescription {
     const forHost = caller.kind === "host";
@@ -1818,7 +1828,7 @@ export class Router {
       return e;
     };
     const hostMethods = [...this.hostMethods]
-      .filter(([name, hm]) => !isReservedName(name) && !hm.opts.loader && callable(hm.opts.allow, undefined, name, "host"))
+      .filter(([name, hm]) => (!isReservedName(name) || isOffered(name)) && !hm.opts.loader && callable(hm.opts.allow, undefined, name, "host"))
       .map(([name, hm]) => method(name, hm.opts))
       .sort((a, b) => a.name.localeCompare(b.name));
     const hostEvents = [...this.hostEvents]
@@ -1861,8 +1871,8 @@ export class Router {
     });
     const host: CapabilityDescription["host"] = { methods: hostMethods, events: hostEvents };
     if (this.options.name !== undefined) host.name = this.options.name;
-    const caps = this.options.caps?.() ?? [];
-    if (caps.length) host.capabilities = [...caps];
+    const caps = this.hostCaps();
+    if (caps.length) host.capabilities = caps;
     return { for: caller.kind === "host" ? { kind: "host" } : { kind: "app", appId: caller.appId }, host, apps: appList, contracts };
   }
 
