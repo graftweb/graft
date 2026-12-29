@@ -58,7 +58,7 @@ const app = await connect({ fallback: "standalone" });
 
 In development the plugin's simulated host offers the methods of `graft.dev.ts` and lets you call the app's methods and emit events. Serve the app at the root of its origin (`base: "/"`).
 
-Opened on `http://localhost:<port>/__graft/dev`, the simulated host runs the app on an origin of its own, `http://{app}.localhost:<port>` (the same dev server), with what a host gives it: the CSP of its `graft.json` (`connect-src` and the rest), the iframe's `sandbox` and `allow` for its permissions, and Graft's headers. A request the app's CSP does not allow, or an API the sandbox withholds, fails in development as it will under a host, and the app's `localStorage` and IndexedDB are its own, not the dev host page's. Not simulated: the service worker that serves the package in production, `Cross-Origin-Embedder-Policy`, and the manifest's `headers` rules. Opened by another name (a LAN address such as `http://192.168.1.5:5173`, which has no subdomains), the app runs on the dev host's origin; so does `graft({ dev: { appOrigin: "same" } })`.
+The simulated host's panel changes the host's context as `host.setContext()` would: a light or dark theme with its tokens, the locale and the params. Opened on `http://localhost:<port>/__graft/dev`, the simulated host runs the app on an origin of its own, `http://{app}.localhost:<port>` (the same dev server), with what a host gives it: the CSP of its `graft.json` (`connect-src` and the rest), the iframe's `sandbox` and `allow` for its permissions, and Graft's headers. A request the app's CSP does not allow, or an API the sandbox withholds, fails in development as it will under a host, and the app's `localStorage` and IndexedDB are its own, not the dev host page's. Not simulated: the service worker that serves the package in production, `Cross-Origin-Embedder-Policy`, and the manifest's `headers` rules. Opened by another name (a LAN address such as `http://192.168.1.5:5173`, which has no subdomains), the app runs on the dev host's origin; so does `graft({ dev: { appOrigin: "same" } })`.
 
 ## What an app has
 
@@ -84,7 +84,18 @@ An app's documents know the host's theme and language before they connect: the r
 :root[data-graft-theme="light"] { --bg: #fff; --fg: #222; }
 ```
 
-`data-graft-theme` is `"light"` or `"dark"` (`theme.mode` from the host), `data-graft-locale` the host's `locale`, and the document's `color-scheme` follows the theme unless the app's CSS sets its own, so `light-dark()` and the browser's own form controls and scrollbars match too. Apps whose CSP accepts scripts only by nonce or with `'strict-dynamic'` do not get the early theme: read `app.context.theme` after `connect()` instead. Theme tokens come only with `app.context.theme`, after `connect()`.
+`data-graft-theme` is `"light"` or `"dark"` (`theme.mode` from the host), `data-graft-locale` the host's `locale`, and the document's `color-scheme` follows the theme unless the app's CSS sets its own, so `light-dark()` and the browser's own form controls and scrollbars match too. Apps whose CSP accepts scripts only by nonce or with `'strict-dynamic'` do not get the early theme: read `app.context.theme` after `connect()` instead. Theme tokens come only with `app.context.theme`, after `connect()`: write them as CSS variables of the app's.
+
+```ts
+const root = document.documentElement;
+const tokens = (theme?: { tokens?: Record<string, string> }) => {
+  for (const [k, v] of Object.entries(theme?.tokens ?? {})) root.style.setProperty("--" + k, v);
+};
+tokens(app.context.theme);
+app.onContext((c) => tokens(c.theme));
+```
+
+Hosts are encouraged to name tokens as shadcn/ui names its CSS variables (`background`, `foreground`, `primary`, `primary-foreground`, `muted`, `border`, `ring`, `radius`, …), so an app built with shadcn/ui or a Tailwind theme of those names takes them as they are.
 
 ## Outside a host
 

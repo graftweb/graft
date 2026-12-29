@@ -32,7 +32,7 @@ const host = await createHost({
 | `storage` | `"auto"` (default), `"web-object"`, `"idb"`, `"memory"`, or a backend from `@graftweb/host/storage` |
 | `storageWorker` | a `Worker` running `@graftweb/host/storage-worker`; needed for OPFS random access |
 | `policy` | defaults for access, timeouts, live instances, shared storage — see [Security model](security.md) |
-| `locale`, `theme` | what apps see in `app.context`; change later with `host.setContext()`. `theme.mode` and `locale` also reach the app's documents before they connect, in the iframe's name (no tokens), and set the iframe's `color-scheme` unless `frame.style` has one — see [the app's side](getting-started-app.md#the-hosts-theme-from-the-first-paint) |
+| `locale`, `theme` | what apps see in `app.context`; change later with `host.setContext()`. `theme.mode` and `locale` also reach the app's documents before they connect, in the iframe's name (no tokens), and set the iframe's `color-scheme` unless `frame.style` has one — see [the app's side](getting-started-app.md#the-hosts-theme-from-the-first-paint). Name `theme.tokens` as shadcn/ui names its CSS variables, without `--`: `background`, `foreground`, `primary`, `primary-foreground`, `muted`, `border`, `ring`, `radius`, … |
 | `user`, `timeZone` | optional, also in `app.context`: `user` is `{ id, displayName, avatar? }`, for display only (other fields are dropped; `null` when no one is signed in), `timeZone` an IANA name such as `"Asia/Shanghai"`; change later with `host.setContext()` |
 | `debug` | access denials explain themselves; `globalThis.__GRAFT__` is the host |
 

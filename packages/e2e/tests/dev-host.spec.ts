@@ -16,6 +16,7 @@ const files: Record<string, string> = {
 const app = await connect();
 app.expose("t.origin", () => location.origin);
 app.expose("t.fetch", (url) => fetch(url).then(() => "ok", () => "blocked"));
+app.expose("t.context", () => ({ theme: app.context.theme ?? null, locale: app.context.locale ?? null, params: app.context.params, scheme: document.documentElement.dataset.graftTheme ?? null }));
 app.ready();
 document.getElementById("status").textContent = "ready";
 `,
@@ -82,6 +83,23 @@ test.describe("the app on its own origin (default)", () => {
     // Reload app: the frame's document again, the instance gets it.
     await page.getByRole("button", { name: "Reload app" }).click();
     await expect(page.locator("#state")).toHaveText(/^ready \(document 2\)/, { timeout: 15_000 });
+  });
+
+  test("the context panel changes the theme, locale and params as host.setContext does", async ({ page }) => {
+    await open(page, dev.url);
+    expect(await call(page, "t.context")).toEqual({ theme: null, locale: null, params: {}, scheme: null });
+    await page.getByPlaceholder("locale").fill("zh-CN");
+    await page.getByPlaceholder("theme tokens").fill('{"primary":"#2563eb"}');
+    await page.getByPlaceholder("params as a JSON object").fill('{"orderId":"42"}');
+    // Choosing a theme sets the context at once, with what the other fields hold.
+    await page.getByLabel("theme").selectOption("dark");
+    await expect(page.locator("iframe")).toHaveCSS("color-scheme", "dark");
+    await expect.poll(() => call(page, "t.context")).toEqual({ theme: { mode: "dark", tokens: { primary: "#2563eb" } }, locale: "zh-CN", params: { orderId: "42" }, scheme: "dark" });
+    // The frame's next document has the theme before it connects.
+    expect(await page.locator("iframe").evaluate((f) => (f as HTMLIFrameElement).name)).toContain('"ctx":{"theme":"dark","locale":"zh-CN"}');
+    await page.getByLabel("theme").selectOption("");
+    await expect.poll(async () => ((await call(page, "t.context")) as { theme: unknown }).theme).toBeNull();
+    await expect(page.locator("iframe")).not.toHaveCSS("color-scheme", "dark");
   });
 });
 
