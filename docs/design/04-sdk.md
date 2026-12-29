@@ -134,6 +134,8 @@ interface AppRegistry {
   setActiveVersion(appId: AppId, version: string): Promise<void>; // 回滚
   publish(draftId: AppId, opts?: { deleteDraft?: boolean }): Promise<InstalledApp>; // 草稿内容成为基础 appId 的新 active 版本（不重传字节），默认删除草稿
   versions(appId: AppId): Promise<InstalledVersion[]>;
+  /** 是否已安装这个内容哈希的包（任一 App 的任一版本），用于与服务端目录同步 */
+  has(contentHash: string): Promise<boolean>;
   /** 仅校验不安装：返回结构化问题列表（供 AI 修复循环） */
   validate(source: PackageSource): Promise<ValidationResult>;
 }
@@ -151,6 +153,7 @@ interface InstallOptions {
   trust?: TrustLevel;     // "untrusted"（默认）| "trusted"；影响默认 sandbox 与可申请的能力
   grant?: Partial<Grant>; // 预先批准清单申请的权限（uses/storage.shared/exports），否则走 policy 审批回调（01）
   provenance?: PackageProvenance; // 来源记录（如 "ai-generated" + 会话 id），便于审计（01 PackageIndex）
+  expect?: { contentHash: string; appId?: string; version?: string }; // 这次安装必须是的包：不一致则 E_PACKAGE_MISMATCH，不写入；contentHash 已安装时不读取 source（不下载），只按 activate 使该版本成为 active
 }
 
 interface InstalledApp {
@@ -267,7 +270,7 @@ type GraftErrorCode =
   | "E_TARGET_UNAVAILABLE" | "E_HIBERNATED" | "E_SERIALIZE" | "E_REMOTE" | "E_RESERVED" | "E_EXISTS"
   | "E_INVALID_NAME" | "E_BACKPRESSURE" | "E_MESSAGE_TOO_LARGE" | "E_PROTOCOL" | "E_PROTOCOL_VERSION"
   // 注册表/加载/实例（Host 本地）
-  | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
+  | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_PACKAGE_MISMATCH" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
   | "E_RUNTIME_UNSUPPORTED"   // 运行域不可用：detail.reason = "storage-blocked" | "sw-unavailable" | "opener-blocked" | "popup-blocked" | …（01 §9.1、§10.4）
   | "E_SINGLE_INSTANCE"       // 清单 instances.multiple: false 且 Host 策略选择拒绝第二个实例
   | "E_UNSUPPORTED_OPERATION" // 实例当前模式不支持该操作：tab 模式的 hibernate/moveTo

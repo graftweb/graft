@@ -1,4 +1,4 @@
-<!-- source: ../04-sdk.md sha256:e04daec2ee4c -->
+<!-- source: ../04-sdk.md sha256:4e4064c599c8 -->
 > English translation of [04-sdk.md](../04-sdk.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # 04 · SDK API and resource/performance analysis
@@ -137,6 +137,8 @@ interface AppRegistry {
   setActiveVersion(appId: AppId, version: string): Promise<void>; // roll back
   publish(draftId: AppId, opts?: { deleteDraft?: boolean }): Promise<InstalledApp>; // the draft's contents become the new active version of the base appId (no bytes copied again); deletes the draft by default
   versions(appId: AppId): Promise<InstalledVersion[]>;
+  /** Whether a package with this content hash is installed (any version of any app), for syncing with a server's catalog */
+  has(contentHash: string): Promise<boolean>;
   /** Check without installing: a structured list of issues (for AI repair loops) */
   validate(source: PackageSource): Promise<ValidationResult>;
 }
@@ -154,6 +156,7 @@ interface InstallOptions {
   trust?: TrustLevel;     // "untrusted" (default) | "trusted"; affects the default sandbox and what may be requested
   grant?: Partial<Grant>; // approve what the manifest requests (uses/storage.shared/exports) in advance; otherwise the policy's approval callback decides (01)
   provenance?: PackageProvenance; // where it came from (such as "ai-generated" + a session id), for auditing (01 PackageIndex)
+  expect?: { contentHash: string; appId?: string; version?: string }; // the package this install must be: otherwise E_PACKAGE_MISMATCH, nothing written; when the contentHash is installed already the source is not read (no download), and the version only becomes active as activate says
 }
 
 interface InstalledApp {
@@ -270,7 +273,7 @@ type GraftErrorCode =
   | "E_TARGET_UNAVAILABLE" | "E_HIBERNATED" | "E_SERIALIZE" | "E_REMOTE" | "E_RESERVED" | "E_EXISTS"
   | "E_INVALID_NAME" | "E_BACKPRESSURE" | "E_MESSAGE_TOO_LARGE" | "E_PROTOCOL" | "E_PROTOCOL_VERSION"
   // registry/loading/instances (local to the host)
-  | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
+  | "E_NOT_FOUND_APP" | "E_MANIFEST_INVALID" | "E_PACKAGE_INVALID" | "E_PACKAGE_MISMATCH" | "E_RUNTIME_UNREACHABLE" | "E_CRASHED"
   | "E_RUNTIME_UNSUPPORTED"   // the runtime origin cannot run apps here: detail.reason = "storage-blocked" | "sw-unavailable" | "opener-blocked" | "popup-blocked" | … (01 §9.1, §10.4)
   | "E_SINGLE_INSTANCE"       // the manifest's instances.multiple: false, and the host's policy refuses a second instance
   | "E_UNSUPPORTED_OPERATION" // the instance's mode does not support the operation: hibernate/moveTo in tab mode

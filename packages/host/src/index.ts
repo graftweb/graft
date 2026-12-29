@@ -30,7 +30,7 @@ export type {
 export { AppInstance } from "./instance.js";
 export type { AppRuntimeError, FrameAttributes, InstanceState, InstanceTimings, LocalEvents, WatchdogReport } from "./instance.js";
 export type { HostPolicy, ResolvedPolicy, SharedStoragePolicy } from "./policy.js";
-export type { Grant, InstalledVersion } from "./registry/registry.js";
+export type { Grant, InstallExpectation, InstalledVersion } from "./registry/registry.js";
 export type { DynamicRemote, Remote } from "./remote.js";
 export { GraftError } from "./deps.js";
 export { defineContract, event, isGraftError, method, transfer } from "@graftweb/protocol";

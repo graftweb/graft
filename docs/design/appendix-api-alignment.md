@@ -70,6 +70,7 @@
 | E_PROTOCOL | 畸形消息（一般不暴露给 App 代码，计数/断开）|
 | E_PROTOCOL_VERSION | 协议版本不兼容（welcome 带 error）|
 | E_MANIFEST_INVALID · E_PACKAGE_INVALID | 安装/校验 |
+| E_PACKAGE_MISMATCH | 安装的包不是 expect 指定的那个（内容哈希、appId 或版本不同），未写入 |
 | E_RUNTIME_UNREACHABLE | 运行域不可达/init 加载失败 |
 | E_CRASHED | 实例 ready 超时或失联（`instance.ready` reject）|
 | E_RUNTIME_UNSUPPORTED | 运行域不可用（`detail.reason`: sw-unavailable / storage-blocked …，01 §9）|

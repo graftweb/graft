@@ -140,6 +140,13 @@ export const ERROR_INFO: Record<GraftErrorCode, ErrorInfo> = {
     handle: "Fix what `detail.issues` names and install again. For a stored package that lost files, install it again.",
     detail: "`issues`: `[{ severity, path, code, message, hint? }]`, at install.",
   },
+  E_PACKAGE_MISMATCH: {
+    area: "apps",
+    meaning: "The package to install is not the one the install expected (`install(source, { expect })`): its content hash, app id or version differs. Nothing was installed.",
+    thrownBy: "`host.apps.install`.",
+    handle: "The source served another package than the one approved (it changed, or was tampered with): do not retry blindly. Fetch the catalog again, or report it.",
+    detail: "`expected`: what the install asked for; `actual`: `{ contentHash, appId, version }` of the package.",
+  },
   E_RUNTIME_UNREACHABLE: {
     area: "apps",
     meaning: "The runtime origin could not load the app: its loader page did not load or failed, so the instance never booted.",

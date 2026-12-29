@@ -1,4 +1,4 @@
-<!-- source: ../appendix-api-alignment.md sha256:07023ae2f0ce -->
+<!-- source: ../appendix-api-alignment.md sha256:9e6ce772d327 -->
 > English translation of [appendix-api-alignment.md](../appendix-api-alignment.md). The Chinese version is authoritative; terms follow the [glossary](glossary.md).
 
 # Appendix · API/protocol alignment table
@@ -73,6 +73,7 @@
 | E_PROTOCOL | A malformed message (usually not exposed to app code; counted/disconnected) |
 | E_PROTOCOL_VERSION | Incompatible protocol version (welcome carries error) |
 | E_MANIFEST_INVALID · E_PACKAGE_INVALID | Install/validation |
+| E_PACKAGE_MISMATCH | The package installed is not the one expect names (content hash, appId or version differ); nothing written |
 | E_RUNTIME_UNREACHABLE | The runtime origin is unreachable/init failed to load |
 | E_CRASHED | The instance's ready timed out, or it was lost (`instance.ready` rejects) |
 | E_RUNTIME_UNSUPPORTED | The runtime origin is unusable (`detail.reason`: sw-unavailable / storage-blocked …, 01 §9) |
