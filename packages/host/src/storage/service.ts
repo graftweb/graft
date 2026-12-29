@@ -1,4 +1,5 @@
-import { StorageSession, type Directory } from "@graftweb/app/storage";
+import type { Directory, StorageSession } from "@graftweb/app/storage";
+import type { GraftError } from "@graftweb/protocol";
 import {
   DEFAULT_LIMITS,
   HOST_SOURCE,
@@ -201,7 +202,8 @@ export class StorageService {
   readonly #sessions = new Map<string, AppSession>();
   readonly #leases = new Map<string, LeaseEntry>();
   readonly #watchers = new Set<{ filter: WatchFilter; cb: (r: ChangeRecord[]) => void }>();
-  readonly #host: StorageSession;
+  /** The host's own session, with the Directory and File views: loaded on the host's first storage use. */
+  #host: Promise<StorageSession> | null = null;
   readonly #systems = new Map<string, Promise<ContentStore>>();
   readonly #degraded = new Set<(d: unknown) => void>();
   readonly #lostFns = new Set<(d: unknown) => void>();
@@ -213,15 +215,6 @@ export class StorageService {
     const info = engine.info;
     this.#info = info;
     this.#o = o;
-    let hostPorts = 0;
-    this.#host = new StorageSession({
-      connect: async () => {
-        const ch = new MessageChannel();
-        this.engine.attach(ch.port1, { id: `host:${++hostPorts}`, source: HOST_SOURCE, grants: "all" });
-        return { port: ch.port2, grants: "all", caps: info.caps, persistent: info.caps.persistent };
-      },
-      watch: (filter, cb) => this.#watchLocal(filter, cb),
-    });
     engine.onChanges((records) => this.#dispatch(records));
     this.storage = this.#hostStorage();
     if (o.router) this.#register(o.router);
@@ -428,7 +421,7 @@ export class StorageService {
     }
     if (typeof to !== "string" || to === caller.appId) throw storageError("E_STORAGE_INVALID", "lend to another app");
     if (!(await this.#o.resolveApp?.(to))) throw storageError("E_STORAGE_INVALID", `"${to}" is not installed`);
-    const info = await (await this.#host.domain(domain)).dir(path === "" ? "" : path).stat();
+    const info = await (await (await this.#hostSession()).domain(domain)).dir(path === "" ? "" : path).stat();
     const ttl = ttlMs === undefined || ttlMs === null ? null : Math.max(1, Math.min(MAX_LEASE_MS, Math.floor(ttlMs)));
     const req: ShareRequest = { from: caller, to, domain, path, kind: info.kind, access, ttlMs: ttl };
     if (this.#o.policy?.shareStorage && !(await this.#o.policy.shareStorage(req))) {
@@ -573,6 +566,22 @@ export class StorageService {
     }
   }
 
+  #hostPorts = 0;
+  #hostSession(): Promise<StorageSession> {
+    const info = this.#info;
+    return (this.#host ??= import("@graftweb/app/storage").then(
+      ({ StorageSession }) =>
+        new StorageSession({
+          connect: async () => {
+            const ch = new MessageChannel();
+            this.engine.attach(ch.port1, { id: `host:${++this.#hostPorts}`, source: HOST_SOURCE, grants: "all" });
+            return { port: ch.port2, grants: "all", caps: info.caps, persistent: info.caps.persistent };
+          },
+          watch: (filter, cb) => this.#watchLocal(filter, cb),
+        }),
+    ));
+  }
+
   #watchLocal(filter: WatchFilter, cb: (r: ChangeRecord[]) => void): Subscription {
     const w = { filter, cb };
     this.#watchers.add(w);
@@ -581,12 +590,11 @@ export class StorageService {
 
   #hostStorage(): HostStorage {
     const engine = this.engine;
-    const host = this.#host;
     const domain = (id: DomainId): HostDomain => ({
       id,
       root: async () => {
         await engine.ensureDomain(id);
-        return host.domain(id);
+        return (await this.#hostSession()).domain(id);
       },
       info: () => engine.ensureDomain(id),
       usage: async () => (await engine.ensureDomain(id)).usage,
@@ -648,7 +656,26 @@ export class StorageService {
         );
       },
       import: async (id, archive, options) => (await import("./archive.js")).importDomain(await domain(id).root(), archive, options),
-      watch: (id, path, cb, options = {}) => host.watch({ domain: id, path, recursive: options.recursive ?? false }, cb),
+      watch: (id, path, cb, options = {}) => {
+        // The session's views load with it: the subscription starts once they are there.
+        let inner: Subscription | null = null;
+        let stopped = false;
+        const revoked: ((e: GraftError) => void)[] = [];
+        const subscribed = this.#hostSession().then((host) => {
+          if (stopped) return;
+          inner = host.watch({ domain: id, path, recursive: options.recursive ?? false }, cb);
+          inner.onRevoked((e) => revoked.forEach((fn) => fn(e)));
+          return inner.subscribed;
+        });
+        subscribed.catch(() => undefined);
+        return Object.assign(
+          () => {
+            stopped = true;
+            inner?.();
+          },
+          { subscribed, onRevoked: (fn: (e: GraftError) => void) => void revoked.push(fn) },
+        );
+      },
       leases: async () => this.leases(),
       sessions: async () =>
         [...this.#sessions].map(([instanceId, s]) => ({ instanceId, appId: s.source.appId, grants: { ...s.grants }, leases: [...s.leases.keys()] })),
